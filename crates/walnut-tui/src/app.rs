@@ -173,6 +173,7 @@ pub struct Hits {
 pub struct App {
     pub repo: Box<dyn Repository>,
     pub data: Dataset,
+    pub config: crate::config::AppConfig,
     pub rules: TitleRules,
     pub theme: Theme,
     pub keymap: Keymap,
@@ -225,6 +226,7 @@ impl App {
             sender: None,
             provider: None,
             data,
+            config: crate::config::AppConfig::load_or_default(None),
         };
         app.rebuild_rules();
         Ok(app)

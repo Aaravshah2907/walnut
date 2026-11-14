@@ -15,7 +15,7 @@ name = "walnut"
 path = "src/main.rs"
 
 [features]
-default = []
+default = ["http"]
 http = ["walnut-core/http"]   # real exchange-rate refresh over the network
 
 [dependencies]

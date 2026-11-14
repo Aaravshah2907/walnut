@@ -36,6 +36,8 @@ pub struct GeneralConfig {
     pub theme: Option<String>,
     pub icon_style: Option<String>,
     pub base_currency: Option<String>,
+    pub secondary_currency: Option<String>,
+    pub displayed_currencies: Option<Vec<String>>,
     pub database_path: Option<String>,
     pub default_account: Option<String>,
 }
@@ -45,7 +47,11 @@ impl Default for GeneralConfig {
         GeneralConfig {
             theme: Some("dark".into()),
             icon_style: Some("emoji".into()),
-            base_currency: Some("USD".into()),
+            base_currency: Some("INR".into()),
+            secondary_currency: Some("USD".into()),
+            displayed_currencies: Some(vec![
+                "USD".into(), "EUR".into(), "GBP".into(), "JPY".into(), "INR".into(), "AED".into()
+            ]),
             database_path: None,
             default_account: None,
         }
@@ -199,6 +205,15 @@ impl AppConfig {
             "theme" => self.general.theme = Some(value.to_string()),
             "icon_style" => self.general.icon_style = Some(value.to_string()),
             "base_currency" => self.general.base_currency = Some(value.to_string()),
+            "secondary_currency" => self.general.secondary_currency = Some(value.to_string()),
+            "displayed_currencies" => {
+                let list: Vec<String> = value
+                    .split(',')
+                    .map(|s| s.trim().to_uppercase())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                self.general.displayed_currencies = Some(list);
+            }
             "database_path" => self.general.database_path = Some(value.to_string()),
             "default_account" => self.general.default_account = Some(value.to_string()),
             "number_format" => self.formatting.number_format = value.to_string(),
@@ -223,6 +238,8 @@ impl AppConfig {
             "theme" => self.general.theme.clone(),
             "icon_style" => self.general.icon_style.clone(),
             "base_currency" => self.general.base_currency.clone(),
+            "secondary_currency" => self.general.secondary_currency.clone(),
+            "displayed_currencies" => self.general.displayed_currencies.as_ref().map(|list| list.join(", ")),
             "database_path" => self.general.database_path.clone(),
             "default_account" => self.general.default_account.clone(),
             "number_format" => Some(self.formatting.number_format.clone()),

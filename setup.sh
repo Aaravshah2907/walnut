@@ -60,9 +60,13 @@ if [[ "$CONFIGURE_PREFS" =~ ^[Yy]$ ]]; then
         *) THEME_NAME="catppuccin-mocha" ;;
     esac
 
-    read -rp "Primary currency code [USD/EUR/GBP/INR/etc., default: USD]: " CURR_CHOICE
-    CURR_CHOICE="${CURR_CHOICE:-USD}"
+    read -rp "Primary / National currency code [USD/EUR/GBP/INR/etc., default: INR]: " CURR_CHOICE
+    CURR_CHOICE="${CURR_CHOICE:-INR}"
     CURR_CHOICE=$(echo "$CURR_CHOICE" | tr '[:lower:]' '[:upper:]')
+
+    read -rp "Secondary / International reference currency [USD/EUR/GBP/etc., default: USD]: " SEC_CURR_CHOICE
+    SEC_CURR_CHOICE="${SEC_CURR_CHOICE:-USD}"
+    SEC_CURR_CHOICE=$(echo "$SEC_CURR_CHOICE" | tr '[:lower:]' '[:upper:]')
 
     echo ""
     echo -e "${CYAN}Number Format:${RESET}"
@@ -93,6 +97,7 @@ if [[ "$CONFIGURE_PREFS" =~ ^[Yy]$ ]]; then
     # Apply configuration via walnut CLI
     cargo run -p walnut-tui --quiet -- config set theme "$THEME_NAME" > /dev/null
     cargo run -p walnut-tui --quiet -- config set base_currency "$CURR_CHOICE" > /dev/null
+    cargo run -p walnut-tui --quiet -- config set secondary_currency "$SEC_CURR_CHOICE" > /dev/null
     cargo run -p walnut-tui --quiet -- config set number_format "$NUM_FMT" > /dev/null
     cargo run -p walnut-tui --quiet -- config set date_format "$DATE_FMT" > /dev/null
     echo -e "${GREEN}✓ Applied customizations to ~/.config/walnut/config.toml${RESET}"

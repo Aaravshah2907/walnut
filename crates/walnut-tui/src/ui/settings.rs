@@ -82,7 +82,17 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
         Line::raw(""),
         Line::styled(format!("1 {base} ="), theme.muted()),
     ];
-    for c in Currency::all().filter(|c| *c != base) {
+
+    let currencies_to_show: Vec<Currency> = if let Some(ref list) = app.config.general.displayed_currencies {
+        list.iter()
+            .filter_map(|code| Currency::from_code(code).ok())
+            .filter(|c| *c != base)
+            .collect()
+    } else {
+        Currency::all().filter(|c| *c != base).collect()
+    };
+
+    for c in currencies_to_show {
         if let Some(rate) = data.rates.rate(base, c) {
             let example = data.rates.convert(walnut_core::Money::from_minor(10_i64.pow(base.minor_units()), base), c, Rounding::HalfUp);
             lines.push(Line::from(vec![

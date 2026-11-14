@@ -12,9 +12,13 @@ use color_eyre::Result;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind};
 use ratatui::crossterm::execute;
-use walnut_core::rates::{RateProvider, StaticRates};
+use walnut_core::rates::RateProvider;
+#[cfg(not(feature = "http"))]
+use walnut_core::rates::StaticRates;
 use walnut_core::repo::{MemoryRepo, Repository};
-use walnut_core::sample::{demo_rates, demo_today, populate, seed_starter_categories};
+#[cfg(not(feature = "http"))]
+use walnut_core::sample::demo_rates;
+use walnut_core::sample::{demo_today, populate, seed_starter_categories};
 use walnut_core::scheduler::materialize_recurring;
 use walnut_diesel::DieselRepo;
 use walnut_sqlite::SqliteRepo;
@@ -99,6 +103,7 @@ fn main() -> Result<()> {
 
     let mut app = App::new(repo, demo_today(), keymap).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
     app.theme = cfg.resolve_theme();
+    app.config = cfg.clone();
 
     let (sender, receiver) = mpsc::channel();
     app.sender = Some(sender.clone());

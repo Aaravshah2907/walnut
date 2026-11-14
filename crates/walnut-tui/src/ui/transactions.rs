@@ -116,17 +116,43 @@ fn draw_details(frame: &mut Frame, area: Rect, app: &App) {
     ];
     let conv = data.converter();
     if tx.currency() != conv.base {
-        let (rate, how) = match tx.rate_to_base {
-            Some(r) => (Some(r), "rate saved with the entry"),
-            None => (data.rates.rate(tx.currency(), conv.base), "today's rate"),
-        };
-        match (conv.to_base(tx), rate) {
-            (Ok(base), Some(rate)) => {
-                lines.push(Line::styled(format!("≈ {base}"), theme.muted()));
-                lines.push(Line::styled(format!("1 {} = {} {}", tx.currency(), rate.round_dp(5), conv.base), theme.muted()));
-                lines.push(Line::styled(format!("({how})"), theme.muted()));
+        // 1. Purchase rate conversion
+        if let Some(purchase_rate) = tx.rate_to_base {
+            let at_purchase = tx.amount.convert(conv.base, purchase_rate, walnut_core::Rounding::HalfUp);
+            if let Ok(amt) = at_purchase {
+                lines.push(Line::from(vec![
+                    Span::styled("At purchase: ", theme.muted()),
+                    Span::styled(format!("≈ {amt} "), Style::new().fg(theme.accent)),
+                    Span::styled(format!("(@ {})", purchase_rate.round_dp(4)), theme.muted()),
+                ]));
             }
-            _ => lines.push(Line::styled("no exchange rate available", Style::new().fg(theme.warn))),
+        }
+
+        // 2. Today's live rate conversion
+        if let Some(live_rate) = data.rates.rate(tx.currency(), conv.base) {
+            let today_amt = data.rates.convert(tx.amount, conv.base, walnut_core::Rounding::HalfUp);
+            if let Ok(amt) = today_amt {
+                let diff_note = if let Some(purchase_rate) = tx.rate_to_base {
+                    if let Ok(p_amt) = tx.amount.convert(conv.base, purchase_rate, walnut_core::Rounding::HalfUp) {
+                        let diff_minor = amt.minor() - p_amt.minor();
+                        let sign = if diff_minor > 0 { "+" } else { "" };
+                        format!(" ({sign}{})", walnut_core::Money::from_minor(diff_minor, conv.base))
+                    } else {
+                        String::new()
+                    }
+                } else {
+                    String::new()
+                };
+
+                lines.push(Line::from(vec![
+                    Span::styled("Today's rate: ", theme.muted()),
+                    Span::styled(format!("≈ {amt}"), Style::new().add_modifier(Modifier::BOLD)),
+                    Span::styled(diff_note, theme.muted()),
+                ]));
+                lines.push(Line::styled(format!("1 {} = {} {}", tx.currency(), live_rate.round_dp(4), conv.base), theme.muted()));
+            }
+        } else {
+            lines.push(Line::styled("no live exchange rate available", Style::new().fg(theme.warn)));
         }
     }
     lines.push(Line::raw(""));

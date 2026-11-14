@@ -340,7 +340,9 @@ fn handle_config(
             let keys = [
                 ("theme", "Color Theme"),
                 ("icon_style", "Icon Style (emoji, nerd, symbol)"),
-                ("base_currency", "Base Currency Code"),
+                ("base_currency", "Base / National Currency Code"),
+                ("secondary_currency", "Secondary / International Reference Currency"),
+                ("displayed_currencies", "Displayed Currencies in Rates Dashboard (comma-separated)"),
                 ("database_path", "Default Database File"),
                 ("default_account", "Default Account"),
                 ("number_format", "Number Format (period_comma, comma_period, space_comma, indian)"),

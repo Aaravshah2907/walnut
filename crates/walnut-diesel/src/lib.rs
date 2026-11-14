@@ -588,6 +588,31 @@ impl Repository for DieselRepo {
             .storage()
         })
     }
+
+    fn search(&self, query: &str, limit: usize) -> RepoResult<Vec<TransactionId>> {
+        let fts: Vec<String> = query
+            .split_whitespace()
+            .map(|w| format!("\"{}\"*", w.replace('"', "")))
+            .collect();
+        if fts.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.with_conn(|conn| {
+            let sql_query = "SELECT rowid FROM transactions_fts WHERE transactions_fts MATCH ?1 ORDER BY bm25(transactions_fts) LIMIT ?2";
+            let rows = diesel::sql_query(sql_query)
+                .bind::<diesel::sql_types::Text, _>(fts.join(" "))
+                .bind::<diesel::sql_types::BigInt, _>(limit as i64)
+                .load::<RowIdOnly>(conn)
+                .storage()?;
+            Ok(rows.into_iter().map(|r| TransactionId(r.rowid)).collect())
+        })
+    }
+}
+
+#[derive(QueryableByName)]
+struct RowIdOnly {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    rowid: i64,
 }
 
 #[cfg(test)]

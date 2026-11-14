@@ -468,6 +468,10 @@ impl Repository for SqliteRepo {
             Ok(())
         })
     }
+
+    fn search(&self, query: &str, limit: usize) -> RepoResult<Vec<TransactionId>> {
+        self.search(query, limit)
+    }
 }
 
 #[allow(dead_code)]

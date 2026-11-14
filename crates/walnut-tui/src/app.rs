@@ -259,14 +259,43 @@ impl App {
     // ANCHOR: visible
     /// The transactions the list shows: filter and search applied, newest first.
     pub fn visible_txs(&self) -> Vec<&Transaction> {
-        let needle = self.tx.search.value().trim().to_lowercase();
+        let query = self.tx.search.value().trim();
+        if query.is_empty() {
+            return self.data
+                .transactions
+                .iter()
+                .filter(|t| self.tx.filter.matches(t))
+                .collect();
+        }
+
+        // Fast path: use repository search (SQLite FTS5 if available)
+        if let Ok(matching_ids) = self.repo.search(query, 1000) {
+            if !matching_ids.is_empty() {
+                let id_order: std::collections::HashMap<TransactionId, usize> = matching_ids
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, &id)| (id, idx))
+                    .collect();
+
+                let mut matched: Vec<&Transaction> = self.data
+                    .transactions
+                    .iter()
+                    .filter(|t| self.tx.filter.matches(t) && id_order.contains_key(&t.id))
+                    .collect();
+
+                matched.sort_by_key(|t| id_order.get(&t.id).copied().unwrap_or(usize::MAX));
+                return matched;
+            }
+        }
+
+        // Fallback: substring matching (useful for category name queries or in-memory partials)
+        let needle = query.to_lowercase();
         self.data
             .transactions
             .iter()
             .filter(|t| self.tx.filter.matches(t))
             .filter(|t| {
-                needle.is_empty()
-                    || t.title.to_lowercase().contains(&needle)
+                t.title.to_lowercase().contains(&needle)
                     || t.note.to_lowercase().contains(&needle)
                     || self.data.category(t.category).is_some_and(|c| c.name.to_lowercase().contains(&needle))
             })

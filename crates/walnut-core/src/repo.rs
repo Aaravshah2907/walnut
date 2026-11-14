@@ -79,6 +79,22 @@ pub trait Repository {
 
     fn rates(&self) -> RepoResult<Option<RateTable>>;
     fn save_rates(&mut self, table: &RateTable) -> RepoResult<()>;
+
+    /// Optional full-text search: by default falls back to matching text against title/note/tags.
+    fn search(&self, query: &str, limit: usize) -> RepoResult<Vec<TransactionId>> {
+        let fts: Vec<String> = query.split_whitespace().map(|s| s.to_lowercase()).collect();
+        if fts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let all = self.transactions(&TxFilter::default())?;
+        let matches = all.into_iter().filter(|t| {
+            let title = t.title.to_lowercase();
+            let note = t.note.to_lowercase();
+            let tags = t.tags.join(" ").to_lowercase();
+            fts.iter().all(|w| title.contains(w) || note.contains(w) || tags.contains(w))
+        }).take(limit).map(|t| t.id).collect();
+        Ok(matches)
+    }
 }
 // ANCHOR_END: trait
 

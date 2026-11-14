@@ -1,6 +1,7 @@
 //! The `walnut` binary: sets up the terminal, starts the input thread and runs the event loop.
 
 use std::io::stdout;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
@@ -11,8 +12,10 @@ use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind};
 use ratatui::crossterm::execute;
 use walnut_core::rates::{RateProvider, StaticRates};
-use walnut_core::repo::MemoryRepo;
+use walnut_core::repo::{MemoryRepo, Repository};
 use walnut_core::sample::{demo_rates, demo_today, populate};
+use walnut_diesel::DieselRepo;
+use walnut_sqlite::SqliteRepo;
 use walnut_tui::app::{App, Msg};
 use walnut_tui::keymap::Keymap;
 use walnut_tui::ui;
@@ -21,9 +24,22 @@ use walnut_tui::ui;
 fn main() -> Result<()> {
     color_eyre::install()?; // pretty error reports; also restores the terminal before printing them
 
-    let mut repo = MemoryRepo::new();
-    populate(&mut repo, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
-    let mut app = App::new(Box::new(repo), demo_today(), Keymap::default()).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+    let args: Vec<String> = std::env::args().collect();
+    let repo: Box<dyn Repository> = if let Some(pos) = args.iter().position(|a| a == "--diesel") {
+        let db_path = args.get(pos + 1).map(Path::new).unwrap_or_else(|| Path::new("walnut.db"));
+        let diesel_repo = DieselRepo::open(db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        Box::new(diesel_repo)
+    } else if let Some(pos) = args.iter().position(|a| a == "--db") {
+        let db_path = args.get(pos + 1).map(Path::new).unwrap_or_else(|| Path::new("walnut.db"));
+        let sqlite_repo = SqliteRepo::open(db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        Box::new(sqlite_repo)
+    } else {
+        let mut mem = MemoryRepo::new();
+        populate(&mut mem, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        Box::new(mem)
+    };
+
+    let mut app = App::new(repo, demo_today(), Keymap::default()).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
 
     let (sender, receiver) = mpsc::channel();
     app.sender = Some(sender.clone());

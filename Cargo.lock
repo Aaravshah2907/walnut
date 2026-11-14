@@ -2663,6 +2663,8 @@ dependencies = [
  "serde_json",
  "unicode-width",
  "walnut-core",
+ "walnut-diesel",
+ "walnut-sqlite",
 ]
 
 [[package]]

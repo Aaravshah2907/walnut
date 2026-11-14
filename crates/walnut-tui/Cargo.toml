@@ -20,6 +20,8 @@ http = ["walnut-core/http"]   # real exchange-rate refresh over the network
 
 [dependencies]
 walnut-core = { path = "../walnut-core" }
+walnut-sqlite = { path = "../walnut-sqlite" }
+walnut-diesel = { path = "../walnut-diesel" }
 chrono.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true

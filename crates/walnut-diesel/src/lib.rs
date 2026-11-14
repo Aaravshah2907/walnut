@@ -627,4 +627,32 @@ mod tests {
             assert_eq!(txs[0].title, "Coffee");
         }
     }
+
+    #[test]
+    fn migrations_down_and_up_round_trip() {
+        use diesel_migrations::MigrationHarness;
+        let repo = DieselRepo::open_in_memory().unwrap();
+        let mut conn = repo.connection();
+        let c = &mut *conn;
+
+        // Revert both migrations
+        c.revert_all_migrations(MIGRATIONS).unwrap();
+
+        // Check tables dropped
+        let table_count: i64 = diesel::dsl::sql::<diesel::sql_types::BigInt>(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('accounts', 'transactions');",
+        )
+        .get_result(c)
+        .unwrap();
+        assert_eq!(table_count, 0);
+
+        // Re-run migrations up
+        c.run_pending_migrations(MIGRATIONS).unwrap();
+        let table_count_after: i64 = diesel::dsl::sql::<diesel::sql_types::BigInt>(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('accounts', 'transactions');",
+        )
+        .get_result(c)
+        .unwrap();
+        assert_eq!(table_count_after, 2);
+    }
 }

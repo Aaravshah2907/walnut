@@ -23,7 +23,6 @@ use walnut_tui::cli::Cli;
 use walnut_tui::cli_handler::handle_command;
 use walnut_tui::config::AppConfig;
 use walnut_tui::keymap::Keymap;
-use walnut_tui::theme::Theme;
 use walnut_tui::ui;
 
 // ANCHOR: main
@@ -32,7 +31,7 @@ fn main() -> Result<()> {
 
     let cli = Cli::parse();
 
-    let cfg = AppConfig::load_or_default(cli.config.as_deref());
+    let mut cfg = AppConfig::load_or_default(cli.config.as_deref());
     let is_clean = cli.clean;
 
     // Resolve storage backend
@@ -81,12 +80,14 @@ fn main() -> Result<()> {
         Box::new(mem)
     };
 
-    // Materialize any due recurring transactions
-    let _ = materialize_recurring(repo.as_mut(), demo_today());
+    // Materialize any due recurring transactions if auto_scheduler is enabled
+    if cfg.maintenance.auto_scheduler {
+        let _ = materialize_recurring(repo.as_mut(), demo_today());
+    }
 
     // If a CLI subcommand was provided, execute it and exit
     if let Some(command) = cli.command {
-        return handle_command(command, repo, sqlite_storage.as_ref());
+        return handle_command(command, repo, sqlite_storage.as_ref(), &mut cfg, cli.config.as_deref());
     }
 
     // Otherwise launch TUI
@@ -94,9 +95,7 @@ fn main() -> Result<()> {
     cfg.apply_to_keymap(&mut keymap);
 
     let mut app = App::new(repo, demo_today(), keymap).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
-    if let Some(ref t) = cfg.general.theme {
-        app.theme = Theme::from_env_or(t);
-    }
+    app.theme = cfg.resolve_theme();
 
     let (sender, receiver) = mpsc::channel();
     app.sender = Some(sender.clone());

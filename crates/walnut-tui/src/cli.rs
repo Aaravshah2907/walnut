@@ -52,8 +52,35 @@ pub enum Commands {
     /// Print financial summary: net worth, account balances, and recent cashflow
     Summary,
 
+    /// Manage user configuration and customizations (get, set, list)
+    Config(ConfigArgs),
+
     /// Generate shell autocompletion script for zsh, bash, fish, or powershell
     Completions(CompletionsArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct ConfigArgs {
+    #[command(subcommand)]
+    pub action: ConfigSubcommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ConfigSubcommand {
+    /// Get the current value of a configuration key
+    Get {
+        /// Configuration key (e.g. theme, number_format, privacy_mode, page_step)
+        key: String,
+    },
+    /// Set a configuration key to a new value
+    Set {
+        /// Configuration key to change
+        key: String,
+        /// New value
+        value: String,
+    },
+    /// List all configured preferences and customization values
+    List,
 }
 
 #[derive(Debug, Args)]

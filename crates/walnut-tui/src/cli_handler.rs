@@ -18,11 +18,14 @@ use walnut_core::rules::TitleRules;
 use walnut_sqlite::SqliteRepo;
 
 use crate::cli::*;
+use crate::config::AppConfig;
 
 pub fn handle_command(
     cmd: Commands,
     mut repo: Box<dyn Repository>,
     sqlite_repo: Option<&SqliteRepo>,
+    cfg: &mut AppConfig,
+    config_path: Option<&std::path::Path>,
 ) -> Result<()> {
     match cmd {
         Commands::Add(args) => handle_add(repo.as_mut(), args),
@@ -31,6 +34,7 @@ pub fn handle_command(
         Commands::Backup(args) => handle_backup(sqlite_repo, args),
         Commands::Search(args) => handle_search(repo.as_ref(), sqlite_repo, args),
         Commands::Summary => handle_summary(repo.as_ref()),
+        Commands::Config(args) => handle_config(cfg, config_path, args),
         Commands::Completions(args) => handle_completions(args),
     }
 }
@@ -265,5 +269,53 @@ fn handle_summary(repo: &dyn Repository) -> Result<()> {
 fn handle_completions(args: CompletionsArgs) -> Result<()> {
     let mut cmd = Cli::command();
     clap_complete::generate(args.shell, &mut cmd, "walnut", &mut io::stdout());
+    Ok(())
+}
+
+fn handle_config(
+    cfg: &mut AppConfig,
+    config_path: Option<&std::path::Path>,
+    args: ConfigArgs,
+) -> Result<()> {
+    match args.action {
+        ConfigSubcommand::Get { key } => {
+            if let Some(val) = cfg.get_property(&key) {
+                println!("{val}");
+            } else {
+                return Err(color_eyre::eyre::eyre!("Key not found: {key}"));
+            }
+        }
+        ConfigSubcommand::Set { key, value } => {
+            cfg.set_property(&key, &value).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+            cfg.save(config_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+            println!("Updated {} = {}", key, value);
+        }
+        ConfigSubcommand::List => {
+            println!("=== Walnut Configuration & Preferences ===");
+            let keys = [
+                ("theme", "Color Theme"),
+                ("icon_style", "Icon Style (emoji, nerd, symbol)"),
+                ("base_currency", "Base Currency Code"),
+                ("database_path", "Default Database File"),
+                ("default_account", "Default Account"),
+                ("number_format", "Number Format (period_comma, comma_period, space_comma, indian)"),
+                ("date_format", "Date Format (YYYY-MM-DD, DD/MM/YYYY, MM/DD/YYYY)"),
+                ("show_cents", "Show Cents / Minor Units"),
+                ("currency_placement", "Currency Symbol Placement (prefix, suffix)"),
+                ("privacy_mode", "Privacy Mode (mask amounts)"),
+                ("confirm_delete", "Confirm Before Deleting"),
+                ("page_step", "Page Up / Down Step Size"),
+                ("week_starts_on", "First Day of Week (monday, sunday)"),
+                ("auto_backup", "Auto Backup Database on Exit"),
+                ("auto_scheduler", "Auto Advance Recurring Transactions"),
+                ("undo_limit", "Maximum Undo History"),
+            ];
+
+            for (k, desc) in keys {
+                let val = cfg.get_property(k).unwrap_or_else(|| "<default>".into());
+                println!("  {:<20} = {:<18} ({})", k, val, desc);
+            }
+        }
+    }
     Ok(())
 }

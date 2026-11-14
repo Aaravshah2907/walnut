@@ -129,14 +129,274 @@ impl Theme {
         }
     }
 
+    /// Catppuccin Mocha (Dark)
+    pub fn catppuccin_mocha() -> Theme {
+        Theme {
+            name: "catppuccin-mocha".into(),
+            bg: parse_hex_color("#1E1E2E"),
+            surface: parse_hex_color("#313244"),
+            border: parse_hex_color("#45475A"),
+            text: parse_hex_color("#CDD6F4"),
+            muted: parse_hex_color("#A6ADC8"),
+            accent: parse_hex_color("#CBA6F7"),
+            good: parse_hex_color("#A6E3A1"),
+            warn: parse_hex_color("#F9E2AF"),
+            bad: parse_hex_color("#F38BA8"),
+            income: parse_hex_color("#A6E3A1"),
+            expense: parse_hex_color("#F38BA8"),
+            selection_bg: parse_hex_color("#585B70"),
+            colour: true,
+        }
+    }
+
+    /// Catppuccin Latte (Light)
+    pub fn catppuccin_latte() -> Theme {
+        Theme {
+            name: "catppuccin-latte".into(),
+            bg: parse_hex_color("#EFF1F5"),
+            surface: parse_hex_color("#E6E9EF"),
+            border: parse_hex_color("#CCD0DA"),
+            text: parse_hex_color("#4C4F69"),
+            muted: parse_hex_color("#8C8FA1"),
+            accent: parse_hex_color("#8839EF"),
+            good: parse_hex_color("#40A02B"),
+            warn: parse_hex_color("#DF8E1D"),
+            bad: parse_hex_color("#D20F39"),
+            income: parse_hex_color("#40A02B"),
+            expense: parse_hex_color("#D20F39"),
+            selection_bg: parse_hex_color("#BCC0CC"),
+            colour: true,
+        }
+    }
+
+    /// Nord (Dark)
+    pub fn nord() -> Theme {
+        Theme {
+            name: "nord".into(),
+            bg: parse_hex_color("#2E3440"),
+            surface: parse_hex_color("#3B4252"),
+            border: parse_hex_color("#4C566A"),
+            text: parse_hex_color("#ECEFF4"),
+            muted: parse_hex_color("#D8DEE9"),
+            accent: parse_hex_color("#88C0D0"),
+            good: parse_hex_color("#A3BE8C"),
+            warn: parse_hex_color("#EBCB8B"),
+            bad: parse_hex_color("#BF616A"),
+            income: parse_hex_color("#A3BE8C"),
+            expense: parse_hex_color("#BF616A"),
+            selection_bg: parse_hex_color("#434C5E"),
+            colour: true,
+        }
+    }
+
+    /// Nord Light (Snow Storm)
+    pub fn nord_light() -> Theme {
+        Theme {
+            name: "nord-light".into(),
+            bg: parse_hex_color("#ECEFF4"),
+            surface: parse_hex_color("#E5E9F0"),
+            border: parse_hex_color("#D8DEE9"),
+            text: parse_hex_color("#2E3440"),
+            muted: parse_hex_color("#4C566A"),
+            accent: parse_hex_color("#5E81AC"),
+            good: parse_hex_color("#A3BE8C"),
+            warn: parse_hex_color("#D08770"),
+            bad: parse_hex_color("#BF616A"),
+            income: parse_hex_color("#8FA876"),
+            expense: parse_hex_color("#BF616A"),
+            selection_bg: parse_hex_color("#D8DEE9"),
+            colour: true,
+        }
+    }
+
+    /// Dracula (Dark)
+    pub fn dracula() -> Theme {
+        Theme {
+            name: "dracula".into(),
+            bg: parse_hex_color("#282A36"),
+            surface: parse_hex_color("#44475A"),
+            border: parse_hex_color("#6272A4"),
+            text: parse_hex_color("#F8F8F2"),
+            muted: parse_hex_color("#6272A4"),
+            accent: parse_hex_color("#BD93F9"),
+            good: parse_hex_color("#50FA7B"),
+            warn: parse_hex_color("#F1FA8C"),
+            bad: parse_hex_color("#FF5555"),
+            income: parse_hex_color("#50FA7B"),
+            expense: parse_hex_color("#FF5555"),
+            selection_bg: parse_hex_color("#44475A"),
+            colour: true,
+        }
+    }
+
+    /// Solarized Dark
+    pub fn solarized_dark() -> Theme {
+        Theme {
+            name: "solarized-dark".into(),
+            bg: parse_hex_color("#002B36"),
+            surface: parse_hex_color("#073642"),
+            border: parse_hex_color("#586E75"),
+            text: parse_hex_color("#839496"),
+            muted: parse_hex_color("#657B83"),
+            accent: parse_hex_color("#268BD2"),
+            good: parse_hex_color("#859900"),
+            warn: parse_hex_color("#B58900"),
+            bad: parse_hex_color("#DC322F"),
+            income: parse_hex_color("#859900"),
+            expense: parse_hex_color("#DC322F"),
+            selection_bg: parse_hex_color("#073642"),
+            colour: true,
+        }
+    }
+
+    /// Solarized Light
+    pub fn solarized_light() -> Theme {
+        Theme {
+            name: "solarized-light".into(),
+            bg: parse_hex_color("#FDF6E3"),
+            surface: parse_hex_color("#EEE8D5"),
+            border: parse_hex_color("#93A1A1"),
+            text: parse_hex_color("#657B83"),
+            muted: parse_hex_color("#93A1A1"),
+            accent: parse_hex_color("#268BD2"),
+            good: parse_hex_color("#859900"),
+            warn: parse_hex_color("#B58900"),
+            bad: parse_hex_color("#DC322F"),
+            income: parse_hex_color("#859900"),
+            expense: parse_hex_color("#DC322F"),
+            selection_bg: parse_hex_color("#E0D8C3"),
+            colour: true,
+        }
+    }
+
+    /// Tokyo Night (Dark)
+    pub fn tokyo_night() -> Theme {
+        Theme {
+            name: "tokyo-night".into(),
+            bg: parse_hex_color("#1A1B26"),
+            surface: parse_hex_color("#24283B"),
+            border: parse_hex_color("#414868"),
+            text: parse_hex_color("#C0CAF5"),
+            muted: parse_hex_color("#7AA2F7"),
+            accent: parse_hex_color("#BB9AF7"),
+            good: parse_hex_color("#9ECE6A"),
+            warn: parse_hex_color("#E0AF68"),
+            bad: parse_hex_color("#F7768E"),
+            income: parse_hex_color("#9ECE6A"),
+            expense: parse_hex_color("#F7768E"),
+            selection_bg: parse_hex_color("#33467C"),
+            colour: true,
+        }
+    }
+
+    /// Tokyo Night Light (Day)
+    pub fn tokyo_night_day() -> Theme {
+        Theme {
+            name: "tokyo-night-day".into(),
+            bg: parse_hex_color("#E1E2E7"),
+            surface: parse_hex_color("#D5D6DB"),
+            border: parse_hex_color("#B4B5B9"),
+            text: parse_hex_color("#3760BF"),
+            muted: parse_hex_color("#848CB5"),
+            accent: parse_hex_color("#9854F1"),
+            good: parse_hex_color("#587539"),
+            warn: parse_hex_color("#8C6C3E"),
+            bad: parse_hex_color("#F52A65"),
+            income: parse_hex_color("#587539"),
+            expense: parse_hex_color("#F52A65"),
+            selection_bg: parse_hex_color("#C4C8DA"),
+            colour: true,
+        }
+    }
+
+    /// Gruvbox Dark
+    pub fn gruvbox_dark() -> Theme {
+        Theme {
+            name: "gruvbox-dark".into(),
+            bg: parse_hex_color("#282828"),
+            surface: parse_hex_color("#3C3836"),
+            border: parse_hex_color("#504945"),
+            text: parse_hex_color("#EBDBB2"),
+            muted: parse_hex_color("#A89984"),
+            accent: parse_hex_color("#FE8019"),
+            good: parse_hex_color("#B8BB26"),
+            warn: parse_hex_color("#FABD2F"),
+            bad: parse_hex_color("#FB4934"),
+            income: parse_hex_color("#B8BB26"),
+            expense: parse_hex_color("#FB4934"),
+            selection_bg: parse_hex_color("#504945"),
+            colour: true,
+        }
+    }
+
+    /// Gruvbox Light
+    pub fn gruvbox_light() -> Theme {
+        Theme {
+            name: "gruvbox-light".into(),
+            bg: parse_hex_color("#FBF1C7"),
+            surface: parse_hex_color("#EBDBB2"),
+            border: parse_hex_color("#BDAE93"),
+            text: parse_hex_color("#3C3836"),
+            muted: parse_hex_color("#7C6F64"),
+            accent: parse_hex_color("#AF3A03"),
+            good: parse_hex_color("#79740E"),
+            warn: parse_hex_color("#B57614"),
+            bad: parse_hex_color("#9D0006"),
+            income: parse_hex_color("#79740E"),
+            expense: parse_hex_color("#9D0006"),
+            selection_bg: parse_hex_color("#D5C4A1"),
+            colour: true,
+        }
+    }
+
+    pub fn all_names() -> &'static [&'static str] {
+        &[
+            "dark",
+            "light",
+            "sylphrena-kaladin",
+            "catppuccin-mocha",
+            "catppuccin-latte",
+            "nord",
+            "nord-light",
+            "dracula",
+            "solarized-dark",
+            "solarized-light",
+            "tokyo-night",
+            "tokyo-night-day",
+            "gruvbox-dark",
+            "gruvbox-light",
+            "contrast",
+            "mono",
+        ]
+    }
+
     pub fn by_name(name: &str) -> Theme {
         match name {
             "light" => Theme::light(),
             "contrast" => Theme::high_contrast(),
             "mono" => Theme::mono(),
             "sylphrena-kaladin" | "kaladin" | "syl" => Theme::sylphrena_kaladin(),
+            "catppuccin-mocha" | "catppuccin" | "mocha" => Theme::catppuccin_mocha(),
+            "catppuccin-latte" | "latte" => Theme::catppuccin_latte(),
+            "nord" => Theme::nord(),
+            "nord-light" => Theme::nord_light(),
+            "dracula" => Theme::dracula(),
+            "solarized-dark" => Theme::solarized_dark(),
+            "solarized-light" => Theme::solarized_light(),
+            "tokyo-night" | "tokyo" => Theme::tokyo_night(),
+            "tokyo-night-day" | "tokyo-day" => Theme::tokyo_night_day(),
+            "gruvbox-dark" | "gruvbox" => Theme::gruvbox_dark(),
+            "gruvbox-light" => Theme::gruvbox_light(),
             _ => Theme::dark(),
         }
+    }
+
+    /// Cycle to the next standard theme.
+    pub fn next(&self) -> Theme {
+        let names = Self::all_names();
+        let cur_idx = names.iter().position(|&n| n == self.name).unwrap_or(0);
+        let next_idx = (cur_idx + 1) % names.len();
+        Theme::by_name(names[next_idx])
     }
 
     /// Honour the `NO_COLOR` convention (https://no-color.org): any non-empty value disables colour.

@@ -57,9 +57,46 @@ impl DieselRepo {
     fn init(mut conn: SqliteConnection) -> RepoResult<Self> {
         conn.batch_execute("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;")
             .map_err(|e| RepoError::Storage(e.to_string()))?;
+        Self::ensure_migration_compatibility(&mut conn)?;
         conn.run_pending_migrations(MIGRATIONS)
             .map_err(|e| RepoError::Storage(e.to_string()))?;
         Ok(Self { conn: Mutex::new(conn) })
+    }
+
+    /// If a database was created or migrated by `walnut-sqlite` (which tracks schema version in
+    /// SQLite's `user_version` PRAGMA), synchronize Diesel's `__diesel_schema_migrations` table
+    /// so Diesel does not attempt to re-run conflicting CREATE TABLE statements.
+    fn ensure_migration_compatibility(conn: &mut SqliteConnection) -> RepoResult<()> {
+        let version: i64 = diesel::dsl::sql::<diesel::sql_types::BigInt>("PRAGMA user_version")
+            .get_result(conn)
+            .unwrap_or(0);
+        if version > 0 {
+            conn.batch_execute(
+                "CREATE TABLE IF NOT EXISTS __diesel_schema_migrations ( \
+                    version VARCHAR(50) PRIMARY KEY NOT NULL, \
+                    run_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP \
+                 );",
+            )
+            .map_err(|e| RepoError::Storage(e.to_string()))?;
+
+            if version >= 1 {
+                conn.batch_execute(
+                    "INSERT OR IGNORE INTO __diesel_schema_migrations (version) VALUES ('20261105000001');",
+                )
+                .map_err(|e| RepoError::Storage(e.to_string()))?;
+            }
+            if version >= 2 {
+                conn.batch_execute(
+                    "INSERT OR IGNORE INTO __diesel_schema_migrations (version) VALUES ('20261105000002');",
+                )
+                .map_err(|e| RepoError::Storage(e.to_string()))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn connection(&self) -> std::sync::MutexGuard<'_, SqliteConnection> {
+        self.conn.lock().expect("mutex lock")
     }
 
     fn with_conn<F, R>(&self, f: F) -> RepoResult<R>
@@ -556,10 +593,38 @@ impl Repository for DieselRepo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use walnut_core::Currency;
     use walnut_core::repo::testing;
+    use walnut_sqlite::SqliteRepo;
 
     #[test]
     fn passes_the_shared_conformance_suite() {
         testing::run_all(&mut DieselRepo::open_in_memory().unwrap());
+    }
+
+    #[test]
+    fn compatibility_with_sqlite_repo_database() {
+        let dir = std::env::temp_dir().join(format!("walnut-compat-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("shared.db");
+
+        // 1. Create and seed with SqliteRepo
+        {
+            let mut sqlite = SqliteRepo::open(&db_path).unwrap();
+            let a = sqlite.add_account(testing::sample_account("Checking", Currency::USD)).unwrap();
+            sqlite.add_transaction(testing::sample_tx(a.id, "Coffee", -450, "2026-11-01")).unwrap();
+        }
+
+        // 2. Open with DieselRepo without failing migrations
+        {
+            let diesel_repo = DieselRepo::open(&db_path).unwrap();
+            let all = diesel_repo.accounts().unwrap();
+            assert_eq!(all.len(), 1);
+            assert_eq!(all[0].name, "Checking");
+            let txs = diesel_repo.transactions(&TxFilter::default()).unwrap();
+            assert_eq!(txs.len(), 1);
+            assert_eq!(txs[0].title, "Coffee");
+        }
     }
 }

@@ -14,5 +14,8 @@ diesel = { version = "2", default-features = false, features = ["sqlite", "retur
 diesel_migrations = { version = "2", features = ["sqlite"] }
 libsqlite3-sys = { version = "*", features = ["bundled"] }
 
+[dev-dependencies]
+walnut-sqlite = { path = "../walnut-sqlite" }
+
 [lints]
 workspace = true

@@ -293,4 +293,21 @@ mod tests {
         assert!(t.is_stale(after));
         assert!(RateTable::new(Currency::USD).is_stale(after));
     }
+
+    #[cfg(feature = "http")]
+    #[test]
+    fn live_api_fetches_real_rates() {
+        let api = ExchangeRateApi::new();
+        match api.latest(Currency::USD) {
+            Ok(table) => {
+                assert_eq!(table.base(), Currency::USD);
+                assert!(table.rate(Currency::USD, Currency::EUR).is_some());
+                assert!(table.rate(Currency::USD, Currency::INR).is_some());
+            }
+            Err(RateError::RateLimited) => {
+                // Rate limited in CI/sandbox is acceptable
+            }
+            Err(e) => panic!("Live API test failed: {e}"),
+        }
+    }
 }

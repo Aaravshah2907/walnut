@@ -409,6 +409,8 @@ impl App {
             Action::RefreshRates => self.refresh_rates(),
             Action::MarkPaid => self.mark_paid(),
             Action::Undo => self.undo_last(),
+            Action::Yank => self.yank_selected(),
+            Action::OpenEditor => self.open_editor_for_note(),
         }
     }
     // ANCHOR_END: dispatch
@@ -596,6 +598,73 @@ impl App {
         }
     }
 
+    fn yank_selected(&mut self) {
+        let Some(tx) = self.selected_tx() else {
+            return self.toast("Select a transaction to yank");
+        };
+        let acc_name = self.data.account(tx.account).map(|a| a.name.as_str()).unwrap_or("unknown");
+        let cat_name = self.data.category(tx.category).map(|c| c.name.as_str()).unwrap_or("none");
+        let text = format!(
+            "Date: {}\nTitle: {}\nAmount: {}\nAccount: {}\nCategory: {}\nNote: {}\nStatus: {:?}",
+            tx.date, tx.title, tx.amount, acc_name, cat_name, tx.note, tx.status
+        );
+        match crate::clipboard::copy_to_clipboard(&text) {
+            Ok(()) => {
+                crate::logging::log("INFO", &format!("Yanked transaction {} to clipboard", tx.id));
+                self.toast("Yanked transaction details to clipboard");
+            }
+            Err(e) => self.error(format!("Yank failed: {e}")),
+        }
+    }
+
+    fn open_editor_for_note(&mut self) {
+        match &mut self.overlay {
+            Overlay::Form(form) => {
+                let current_note = form.note.value().to_string();
+                let _ = ratatui::crossterm::terminal::disable_raw_mode();
+                let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::terminal::LeaveAlternateScreen);
+                let result = crate::clipboard::spawn_editor(&current_note);
+                let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::terminal::EnterAlternateScreen);
+                let _ = ratatui::crossterm::terminal::enable_raw_mode();
+                match result {
+                    Ok(new_note) => {
+                        form.note = InputState::new(&new_note);
+                        form.field = Field::Note;
+                        crate::logging::log("INFO", "Updated note from external editor");
+                        self.toast("Updated note from editor");
+                    }
+                    Err(e) => self.error(format!("Editor error: {e}")),
+                }
+            }
+            _ => {
+                if let Some(tx) = self.selected_tx().cloned() {
+                    let _ = ratatui::crossterm::terminal::disable_raw_mode();
+                    let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::terminal::LeaveAlternateScreen);
+                    let result = crate::clipboard::spawn_editor(&tx.note);
+                    let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::terminal::EnterAlternateScreen);
+                    let _ = ratatui::crossterm::terminal::enable_raw_mode();
+                    match result {
+                        Ok(new_note) => {
+                            if new_note != tx.note {
+                                let mut updated = tx.clone();
+                                updated.note = new_note;
+                                if let Ok(()) = self.repo.update_transaction(&updated) {
+                                    self.undo.push(Undo::Edited(tx));
+                                    self.reload();
+                                    crate::logging::log("INFO", &format!("Updated note for tx {}", updated.id));
+                                    self.toast("Updated note via editor");
+                                }
+                            }
+                        }
+                        Err(e) => self.error(format!("Editor error: {e}")),
+                    }
+                } else {
+                    self.toast("Select a transaction or open a form to edit note");
+                }
+            }
+        }
+    }
+
     fn search_key(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Esc => {
@@ -645,6 +714,11 @@ impl App {
                 }
             }
             KeyCode::Char(' ') if field == Field::Kind => form.expense = !form.expense,
+            KeyCode::Char('e') if ctrl => {
+                self.overlay = Overlay::Form(form);
+                self.open_editor_for_note();
+                return;
+            }
             KeyCode::Char('w') if ctrl => {
                 if let Some(input) = form.input_mut() {
                     input.delete_word_back();

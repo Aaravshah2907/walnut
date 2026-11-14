@@ -4,6 +4,7 @@
 pub mod app;
 pub mod cli;
 pub mod cli_handler;
+pub mod clipboard;
 pub mod config;
 pub mod data;
 pub mod export;
@@ -11,6 +12,7 @@ pub mod form;
 pub mod fmt;
 pub mod fuzzy;
 pub mod keymap;
+pub mod logging;
 pub mod theme;
 pub mod ui;
 pub mod widgets;

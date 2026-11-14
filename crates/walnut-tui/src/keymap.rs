@@ -34,11 +34,13 @@ pub enum Action {
     RefreshRates,
     MarkPaid,
     Undo,
+    Yank,
+    OpenEditor,
 }
 
 impl Action {
     /// Stable names used in the config file (`[keys]` table).
-    pub const NAMED: [(&'static str, Action); 25] = [
+    pub const NAMED: [(&'static str, Action); 27] = [
         ("quit", Action::Quit), ("next_tab", Action::NextTab), ("prev_tab", Action::PrevTab),
         ("up", Action::Up), ("down", Action::Down), ("left", Action::Left), ("right", Action::Right),
         ("top", Action::Top), ("bottom", Action::Bottom), ("page_up", Action::PageUp), ("page_down", Action::PageDown),
@@ -47,6 +49,7 @@ impl Action {
         ("palette", Action::Palette), ("cycle_filter", Action::CycleFilter), ("cycle_theme", Action::CycleTheme),
         ("toggle_icons", Action::ToggleIcons), ("refresh_rates", Action::RefreshRates),
         ("mark_paid", Action::MarkPaid), ("undo", Action::Undo),
+        ("yank", Action::Yank), ("open_editor", Action::OpenEditor),
     ];
 
     pub fn from_name(name: &str) -> Option<Action> {
@@ -83,6 +86,8 @@ impl Action {
             Action::RefreshRates => "Refresh exchange rates",
             Action::MarkPaid => "Mark upcoming item as paid",
             Action::Undo => "Undo last change",
+            Action::Yank => "Yank / copy transaction details to clipboard",
+            Action::OpenEditor => "Open external $EDITOR for note",
         }
     }
 }
@@ -195,6 +200,7 @@ impl Default for Keymap {
             ("esc", Action::ClearMarks), ("?", Action::Help), (":", Action::Palette), ("ctrl-p", Action::Palette),
             ("f", Action::CycleFilter), ("t", Action::CycleTheme), ("i", Action::ToggleIcons),
             ("r", Action::RefreshRates), ("p", Action::MarkPaid), ("u", Action::Undo),
+            ("y", Action::Yank), ("ctrl-e", Action::OpenEditor),
         ];
         for (key, action) in table {
             km.bindings.push((KeyBinding::parse(key).expect("built-in key names are valid"), *action));

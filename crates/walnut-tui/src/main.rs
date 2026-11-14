@@ -29,6 +29,9 @@ use walnut_tui::ui;
 fn main() -> Result<()> {
     color_eyre::install()?; // pretty error reports; also restores the terminal before printing them
 
+    // Initialize structured file logger (~/.local/share/walnut/walnut.log)
+    walnut_tui::logging::init();
+
     let cli = Cli::parse();
 
     let mut cfg = AppConfig::load_or_default(cli.config.as_deref());

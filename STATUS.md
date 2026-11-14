@@ -43,8 +43,15 @@ Regenerate the book's screenshots: `cargo run -p walnut-tui --example screens --
 * [x] **Option B: Live Exchange-Rate Network Verification & Disk Cache**: Live HTTP testing under `--features http` against ExchangeRate-API with persistent local rate caching, dual purchase/today rates view, and user-configured currency lists.
 * [x] **Option C: Database Maintenance & Integrity CLI**: `walnut doctor` / `walnut vacuum` to verify SQLite foreign-key integrity, PRAGMA checks, optimize WAL, and rebuild FTS5 indexes.
 * [x] **Terminal Image & Mascot Graphic Display**: 24-bit ANSI half-block pixel display (`TerminalGraphic` widget) rendering the Walnut chestnut mascot inside the Settings view.
-* [ ] **Option 1: Interactive File Browser Widget (In Progress)**: Full terminal directory navigator for imports, exports, and database file picking.
-* [ ] **Option 3: Packaging & Release Engineering**: Makefile, Homebrew formula template, cross-compilation matrix (`aarch64` & `x86_64` macOS / Linux), and GitHub Actions CI.
+* [x] **Option 1: Interactive File Browser Widget**: Full terminal directory navigator for imports, exports, and database file picking.
+* [ ] **Option 1 (New Focus): Financial Analytics, Forecasting & Burn-Rate Engine**:
+  * Cashflow velocity & 30/60/90-day trajectory forecasting.
+  * Zero-cash runway calculator & operational burn rate.
+  * Subscription auditor (creeping price hikes & annualized impact).
+  * Statistical anomaly & outlier detector (Z-score > 2.5σ).
+  * `walnut analytics` CLI subcommands (`forecast`, `runway`, `subscriptions`, `anomalies`).
+  * High-density Braille sparkline widgets and forecasting overlay in TUI.
+* [ ] **Option 3: Packaging & Release Engineering**: (Postponed for now).
 * [ ] **Option 2: Multi-User Web Architecture (Volume 8)**: Scaffolding `axum` HTTP server, JWT authentication, TOTP two-factor, and Leptos frontend.
 
 ## Known limitations

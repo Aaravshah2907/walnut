@@ -100,7 +100,7 @@ fi
 
 # 4. Mode selection
 echo ""
-echo -e "${BOLD}[4/5] Setup database mode:${RESET}"
+echo -e "${BOLD}[4/6] Setup database mode:${RESET}"
 echo "  1) Clean / Fresh (Real Personal Data: Starts with standard categories, zero accounts/transactions)"
 echo "  2) Demo Data (Exploration: 1 year of plausible transactions, accounts, budgets and goals)"
 echo "  3) Test in-memory only (no file created)"
@@ -145,9 +145,72 @@ case "$MODE_CHOICE" in
         ;;
 esac
 
-# 5. Keymap Cheatsheet & Launch
+# 5. CLI Installation & PATH Setup
 echo ""
-echo -e "${BOLD}[5/5] Walnut Quick Keybindings Guide:${RESET}"
+echo -e "${BOLD}[5/6] CLI Integration (Make 'walnut' command available globally):${RESET}"
+echo "How would you like to install the 'walnut' CLI?"
+echo "  1) cargo install --path crates/walnut-tui (Installs to ~/.cargo/bin; manual update on code changes)"
+echo "  2) Add alias to ~/.zshrc or ~/.bashrc (Always points directly to compiled local repo binary)"
+echo "  3) Add alias to ~/.config/shell/alias (Or custom alias file)"
+echo "  4) Skip / Keep manual (run via 'cargo run -p walnut-tui')"
+read -rp "Select installation option [1-4, default 4]: " INSTALL_CHOICE
+INSTALL_CHOICE="${INSTALL_CHOICE:-4}"
+
+CARGO_TARGET_BIN="$(pwd)/target/debug/walnut"
+
+case "$INSTALL_CHOICE" in
+    1)
+        echo -e "${CYAN}Installing via 'cargo install --path crates/walnut-tui'...${RESET}"
+        cargo install --path crates/walnut-tui --locked
+        echo -e "${GREEN}✓ Successfully installed 'walnut' to ~/.cargo/bin/walnut.${RESET}"
+        echo -e "${YELLOW}Note: 'cargo install' copies the binary. If you modify source code, re-run 'cargo install' or use 'cargo run'.${RESET}"
+        RUN_CMD="walnut"
+        ;;
+    2)
+        SHELL_RC=""
+        if [ -n "${ZSH_VERSION:-}" ] || [ "$(basename "${SHELL:-}")" = "zsh" ]; then
+            SHELL_RC="$HOME/.zshrc"
+        elif [ -n "${BASH_VERSION:-}" ] || [ "$(basename "${SHELL:-}")" = "bash" ]; then
+            SHELL_RC="$HOME/.bashrc"
+        else
+            SHELL_RC="$HOME/.zshrc"
+        fi
+        
+        ALIAS_LINE="alias walnut=\"${CARGO_TARGET_BIN}\""
+        if grep -Fq "alias walnut=" "$SHELL_RC" 2>/dev/null; then
+            echo -e "${YELLOW}'walnut' alias already exists in $SHELL_RC.${RESET}"
+        else
+            echo "" >> "$SHELL_RC"
+            echo "# Walnut personal finance CLI" >> "$SHELL_RC"
+            echo "$ALIAS_LINE" >> "$SHELL_RC"
+            echo -e "${GREEN}✓ Added alias to $SHELL_RC: $ALIAS_LINE${RESET}"
+            echo -e "${CYAN}Run 'source $SHELL_RC' to load the alias in your active shell.${RESET}"
+        fi
+        RUN_CMD="$CARGO_TARGET_BIN"
+        ;;
+    3)
+        ALIAS_DIR="$HOME/.config/shell"
+        ALIAS_FILE="$ALIAS_DIR/alias"
+        mkdir -p "$ALIAS_DIR"
+        ALIAS_LINE="alias walnut=\"${CARGO_TARGET_BIN}\""
+        if grep -Fq "alias walnut=" "$ALIAS_FILE" 2>/dev/null; then
+            echo -e "${YELLOW}'walnut' alias already exists in $ALIAS_FILE.${RESET}"
+        else
+            echo "" >> "$ALIAS_FILE"
+            echo "# Walnut personal finance CLI" >> "$ALIAS_FILE"
+            echo "$ALIAS_LINE" >> "$ALIAS_FILE"
+            echo -e "${GREEN}✓ Added alias to $ALIAS_FILE: $ALIAS_LINE${RESET}"
+        fi
+        RUN_CMD="$CARGO_TARGET_BIN"
+        ;;
+    *)
+        echo -e "${CYAN}Skipping PATH / alias modification.${RESET}"
+        ;;
+esac
+
+# 6. Keymap Cheatsheet & Launch
+echo ""
+echo -e "${BOLD}[6/6] Walnut Quick Keybindings Guide:${RESET}"
 echo -e "  ${CYAN}1-6${RESET}       Switch Tabs: Dashboard, Transactions, Budgets, Goals, Reports, Settings"
 echo -e "  ${CYAN}j / k${RESET}     Navigate up / down in lists"
 echo -e "  ${CYAN}a${RESET}         Add new entry (Account, Transaction, Budget, Goal depending on tab)"

@@ -36,6 +36,7 @@ pub fn handle_command(
         Commands::Summary => handle_summary(repo.as_ref()),
         Commands::Config(args) => handle_config(cfg, config_path, args),
         Commands::Completions(args) => handle_completions(args),
+        Commands::Setup => handle_setup(),
     }
 }
 
@@ -316,6 +317,31 @@ fn handle_config(
                 println!("  {:<20} = {:<18} ({})", k, val, desc);
             }
         }
+    }
+    Ok(())
+}
+
+fn handle_setup() -> Result<()> {
+    let script_candidates = [
+        std::path::PathBuf::from("./setup.sh"),
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("../../setup.sh")))
+            .unwrap_or_default(),
+    ];
+
+    let script = script_candidates
+        .iter()
+        .find(|p| p.exists())
+        .ok_or_else(|| color_eyre::eyre::eyre!("Could not locate setup.sh. Run from the repository root."))?;
+
+    let status = std::process::Command::new("bash")
+        .arg(script)
+        .status()
+        .map_err(|e| color_eyre::eyre::eyre!("Failed to execute setup script: {e}"))?;
+
+    if !status.success() {
+        return Err(color_eyre::eyre::eyre!("Setup script exited with status {:?}", status.code()));
     }
     Ok(())
 }

@@ -57,6 +57,9 @@ pub enum Commands {
 
     /// Generate shell autocompletion script for zsh, bash, fish, or powershell
     Completions(CompletionsArgs),
+
+    /// Run the interactive onboarding and setup wizard
+    Setup,
 }
 
 #[derive(Debug, Args)]

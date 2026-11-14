@@ -13,7 +13,7 @@ use ratatui::crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, E
 use ratatui::crossterm::execute;
 use walnut_core::rates::{RateProvider, StaticRates};
 use walnut_core::repo::{MemoryRepo, Repository};
-use walnut_core::sample::{demo_rates, demo_today, populate};
+use walnut_core::sample::{demo_rates, demo_today, populate, seed_starter_categories};
 use walnut_diesel::DieselRepo;
 use walnut_sqlite::SqliteRepo;
 use walnut_tui::app::{App, Msg};
@@ -25,17 +25,49 @@ fn main() -> Result<()> {
     color_eyre::install()?; // pretty error reports; also restores the terminal before printing them
 
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("Walnut — Multi-currency expense tracker with a terminal UI\n");
+        println!("USAGE:");
+        println!("  walnut [OPTIONS]\n");
+        println!("OPTIONS:");
+        println!("  --clean             Start fresh without demo transactions (seeds default categories)");
+        println!("  --db [FILE]         Use SQLite storage backend (default: walnut.db)");
+        println!("  --diesel [FILE]     Use Diesel ORM storage backend (default: walnut.db)");
+        println!("  -h, --help          Print help information");
+        return Ok(());
+    }
+
+    let is_clean = args.iter().any(|a| a == "--clean");
+
     let repo: Box<dyn Repository> = if let Some(pos) = args.iter().position(|a| a == "--diesel") {
-        let db_path = args.get(pos + 1).map(Path::new).unwrap_or_else(|| Path::new("walnut.db"));
-        let diesel_repo = DieselRepo::open(db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        let db_path = args.get(pos + 1).filter(|s| !s.starts_with("--")).map(Path::new).unwrap_or_else(|| Path::new("walnut.db"));
+        let mut diesel_repo = DieselRepo::open(db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        if is_clean {
+            if diesel_repo.categories().map(|c| c.is_empty()).unwrap_or(true) {
+                seed_starter_categories(&mut diesel_repo).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+            }
+        } else if diesel_repo.accounts().map(|a| a.is_empty()).unwrap_or(true) {
+            populate(&mut diesel_repo, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        }
         Box::new(diesel_repo)
     } else if let Some(pos) = args.iter().position(|a| a == "--db") {
-        let db_path = args.get(pos + 1).map(Path::new).unwrap_or_else(|| Path::new("walnut.db"));
-        let sqlite_repo = SqliteRepo::open(db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        let db_path = args.get(pos + 1).filter(|s| !s.starts_with("--")).map(Path::new).unwrap_or_else(|| Path::new("walnut.db"));
+        let mut sqlite_repo = SqliteRepo::open(db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        if is_clean {
+            if sqlite_repo.categories().map(|c| c.is_empty()).unwrap_or(true) {
+                seed_starter_categories(&mut sqlite_repo).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+            }
+        } else if sqlite_repo.accounts().map(|a| a.is_empty()).unwrap_or(true) {
+            populate(&mut sqlite_repo, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        }
         Box::new(sqlite_repo)
     } else {
         let mut mem = MemoryRepo::new();
-        populate(&mut mem, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        if is_clean {
+            seed_starter_categories(&mut mem).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        } else {
+            populate(&mut mem, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        }
         Box::new(mem)
     };
 

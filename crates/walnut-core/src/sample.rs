@@ -122,6 +122,42 @@ fn d(y: i32, m: u32, day: u32) -> NaiveDate {
 }
 
 // ANCHOR: populate
+/// Seed standard initial categories, settings, and base exchange rates into a clean database.
+pub fn seed_starter_categories<R: Repository>(repo: &mut R) -> RepoResult<()> {
+    let c = |hex: &str| Rgb::from_hex(hex).unwrap();
+    let ic = |e: &str, n: u32, s: char| Icon::new(e, char::from_u32(n).unwrap(), s);
+    let (e, i) = (Flow::Expense, Flow::Income);
+
+    let food = cat(repo, "Food", None, e, ic("🍕", 0xF0F5, '●'), c("#e8a33d"))?;
+    let _groceries = cat(repo, "Groceries", Some(food), e, ic("🛒", 0xF07A, '●'), c("#f0b95a"))?;
+    let _restaurants = cat(repo, "Restaurants", Some(food), e, ic("🍜", 0xF0F5, '●'), c("#d9822b"))?;
+    let _coffee = cat(repo, "Coffee", Some(food), e, ic("☕", 0xF0F4, '●'), c("#b5651d"))?;
+
+    let transport = cat(repo, "Transport", None, e, ic("🚌", 0xF207, '▲'), c("#4f9fd8"))?;
+    let _fuel = cat(repo, "Fuel", Some(transport), e, ic("⛽", 0xF1B9, '▲'), c("#3b82c4"))?;
+    let _transit = cat(repo, "Transit", Some(transport), e, ic("🚇", 0xF207, '▲'), c("#6bb3e8"))?;
+
+    let home = cat(repo, "Home", None, e, ic("🏠", 0xF015, '■'), c("#8e6bd8"))?;
+    let _rent = cat(repo, "Rent", Some(home), e, ic("🔑", 0xF015, '■'), c("#7b57c9"))?;
+    let _utilities = cat(repo, "Utilities", Some(home), e, ic("💡", 0xF0E7, '■'), c("#a58be3"))?;
+    let _internet = cat(repo, "Internet", Some(home), e, ic("🌐", 0xF10B, '■'), c("#b9a5ec"))?;
+
+    let fun = cat(repo, "Fun", None, e, ic("🎬", 0xF008, '◆'), c("#e0568a"))?;
+    let _streaming = cat(repo, "Streaming", Some(fun), e, ic("📺", 0xF008, '◆'), c("#e97aa3"))?;
+
+    let _health = cat(repo, "Health", None, e, ic("🩺", 0xF21E, '✚'), c("#4cb782"))?;
+    let _shopping = cat(repo, "Shopping", None, e, ic("👕", 0xF07A, '◼'), c("#d86b6b"))?;
+    let _travel = cat(repo, "Travel", None, e, ic("🧳", 0xF072, '✈'), c("#2fb5b5"))?;
+
+    let income = cat(repo, "Income", None, i, ic("💰", 0xF0D6, '$'), c("#5ac18e"))?;
+    let _salary = cat(repo, "Salary", Some(income), i, ic("💼", 0xF0B1, '$'), c("#48b07d"))?;
+    let _freelance = cat(repo, "Freelance", Some(income), i, ic("💻", 0xF0B1, '$'), c("#7ad3a4"))?;
+
+    repo.save_settings(&Settings::default())?;
+    repo.save_rates(&demo_rates())?;
+    Ok(())
+}
+
 /// Fill an (empty) repository with demo data ending at `today`.
 pub fn populate<R: Repository>(repo: &mut R, today: NaiveDate, seed: u64) -> RepoResult<()> {
     let usd = Currency::USD;

@@ -145,26 +145,39 @@ case "$MODE_CHOICE" in
         ;;
 esac
 
-# 5. CLI Installation & PATH Setup
+# 5. CLI Installation, PATH & Autocompletions Setup
 echo ""
-echo -e "${BOLD}[5/6] CLI Integration (Make 'walnut' command available globally):${RESET}"
+echo -e "${BOLD}[5/6] CLI Integration & Autocompletions:${RESET}"
 echo "How would you like to install the 'walnut' CLI?"
-echo "  1) cargo install --path crates/walnut-tui (Installs to ~/.cargo/bin; manual update on code changes)"
-echo "  2) Add alias to ~/.zshrc or ~/.bashrc (Always points directly to compiled local repo binary)"
-echo "  3) Add alias to ~/.config/shell/alias (Or custom alias file)"
+echo "  1) Add alias to ~/.config/shell/aliases.sh (Recommended for this machine)"
+echo "  2) Add alias to ~/.zshrc or ~/.bashrc"
+echo "  3) cargo install --path crates/walnut-tui (Copies to ~/.cargo/bin)"
 echo "  4) Skip / Keep manual (run via 'cargo run -p walnut-tui')"
-read -rp "Select installation option [1-4, default 4]: " INSTALL_CHOICE
-INSTALL_CHOICE="${INSTALL_CHOICE:-4}"
+read -rp "Select installation option [1-4, default: 1]: " INSTALL_CHOICE
+INSTALL_CHOICE="${INSTALL_CHOICE:-1}"
 
+CARGO_RELEASE_BIN="$(pwd)/target/release/walnut"
 CARGO_TARGET_BIN="$(pwd)/target/debug/walnut"
+BIN_TO_USE="$CARGO_TARGET_BIN"
+if [ -f "$CARGO_RELEASE_BIN" ]; then
+    BIN_TO_USE="$CARGO_RELEASE_BIN"
+fi
 
 case "$INSTALL_CHOICE" in
     1)
-        echo -e "${CYAN}Installing via 'cargo install --path crates/walnut-tui'...${RESET}"
-        cargo install --path crates/walnut-tui --locked
-        echo -e "${GREEN}✓ Successfully installed 'walnut' to ~/.cargo/bin/walnut.${RESET}"
-        echo -e "${YELLOW}Note: 'cargo install' copies the binary. If you modify source code, re-run 'cargo install' or use 'cargo run'.${RESET}"
-        RUN_CMD="walnut"
+        ALIAS_DIR="$HOME/.config/shell"
+        ALIAS_FILE="$ALIAS_DIR/aliases.sh"
+        mkdir -p "$ALIAS_DIR"
+        ALIAS_LINE="alias walnut=\"${BIN_TO_USE}\""
+        if grep -Fq "alias walnut=" "$ALIAS_FILE" 2>/dev/null; then
+            echo -e "${YELLOW}'walnut' alias already exists in $ALIAS_FILE.${RESET}"
+        else
+            echo "" >> "$ALIAS_FILE"
+            echo "# --- Walnut personal finance CLI ---" >> "$ALIAS_FILE"
+            echo "$ALIAS_LINE" >> "$ALIAS_FILE"
+            echo -e "${GREEN}✓ Added alias to $ALIAS_FILE: $ALIAS_LINE${RESET}"
+        fi
+        RUN_CMD="$BIN_TO_USE"
         ;;
     2)
         SHELL_RC=""
@@ -176,7 +189,7 @@ case "$INSTALL_CHOICE" in
             SHELL_RC="$HOME/.zshrc"
         fi
         
-        ALIAS_LINE="alias walnut=\"${CARGO_TARGET_BIN}\""
+        ALIAS_LINE="alias walnut=\"${BIN_TO_USE}\""
         if grep -Fq "alias walnut=" "$SHELL_RC" 2>/dev/null; then
             echo -e "${YELLOW}'walnut' alias already exists in $SHELL_RC.${RESET}"
         else
@@ -184,29 +197,32 @@ case "$INSTALL_CHOICE" in
             echo "# Walnut personal finance CLI" >> "$SHELL_RC"
             echo "$ALIAS_LINE" >> "$SHELL_RC"
             echo -e "${GREEN}✓ Added alias to $SHELL_RC: $ALIAS_LINE${RESET}"
-            echo -e "${CYAN}Run 'source $SHELL_RC' to load the alias in your active shell.${RESET}"
         fi
-        RUN_CMD="$CARGO_TARGET_BIN"
+        RUN_CMD="$BIN_TO_USE"
         ;;
     3)
-        ALIAS_DIR="$HOME/.config/shell"
-        ALIAS_FILE="$ALIAS_DIR/alias"
-        mkdir -p "$ALIAS_DIR"
-        ALIAS_LINE="alias walnut=\"${CARGO_TARGET_BIN}\""
-        if grep -Fq "alias walnut=" "$ALIAS_FILE" 2>/dev/null; then
-            echo -e "${YELLOW}'walnut' alias already exists in $ALIAS_FILE.${RESET}"
-        else
-            echo "" >> "$ALIAS_FILE"
-            echo "# Walnut personal finance CLI" >> "$ALIAS_FILE"
-            echo "$ALIAS_LINE" >> "$ALIAS_FILE"
-            echo -e "${GREEN}✓ Added alias to $ALIAS_FILE: $ALIAS_LINE${RESET}"
-        fi
-        RUN_CMD="$CARGO_TARGET_BIN"
+        echo -e "${CYAN}Installing via 'cargo install --path crates/walnut-tui'...${RESET}"
+        cargo install --path crates/walnut-tui --locked
+        echo -e "${GREEN}✓ Successfully installed 'walnut' to ~/.cargo/bin/walnut.${RESET}"
+        RUN_CMD="walnut"
         ;;
     *)
-        echo -e "${CYAN}Skipping PATH / alias modification.${RESET}"
+        echo -e "${CYAN}Skipping CLI alias modification.${RESET}"
         ;;
 esac
+
+# Generate autocompletions into ~/.config/shell/completions
+echo ""
+echo -e "${CYAN}Setting up shell autocompletions in ~/.config/shell/completions...${RESET}"
+COMP_DIR="$HOME/.config/shell/completions"
+mkdir -p "$COMP_DIR"
+if [ -f "$BIN_TO_USE" ]; then
+    "$BIN_TO_USE" completions zsh > "$COMP_DIR/_walnut" 2>/dev/null || true
+    "$BIN_TO_USE" completions bash > "$COMP_DIR/walnut.bash" 2>/dev/null || true
+    echo -e "${GREEN}✓ Generated completion scripts in $COMP_DIR${RESET}"
+    echo "  To enable in zsh, add to ~/.zshrc:  fpath=(~/.config/shell/completions \$fpath) && autoload -Uz compinit && compinit"
+    echo "  To enable in bash, add to ~/.bashrc: [ -f ~/.config/shell/completions/walnut.bash ] && source ~/.config/shell/completions/walnut.bash"
+fi
 
 # 6. Keymap Cheatsheet & Launch
 echo ""

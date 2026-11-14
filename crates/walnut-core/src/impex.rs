@@ -143,7 +143,7 @@ pub fn import_csv(repo: &mut dyn Repository, csv_text: &str) -> RepoResult<usize
         }
 
         let date = NaiveDate::parse_from_str(&cols[date_idx], "%Y-%m-%d")
-            .map_err(|e| RepoError::Invalid(format!("invalid date {}: {e}", &cols[date_idx])))?;
+            .map_err(|e| RepoError::Invalid(format!("invalid date {}: {e}", cols[date_idx])))?;
         let title = cols[title_idx].clone();
 
         let raw_amt = cols[amount_idx].replace(['$', '€', '£', '¥', ','], "");

@@ -1,0 +1,269 @@
+//! Handlers for Walnut command-line subcommands.
+
+use std::fs;
+use std::io;
+use std::str::FromStr;
+use chrono::Local;
+use clap::CommandFactory;
+use color_eyre::Result;
+use rust_decimal::Decimal;
+use walnut_core::currency::Currency;
+use walnut_core::impex::{export_csv, export_json, import_csv, import_json};
+use walnut_core::model::*;
+use walnut_core::money::{Money, Rounding};
+use walnut_core::rates::RateTable;
+use walnut_core::repo::{Repository, TxFilter};
+use walnut_core::report::{Converter, account_balance, monthly_totals, net_worth};
+use walnut_core::rules::TitleRules;
+use walnut_sqlite::SqliteRepo;
+
+use crate::cli::*;
+
+pub fn handle_command(
+    cmd: Commands,
+    mut repo: Box<dyn Repository>,
+    sqlite_repo: Option<&SqliteRepo>,
+) -> Result<()> {
+    match cmd {
+        Commands::Add(args) => handle_add(repo.as_mut(), args),
+        Commands::Export(args) => handle_export(repo.as_ref(), args),
+        Commands::Import(args) => handle_import(repo.as_mut(), args),
+        Commands::Backup(args) => handle_backup(sqlite_repo, args),
+        Commands::Search(args) => handle_search(repo.as_ref(), sqlite_repo, args),
+        Commands::Summary => handle_summary(repo.as_ref()),
+        Commands::Completions(args) => handle_completions(args),
+    }
+}
+
+fn handle_add(repo: &mut dyn Repository, args: AddArgs) -> Result<()> {
+    let accounts = repo.accounts()?;
+    if accounts.is_empty() {
+        return Err(color_eyre::eyre::eyre!(
+            "No accounts found. Please initialize an account in Walnut before adding transactions."
+        ));
+    }
+
+    let account = if let Some(ref acct_query) = args.account {
+        accounts
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case(acct_query) || a.id.0.to_string() == *acct_query)
+            .ok_or_else(|| color_eyre::eyre::eyre!("Account not found: {acct_query}"))?
+    } else {
+        &accounts[0]
+    };
+
+    let currency = if let Some(ref code) = args.currency {
+        Currency::from_code(code).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+    } else {
+        account.currency
+    };
+
+    let raw_amt = args.amount.replace(['$', '€', '£', '¥', ','], "");
+    let amount = Money::parse(&raw_amt, currency).or_else(|_| {
+        let dec = Decimal::from_str(&raw_amt)?;
+        Money::from_decimal(dec, currency, Rounding::HalfEven).map_err(|e| color_eyre::eyre::eyre!("{e}"))
+    })?;
+
+    let categories = repo.categories()?;
+    let category_id = if let Some(ref cat_query) = args.category {
+        categories
+            .iter()
+            .find(|c| c.name.eq_ignore_ascii_case(cat_query) || c.id.0.to_string() == *cat_query)
+            .map(|c| c.id)
+            .ok_or_else(|| color_eyre::eyre::eyre!("Category not found: {cat_query}"))?
+            .into()
+    } else {
+        // Auto-suggest category from title using TitleRules
+        let mut rules = TitleRules::default();
+        let txs = repo.transactions(&TxFilter::default())?;
+        for t in txs.iter().rev() {
+            if let Some(c) = t.category {
+                rules.learn(&t.title, c);
+            }
+        }
+        rules.suggest(&args.title)
+    };
+
+    let date = if let Some(ref d_str) = args.date {
+        chrono::NaiveDate::parse_from_str(d_str, "%Y-%m-%d")?
+    } else {
+        Local::now().date_naive()
+    };
+
+    let tags = args
+        .tags
+        .map(|t| t.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+        .unwrap_or_default();
+
+    let new_tx = NewTransaction {
+        account: account.id,
+        category: category_id,
+        title: args.title,
+        note: args.note.unwrap_or_default(),
+        amount,
+        date,
+        kind: TxKind::Normal,
+        status: TxStatus::Paid,
+        rate_to_base: None,
+        recurrence: None,
+        tags,
+        goal: None,
+    };
+
+    let created = repo.add_transaction(new_tx)?;
+    let cat_name = categories
+        .iter()
+        .find(|c| Some(c.id) == created.category)
+        .map(|c| c.name.as_str())
+        .unwrap_or("Uncategorized");
+
+    println!(
+        "Recorded #{}: {} | {} | {} | {} ({})",
+        created.id,
+        created.date.format("%Y-%m-%d"),
+        created.title,
+        created.amount,
+        account.name,
+        cat_name
+    );
+    Ok(())
+}
+
+fn handle_export(repo: &dyn Repository, args: ExportArgs) -> Result<()> {
+    let is_json = match args.format {
+        ExportFormat::Json => true,
+        ExportFormat::Csv => args.file.as_ref().map(|f| f.ends_with(".json")).unwrap_or(false),
+    };
+
+    let content = if is_json {
+        export_json(repo, &TxFilter::default()).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+    } else {
+        export_csv(repo, &TxFilter::default()).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+    };
+
+    if let Some(path) = args.file {
+        fs::write(&path, content)?;
+        println!("Exported transactions to {}", path.display());
+    } else {
+        print!("{content}");
+    }
+    Ok(())
+}
+
+fn handle_import(repo: &mut dyn Repository, args: ImportArgs) -> Result<()> {
+    let content = fs::read_to_string(&args.file)?;
+    let count = if args.file.extension().and_then(|e| e.to_str()) == Some("json") {
+        import_json(repo, &content).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+    } else {
+        import_csv(repo, &content).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+    };
+    println!("Successfully imported {count} transaction(s) from {}", args.file.display());
+    Ok(())
+}
+
+fn handle_backup(sqlite_repo: Option<&SqliteRepo>, args: BackupArgs) -> Result<()> {
+    if let Some(sql) = sqlite_repo {
+        sql.backup_to(&args.dest).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        println!("Atomic database backup created at: {}", args.dest.display());
+        Ok(())
+    } else {
+        Err(color_eyre::eyre::eyre!(
+            "Backup requires a SQLite database. Please pass --db [FILE]."
+        ))
+    }
+}
+
+fn handle_search(
+    repo: &dyn Repository,
+    sqlite_repo: Option<&SqliteRepo>,
+    args: SearchArgs,
+) -> Result<()> {
+    let transactions: Vec<Transaction> = if let Some(sql) = sqlite_repo {
+        let matching_ids = sql.search(&args.query, args.limit).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        let mut res = Vec::new();
+        for id in matching_ids {
+            if let Ok(tx) = sql.transaction(id) {
+                res.push(tx);
+            }
+        }
+        res
+    } else {
+        let filter = TxFilter {
+            text: Some(args.query),
+            ..Default::default()
+        };
+        let mut list = repo.transactions(&filter)?;
+        list.truncate(args.limit);
+        list
+    };
+
+    if transactions.is_empty() {
+        println!("No matching transactions found.");
+        return Ok(());
+    }
+
+    let accounts = repo.accounts()?;
+    let categories = repo.categories()?;
+    println!("Found {} matching transaction(s):", transactions.len());
+    println!("ID     Date         Title                    Amount        Account        Category");
+    println!("{}", "-".repeat(80));
+
+    for t in transactions {
+        let acct_name = accounts.iter().find(|a| a.id == t.account).map(|a| a.name.as_str()).unwrap_or("Unknown");
+        let cat_name = categories.iter().find(|c| Some(c.id) == t.category).map(|c| c.name.as_str()).unwrap_or("-");
+        println!(
+            "{:<6} {:<12} {:<24} {:>12}  {:<14} {}",
+            t.id.0,
+            t.date.format("%Y-%m-%d"),
+            if t.title.len() > 22 { format!("{}...", &t.title[..21]) } else { t.title },
+            t.amount,
+            acct_name,
+            cat_name
+        );
+    }
+    Ok(())
+}
+
+fn handle_summary(repo: &dyn Repository) -> Result<()> {
+    let settings = repo.settings()?;
+    let rates = repo.rates()?.unwrap_or_else(|| RateTable::new(settings.base_currency));
+    let conv = Converter { base: settings.base_currency, rates: &rates };
+
+    let accounts = repo.accounts()?;
+    let txs = repo.transactions(&TxFilter::default())?;
+
+    let total_net_worth = net_worth(&accounts, &txs, &conv);
+    let today = Local::now().date_naive();
+    let monthly = monthly_totals(&txs, &conv, today, 1);
+    let current_month = monthly.first();
+
+    println!("=== Walnut Financial Summary ===");
+    println!("Base Currency: {}", settings.base_currency);
+    println!("Net Worth:     {}\n", total_net_worth);
+
+    if let Some(m) = current_month {
+        println!("This Month ({} {}):", m.year, m.month);
+        println!("  Income:      {}", m.income);
+        println!("  Spending:    {}", m.expense);
+        println!("  Net Flow:    {}\n", m.net());
+    }
+
+    println!("Accounts:");
+    for a in &accounts {
+        if a.archived { continue; }
+        let balance = account_balance(a, &txs);
+        let converted = if a.currency != settings.base_currency {
+            format!(" (~ {})", conv.convert(balance).unwrap_or(balance))
+        } else {
+            String::new()
+        };
+        println!("  • {:<16} {:>12}{}", a.name, balance, converted);
+    }
+    Ok(())
+}
+
+fn handle_completions(args: CompletionsArgs) -> Result<()> {
+    let mut cmd = Cli::command();
+    clap_complete::generate(args.shell, &mut cmd, "walnut", &mut io::stdout());
+    Ok(())
+}

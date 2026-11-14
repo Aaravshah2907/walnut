@@ -2,6 +2,8 @@
 //! binary and the book's screenshot generator both use it.
 
 pub mod app;
+pub mod cli;
+pub mod cli_handler;
 pub mod config;
 pub mod data;
 pub mod export;

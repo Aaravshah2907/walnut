@@ -1,0 +1,20 @@
+[package]
+name = "walnut-sqlite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "SQLite storage for Walnut using rusqlite"
+
+[dependencies]
+walnut-core = { path = "../walnut-core" }
+chrono.workspace = true
+rust_decimal.workspace = true
+serde_json.workspace = true
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[dev-dependencies]
+rust_decimal_macros.workspace = true
+
+[lints]
+workspace = true

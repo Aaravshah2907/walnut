@@ -1,0 +1,160 @@
+//! The transactions screen: a filterable, searchable, scrollable table with a details pane.
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Margin, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span, Text};
+use ratatui::widgets::{Cell, Paragraph, Row, Scrollbar, ScrollbarOrientation, ScrollbarState, Table};
+use walnut_core::model::{Transaction, TxKind, TxStatus};
+
+use super::panel;
+use crate::app::App;
+use crate::fmt::{category_spans, describe_recurrence, ellipsize};
+
+pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
+    if area.width >= 100 {
+        let [list, details] = Layout::horizontal([Constraint::Min(60), Constraint::Length(38)]).areas(area);
+        draw_list(frame, list, app);
+        draw_details(frame, details, app);
+    } else {
+        draw_list(frame, area, app);
+    }
+}
+
+// ANCHOR: list
+fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
+    let rows_data: Vec<Transaction> = app.visible_txs().into_iter().cloned().collect();
+    let total = app.data.transactions.len();
+    let theme = app.theme.clone();
+    let icons = app.data.settings.icon_style;
+
+    let block = panel(&theme, "Transactions");
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let [bar, table_area] = Layout::vertical([Constraint::Length(1), Constraint::Min(2)]).areas(inner);
+
+    // filter / search / counts line
+    let mut spans = vec![
+        Span::styled(" filter ", theme.muted()),
+        Span::styled(app.tx.filter.label(), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)),
+        Span::styled("  │  search ", theme.muted()),
+    ];
+    let search_text = app.tx.search.value().to_string();
+    let cursor_x = bar.x + Line::from(spans.clone()).width() as u16 + app.tx.search.view(30).1 as u16;
+    spans.push(Span::styled(
+        if search_text.is_empty() && !app.tx.searching { "(press /)".to_string() } else { search_text },
+        if app.tx.searching { Style::new().add_modifier(Modifier::UNDERLINED) } else { Style::new() },
+    ));
+    let marked = app.tx.marked.len();
+    spans.push(Span::styled(
+        format!("  │  {} of {total}{}", rows_data.len(), if marked > 0 { format!("  │  {marked} marked") } else { String::new() }),
+        theme.muted(),
+    ));
+    frame.render_widget(Paragraph::new(Line::from(spans)), bar);
+    if app.tx.searching {
+        frame.set_cursor_position((cursor_x, bar.y));
+    }
+
+    let header = Row::new(["", "Date", "Category", "Title", "Account", "Amount"])
+        .style(theme.muted().add_modifier(Modifier::BOLD));
+    let rows: Vec<Row> = rows_data
+        .iter()
+        .map(|t| {
+            let marker = if app.tx.marked.contains(&t.id) {
+                Span::styled("●", Style::new().fg(theme.accent))
+            } else if t.status == TxStatus::Upcoming {
+                Span::styled("◷", theme.muted())
+            } else {
+                Span::raw(" ")
+            };
+            let account = app.data.account(t.account).map_or("?", |a| a.name.as_str()).to_string();
+            let row = Row::new(vec![
+                Cell::from(marker),
+                Cell::from(t.date.format("%d %b %y").to_string()),
+                Cell::from(Line::from(category_spans(&theme, app.data.category(t.category), icons))),
+                Cell::from(ellipsize(&t.title, 28)),
+                Cell::from(account),
+                Cell::from(Text::from(Line::styled(t.amount.to_string(), theme.amount(t.amount.minor()))).right_aligned()),
+            ]);
+            if t.status == TxStatus::Upcoming { row.style(theme.muted()) } else { row }
+        })
+        .collect();
+    let widths = [
+        Constraint::Length(2),
+        Constraint::Length(9),
+        Constraint::Length(17),
+        Constraint::Min(14),
+        Constraint::Length(11),
+        Constraint::Length(14),
+    ];
+    let table = Table::new(rows, widths).header(header).column_spacing(1).row_highlight_style(theme.selected());
+    frame.render_stateful_widget(table, table_area, &mut app.tx.table);
+    app.hits.tx_rows = Some(Rect::new(table_area.x, table_area.y + 1, table_area.width, table_area.height.saturating_sub(1)));
+
+    let mut scroll = ScrollbarState::new(rows_data.len()).position(app.tx.table.selected().unwrap_or(0));
+    frame.render_stateful_widget(
+        Scrollbar::new(ScrollbarOrientation::VerticalRight).begin_symbol(None).end_symbol(None),
+        area.inner(Margin { vertical: 1, horizontal: 0 }),
+        &mut scroll,
+    );
+}
+// ANCHOR_END: list
+
+fn draw_details(frame: &mut Frame, area: Rect, app: &App) {
+    let (theme, data) = (&app.theme, &app.data);
+    let block = panel(theme, "Details");
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let Some(tx) = app.selected_tx() else {
+        frame.render_widget(Paragraph::new(Line::styled("Nothing selected", theme.muted())), inner);
+        return;
+    };
+    let label = |s: &str| Span::styled(format!("{s:<9}"), theme.muted());
+    let mut lines = vec![
+        Line::styled(tx.title.clone(), Style::new().add_modifier(Modifier::BOLD)),
+        Line::styled(tx.amount.to_string(), theme.amount(tx.amount.minor()).add_modifier(Modifier::BOLD)),
+    ];
+    let conv = data.converter();
+    if tx.currency() != conv.base {
+        let (rate, how) = match tx.rate_to_base {
+            Some(r) => (Some(r), "rate saved with the entry"),
+            None => (data.rates.rate(tx.currency(), conv.base), "today's rate"),
+        };
+        match (conv.to_base(tx), rate) {
+            (Ok(base), Some(rate)) => {
+                lines.push(Line::styled(format!("≈ {base}"), theme.muted()));
+                lines.push(Line::styled(format!("1 {} = {} {}", tx.currency(), rate.round_dp(5), conv.base), theme.muted()));
+                lines.push(Line::styled(format!("({how})"), theme.muted()));
+            }
+            _ => lines.push(Line::styled("no exchange rate available", Style::new().fg(theme.warn))),
+        }
+    }
+    lines.push(Line::raw(""));
+    lines.push(Line::from(vec![label("Date"), Span::raw(tx.date.format("%a %-d %b %Y").to_string())]));
+    let account = data.account(tx.account).map_or("?".to_string(), |a| format!("{} ({})", a.name, a.currency));
+    lines.push(Line::from(vec![label("Account"), Span::raw(account)]));
+    let mut cat = vec![label("Category")];
+    cat.extend(category_spans(theme, data.category(tx.category), data.settings.icon_style));
+    lines.push(Line::from(cat));
+    let kind = match (tx.kind, &tx.recurrence) {
+        (TxKind::Normal, _) => "One-off".to_string(),
+        (k, Some(r)) => format!("{k:?}, {}", describe_recurrence(r)),
+        (k, None) => format!("{k:?}"),
+    };
+    lines.push(Line::from(vec![label("Kind"), Span::raw(kind)]));
+    let status = match tx.status {
+        TxStatus::Paid => "Paid".to_string(),
+        TxStatus::Upcoming => format!("Upcoming, in {} days", (tx.date - data.today).num_days()),
+    };
+    lines.push(Line::from(vec![label("Status"), Span::raw(status)]));
+    if !tx.note.is_empty() {
+        lines.push(Line::from(vec![label("Note"), Span::raw(tx.note.clone())]));
+    }
+    if !tx.tags.is_empty() {
+        lines.push(Line::from(vec![label("Tags"), Span::raw(tx.tags.join(", "))]));
+    }
+    if let Some(goal) = tx.goal.and_then(|g| data.goals.iter().find(|x| x.id == g)) {
+        lines.push(Line::from(vec![label("Goal"), Span::raw(goal.name.clone())]));
+    }
+    frame.render_widget(Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: true }), inner);
+}

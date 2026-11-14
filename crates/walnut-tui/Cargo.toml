@@ -1,0 +1,32 @@
+[package]
+name = "walnut-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Walnut: a terminal UI for tracking money"
+
+[lib]
+name = "walnut_tui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "walnut"
+path = "src/main.rs"
+
+[features]
+default = []
+http = ["walnut-core/http"]   # real exchange-rate refresh over the network
+
+[dependencies]
+walnut-core = { path = "../walnut-core" }
+chrono.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ratatui = "0.30"
+color-eyre = "0.6"
+unicode-width = "0.2"
+
+[lints]
+workspace = true

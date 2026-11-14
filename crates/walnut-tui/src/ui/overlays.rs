@@ -1,0 +1,205 @@
+//! Modal overlays: help, command palette, confirm dialog, category picker and the transaction form.
+
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Clear, Paragraph};
+
+use super::{centered, panel, split_line};
+use crate::app::{App, CategoryPicker, Confirm, PaletteState};
+use crate::fmt::category_spans;
+use crate::form::{Field, Form};
+use crate::keymap::Action;
+
+pub fn help(frame: &mut Frame, area: Rect, app: &App) {
+    let theme = &app.theme;
+    let rows = app.keymap.help_rows();
+    let rect = centered(area, 74, (rows.len() as u16 + 6).min(area.height));
+    frame.render_widget(Clear, rect);
+    let block = panel(theme, "Help — press any key to close");
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let lines: Vec<Line> = rows
+        .iter()
+        .map(|(keys, what)| {
+            Line::from(vec![
+                Span::styled(format!(" {keys:<24}"), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)),
+                Span::raw(what.to_string()),
+            ])
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
+    let _ = Action::Quit;
+}
+
+// ANCHOR: palette
+pub fn palette(frame: &mut Frame, area: Rect, app: &App, p: &PaletteState) {
+    let theme = &app.theme;
+    let matches = app.palette_matches(p.query.value());
+    let rect = centered(area, 58, 16.min(area.height));
+    frame.render_widget(Clear, rect);
+    let block = panel(theme, "Command palette");
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let [input, list] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(inner);
+    let (shown, cursor) = p.query.view(input.width.saturating_sub(4) as usize);
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![Span::styled(" › ", Style::new().fg(theme.accent)), Span::raw(shown)])),
+        input,
+    );
+    frame.set_cursor_position((input.x + 3 + cursor as u16, input.y));
+    for (i, (name, _)) in matches.iter().take(list.height as usize).enumerate() {
+        let row = Rect::new(list.x, list.y + i as u16, list.width, 1);
+        let style = if i == p.selected { theme.selected() } else { Style::new() };
+        frame.render_widget(Paragraph::new(format!("  {name}")).style(style), row);
+    }
+    if matches.is_empty() {
+        frame.render_widget(Paragraph::new(Line::styled("  no matching command", theme.muted())), list);
+    }
+}
+// ANCHOR_END: palette
+
+pub fn confirm(frame: &mut Frame, area: Rect, app: &App, c: &Confirm) {
+    let theme = &app.theme;
+    let rect = centered(area, 46, 6);
+    frame.render_widget(Clear, rect);
+    let block = panel(theme, "Please confirm");
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::styled(c.message.clone(), Style::new().add_modifier(Modifier::BOLD)),
+            Line::raw(""),
+            Line::from(vec![
+                Span::styled(" y ", Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)),
+                Span::raw("yes     "),
+                Span::styled(" n ", Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)),
+                Span::raw("no (you can undo with u)"),
+            ]),
+        ]),
+        inner,
+    );
+}
+
+pub fn category_picker(frame: &mut Frame, area: Rect, app: &App, p: &CategoryPicker) {
+    let (theme, data) = (&app.theme, &app.data);
+    let tree = data.category_tree();
+    let rect = centered(area, 40, (tree.len() as u16 + 4).min(area.height));
+    frame.render_widget(Clear, rect);
+    let block = panel(theme, &format!("Set category for {} item(s)", p.ids.len()));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let height = inner.height as usize;
+    let start = p.selected.saturating_sub(height.saturating_sub(1));
+    for (row, (cat, depth)) in tree.iter().enumerate().skip(start).take(height) {
+        let mut spans = vec![Span::raw(format!(" {}", "  ".repeat(*depth)))];
+        spans.extend(category_spans(theme, Some(cat), data.settings.icon_style));
+        let style = if row == p.selected { theme.selected() } else { Style::new() };
+        let r = Rect::new(inner.x, inner.y + (row - start) as u16, inner.width, 1);
+        frame.render_widget(Paragraph::new(Line::from(spans)).style(style), r);
+    }
+}
+
+// ANCHOR: form_draw
+pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
+    let (theme, data) = (&app.theme, &app.data);
+    let fields = form.fields(data);
+    let rect = centered(area, 70, (fields.len() as u16 * 2 + 5).min(area.height));
+    frame.render_widget(Clear, rect);
+    let title = if form.editing.is_some() { "Edit transaction" } else { "New transaction" };
+    let block = panel(theme, title);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let errors = form.errors.by_field();
+    let value_x = inner.x + 15;
+    let value_w = inner.width.saturating_sub(17).min(40);
+    let mut cursor = None;
+
+    for (i, field) in fields.iter().enumerate() {
+        let y = inner.y + 1 + i as u16 * 2;
+        let focused = *field == form.field;
+        let label_style = if focused { Style::new().fg(theme.accent).add_modifier(Modifier::BOLD) } else { theme.muted() };
+        frame.render_widget(Paragraph::new(Span::styled(field.label(), label_style)), Rect::new(inner.x + 1, y, 14, 1));
+        let slot = Rect::new(value_x, y, value_w, 1);
+
+        let mut text_input = |state: &crate::widgets::input::InputState, suffix: Span<'static>| {
+            let (shown, col) = state.view(value_w.saturating_sub(8) as usize);
+            let bg = if focused { theme.selection_bg } else { theme.bg };
+            let pad = " ".repeat((value_w as usize).saturating_sub(shown.chars().count() + 1));
+            frame.render_widget(
+                Paragraph::new(Line::from(vec![Span::raw(format!(" {shown}{pad}"))])).style(Style::new().bg(bg)),
+                slot,
+            );
+            frame.render_widget(Paragraph::new(Line::from(suffix)), Rect::new(slot.right() + 1, y, 12, 1));
+            if focused {
+                cursor = Some((slot.x + 1 + col as u16, y));
+            }
+        };
+        match field {
+            Field::Kind => {
+                let (a, b) = if form.expense { ("(●)", "( )") } else { ("( )", "(●)") };
+                let on = Style::new().add_modifier(Modifier::BOLD);
+                let line = Line::from(vec![
+                    Span::styled(format!("{a} Expense"), if form.expense { on } else { theme.muted() }),
+                    Span::raw("    "),
+                    Span::styled(format!("{b} Income"), if form.expense { theme.muted() } else { on }),
+                ]);
+                frame.render_widget(Paragraph::new(line), slot);
+            }
+            Field::Account => {
+                let text = form.selected_account(data).map_or("(none)".to_string(), |a| format!("{} ({})", a.name, a.currency));
+                frame.render_widget(Paragraph::new(Line::from(vec![Span::styled("◀ ", theme.muted()), Span::raw(text), Span::styled(" ▶", theme.muted())])), slot);
+            }
+            Field::Amount => {
+                let code = form.selected_account(data).map_or(String::new(), |a| a.currency.to_string());
+                text_input(&form.amount, Span::styled(code, theme.muted()));
+            }
+            Field::Date => {
+                let hint = chrono::NaiveDate::parse_from_str(form.date.value(), "%Y-%m-%d").map(|d| d.format("%A").to_string()).unwrap_or_default();
+                text_input(&form.date, Span::styled(hint, theme.muted()));
+            }
+            Field::Title => text_input(&form.title, Span::raw("")),
+            Field::Note => text_input(&form.note, Span::raw("")),
+            Field::Rate => {
+                let base = data.settings.base_currency;
+                text_input(&form.rate, Span::styled(format!("→ {base}"), theme.muted()));
+            }
+            Field::Category => {
+                let mut spans = vec![Span::styled("◀ ", theme.muted())];
+                spans.extend(category_spans(theme, data.category(form.category), data.settings.icon_style));
+                spans.push(Span::styled(" ▶", theme.muted()));
+                if form.category_auto {
+                    spans.push(Span::styled("  auto", Style::new().fg(theme.good)));
+                }
+                frame.render_widget(Paragraph::new(Line::from(spans)), slot);
+            }
+        }
+        // error (red) or a hint (muted) under the field
+        let under = Rect::new(value_x, y + 1, inner.width.saturating_sub(16), 1);
+        if let Some(message) = errors.get(field.key()) {
+            frame.render_widget(Paragraph::new(Span::styled(format!("✗ {message}"), Style::new().fg(theme.bad))), under);
+        } else if focused {
+            let hint = match field {
+                Field::Kind | Field::Account | Field::Category => "← → to change",
+                Field::Amount => "e.g. 12.50 (no sign needed)",
+                Field::Date => "YYYY-MM-DD; a future date makes it an upcoming item",
+                Field::Title => "known titles pick a category for you",
+                Field::Rate => "leave empty to use today's rate",
+                Field::Note => "optional",
+            };
+            frame.render_widget(Paragraph::new(Span::styled(hint, theme.muted())), under);
+        }
+    }
+    let help = split_line(
+        vec![Span::styled(" Tab", Style::new().fg(theme.accent)), Span::styled(" next  ", theme.muted()), Span::styled("Enter", Style::new().fg(theme.accent)), Span::styled(" save  ", theme.muted()), Span::styled("Esc", Style::new().fg(theme.accent)), Span::styled(" cancel", theme.muted())],
+        vec![],
+        inner.width as usize,
+    );
+    frame.render_widget(Paragraph::new(help), Rect::new(inner.x, inner.bottom() - 1, inner.width, 1));
+    if let Some(pos) = cursor {
+        frame.set_cursor_position(pos);
+    }
+    let _ = Block::new();
+}
+// ANCHOR_END: form_draw

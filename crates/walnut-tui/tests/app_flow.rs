@@ -1,0 +1,118 @@
+//! Drives the real `App` with simulated key presses and checks what is on screen afterwards.
+
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+use walnut_core::repo::MemoryRepo;
+use walnut_core::sample::{demo_today, populate};
+use walnut_tui::app::{App, Msg, Overlay, Tab};
+use walnut_tui::export::{buffer_to_text, render_to_buffer};
+use walnut_tui::keymap::Keymap;
+
+fn app() -> App {
+    let mut repo = MemoryRepo::new();
+    populate(&mut repo, demo_today(), 7).unwrap();
+    App::new(Box::new(repo), demo_today(), Keymap::default()).unwrap()
+}
+
+fn press(code: KeyCode) -> Msg {
+    Msg::Key(KeyEvent { code, modifiers: KeyModifiers::NONE, kind: KeyEventKind::Press, state: KeyEventState::NONE })
+}
+
+fn type_text(app: &mut App, text: &str) {
+    for c in text.chars() {
+        app.on_msg(press(KeyCode::Char(c)));
+    }
+}
+
+fn screen(app: &mut App) -> String {
+    buffer_to_text(&render_to_buffer(110, 36, |f| walnut_tui::ui::draw(f, app)))
+}
+
+#[test]
+fn dashboard_shows_the_main_panels() {
+    let text = screen(&mut app());
+    for needle in ["Dashboard", "Checking", "Spending", "Cash flow", "Net worth", "Budgets", "Upcoming"] {
+        assert!(text.contains(needle), "missing {needle:?} on the dashboard:\n{text}");
+    }
+}
+
+#[test]
+fn adding_a_transaction_with_the_form_and_undoing_it() {
+    let mut app = app();
+    let before = app.data.transactions.len();
+    app.on_msg(press(KeyCode::Char('a')));
+    assert!(matches!(app.overlay, Overlay::Form(_)));
+    type_text(&mut app, "4.50");
+    app.on_msg(press(KeyCode::Tab)); // date
+    app.on_msg(press(KeyCode::Tab)); // title
+    type_text(&mut app, "Coffee");
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None), "form should close after a valid save");
+    assert_eq!(app.data.transactions.len(), before + 1);
+    let added = app.selected_tx().unwrap();
+    assert_eq!(added.title, "Coffee");
+    assert_eq!(added.amount.minor(), -450);
+    assert!(added.category.is_some(), "the title rules should have picked the Coffee category");
+
+    app.on_msg(press(KeyCode::Char('u')));
+    assert_eq!(app.data.transactions.len(), before);
+}
+
+#[test]
+fn invalid_input_keeps_the_form_open_with_errors() {
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('a')));
+    type_text(&mut app, "12.345");
+    app.on_msg(press(KeyCode::Enter));
+    let Overlay::Form(form) = &app.overlay else { panic!("form closed despite invalid input") };
+    let fields: Vec<&str> = form.errors.0.iter().map(|e| e.field).collect();
+    assert!(fields.contains(&"amount") && fields.contains(&"title"), "{fields:?}");
+    assert!(screen(&mut app).contains("at most 2 decimal places"));
+}
+
+#[test]
+fn delete_asks_for_confirmation_and_can_be_undone() {
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('2')));
+    let before = app.data.transactions.len();
+    app.on_msg(press(KeyCode::Char('d')));
+    assert!(matches!(app.overlay, Overlay::Confirm(_)));
+    app.on_msg(press(KeyCode::Char('n')));
+    assert_eq!(app.data.transactions.len(), before, "answering no must not delete");
+    app.on_msg(press(KeyCode::Char('d')));
+    app.on_msg(press(KeyCode::Char('y')));
+    assert_eq!(app.data.transactions.len(), before - 1);
+    app.on_msg(press(KeyCode::Char('u')));
+    assert_eq!(app.data.transactions.len(), before);
+}
+
+#[test]
+fn search_filters_the_list() {
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('/')));
+    type_text(&mut app, "netflix");
+    app.on_msg(press(KeyCode::Enter));
+    let rows = app.visible_txs();
+    assert!(!rows.is_empty() && rows.iter().all(|t| t.title == "Netflix"));
+    assert_eq!(app.tab, Tab::Transactions);
+}
+
+#[test]
+fn changing_the_base_currency_changes_the_header() {
+    let mut app = app();
+    let usd = screen(&mut app);
+    app.on_msg(press(KeyCode::Char('6')));
+    app.on_msg(press(KeyCode::Down)); // base currency row
+    app.on_msg(press(KeyCode::Right)); // USD -> EUR
+    let eur = screen(&mut app);
+    assert!(usd.contains("net worth $"), "{usd}");
+    assert!(eur.contains("net worth €"), "{eur}");
+}
+
+#[test]
+fn palette_runs_commands_by_fuzzy_name() {
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, "gobud");
+    app.on_msg(press(KeyCode::Enter));
+    assert_eq!(app.tab, Tab::Budgets);
+}

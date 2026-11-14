@@ -1,0 +1,839 @@
+//! Application state and the `update` logic: every key press, mouse event and background
+//! result becomes a `Msg`, and `App::on_msg` is the only place that changes state.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::mpsc::Sender;
+
+use chrono::NaiveDate;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::Rect;
+use ratatui::widgets::TableState;
+use walnut_core::Currency;
+use walnut_core::model::*;
+use walnut_core::rates::{RateProvider, RateTable};
+use walnut_core::repo::{RepoError, Repository};
+use walnut_core::rules::TitleRules;
+use walnut_core::validate::{Context, validate_transaction};
+
+use crate::data::Dataset;
+use crate::form::{Field, Form};
+use crate::fuzzy;
+use crate::keymap::{Action, Keymap};
+use crate::theme::Theme;
+use crate::widgets::input::InputState;
+
+// ANCHOR: msg
+/// Everything that can happen to the app. Background threads send `Msg`s through a channel,
+/// so the event loop has exactly one input type to handle.
+#[derive(Debug)]
+pub enum Msg {
+    Key(KeyEvent),
+    Mouse(MouseEvent),
+    Resize,
+    Tick,
+    RatesFetched(Result<RateTable, String>),
+}
+// ANCHOR_END: msg
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Dashboard,
+    Transactions,
+    Budgets,
+    Goals,
+    Reports,
+    Settings,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 6] = [Tab::Dashboard, Tab::Transactions, Tab::Budgets, Tab::Goals, Tab::Reports, Tab::Settings];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Tab::Dashboard => "Dashboard",
+            Tab::Transactions => "Transactions",
+            Tab::Budgets => "Budgets",
+            Tab::Goals => "Goals",
+            Tab::Reports => "Reports",
+            Tab::Settings => "Settings",
+        }
+    }
+
+    pub fn index(self) -> usize {
+        Tab::ALL.iter().position(|t| *t == self).unwrap_or(0)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlowFilter {
+    All,
+    Expense,
+    Income,
+    Upcoming,
+}
+
+impl FlowFilter {
+    pub fn next(self) -> FlowFilter {
+        match self {
+            FlowFilter::All => FlowFilter::Expense,
+            FlowFilter::Expense => FlowFilter::Income,
+            FlowFilter::Income => FlowFilter::Upcoming,
+            FlowFilter::Upcoming => FlowFilter::All,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            FlowFilter::All => "all",
+            FlowFilter::Expense => "expenses",
+            FlowFilter::Income => "income",
+            FlowFilter::Upcoming => "upcoming",
+        }
+    }
+
+    fn matches(self, tx: &Transaction) -> bool {
+        match self {
+            FlowFilter::All => true,
+            FlowFilter::Expense => tx.amount.is_negative() && tx.status == TxStatus::Paid,
+            FlowFilter::Income => !tx.amount.is_negative() && tx.status == TxStatus::Paid,
+            FlowFilter::Upcoming => tx.status == TxStatus::Upcoming,
+        }
+    }
+}
+
+pub struct TxView {
+    pub table: TableState,
+    pub search: InputState,
+    pub searching: bool,
+    pub filter: FlowFilter,
+    pub marked: HashSet<TransactionId>,
+}
+
+// ANCHOR: overlay
+/// What is drawn on top of the current tab. Only one overlay is open at a time, and while it
+/// is open it receives all keys: that is how "modal" behaviour works in a terminal app.
+pub enum Overlay {
+    None,
+    Help,
+    Palette(PaletteState),
+    Confirm(Confirm),
+    Form(Box<Form>),
+    CategoryPicker(CategoryPicker),
+}
+
+pub struct PaletteState {
+    pub query: InputState,
+    pub selected: usize,
+}
+
+pub struct Confirm {
+    pub message: String,
+    pub ids: Vec<TransactionId>,
+}
+
+pub struct CategoryPicker {
+    pub ids: Vec<TransactionId>,
+    pub selected: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Do(Action),
+    BulkCategory,
+}
+// ANCHOR_END: overlay
+
+pub enum Undo {
+    Added(TransactionId),
+    Deleted(Vec<Transaction>),
+    Edited(Transaction),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToastKind {
+    Info,
+    Error,
+}
+
+pub struct Toast {
+    pub text: String,
+    pub kind: ToastKind,
+    pub ttl: u32,
+}
+
+/// Where things were drawn last frame, so mouse clicks can be mapped back to them.
+#[derive(Default)]
+pub struct Hits {
+    pub tabs: Vec<(Rect, Tab)>,
+    pub tx_rows: Option<Rect>,
+}
+
+// ANCHOR: app
+pub struct App {
+    pub repo: Box<dyn Repository>,
+    pub data: Dataset,
+    pub rules: TitleRules,
+    pub theme: Theme,
+    pub keymap: Keymap,
+    pub tab: Tab,
+    pub tx: TxView,
+    pub budget_sel: usize,
+    pub goal_sel: usize,
+    pub settings_sel: usize,
+    pub report_days: i64,
+    pub overlay: Overlay,
+    pub toast: Option<Toast>,
+    pub undo: Vec<Undo>,
+    pub hits: Hits,
+    pub should_quit: bool,
+    pub refreshing: bool,
+    pub tick: u64,
+    pub sender: Option<Sender<Msg>>,
+    pub provider: Option<Arc<dyn RateProvider + Send + Sync>>,
+}
+// ANCHOR_END: app
+
+impl App {
+    pub fn new(repo: Box<dyn Repository>, today: NaiveDate, keymap: Keymap) -> Result<App, RepoError> {
+        let data = Dataset::load(repo.as_ref(), today)?;
+        let theme = Theme::from_env_or(&data.settings.theme);
+        let mut app = App {
+            repo,
+            rules: TitleRules::default(),
+            theme,
+            keymap,
+            tab: Tab::Dashboard,
+            tx: TxView {
+                table: TableState::default().with_selected(Some(0)),
+                search: InputState::default(),
+                searching: false,
+                filter: FlowFilter::All,
+                marked: HashSet::new(),
+            },
+            budget_sel: 0,
+            goal_sel: 0,
+            settings_sel: 0,
+            report_days: 90,
+            overlay: Overlay::None,
+            toast: None,
+            undo: Vec::new(),
+            hits: Hits::default(),
+            should_quit: false,
+            refreshing: false,
+            tick: 0,
+            sender: None,
+            provider: None,
+            data,
+        };
+        app.rebuild_rules();
+        Ok(app)
+    }
+
+    fn rebuild_rules(&mut self) {
+        let mut rules = TitleRules::default();
+        for tx in self.data.transactions.iter().rev() {
+            if let Some(c) = tx.category {
+                rules.learn(&tx.title, c);
+            }
+        }
+        self.rules = rules;
+    }
+
+    /// Re-read everything from the repository (after any change) and keep selections valid.
+    pub fn reload(&mut self) {
+        match Dataset::load(self.repo.as_ref(), self.data.today) {
+            Ok(data) => self.data = data,
+            Err(e) => return self.error(format!("reload failed: {e}")),
+        }
+        let alive: HashSet<TransactionId> = self.data.transactions.iter().map(|t| t.id).collect();
+        self.tx.marked.retain(|id| alive.contains(id));
+        let len = self.visible_txs().len();
+        let sel = self.tx.table.selected().unwrap_or(0).min(len.saturating_sub(1));
+        self.tx.table.select(if len == 0 { None } else { Some(sel) });
+        self.budget_sel = self.budget_sel.min(self.data.budgets.len().saturating_sub(1));
+        self.goal_sel = self.goal_sel.min(self.data.goals.len().saturating_sub(1));
+        self.rebuild_rules();
+    }
+
+    // ANCHOR: visible
+    /// The transactions the list shows: filter and search applied, newest first.
+    pub fn visible_txs(&self) -> Vec<&Transaction> {
+        let needle = self.tx.search.value().trim().to_lowercase();
+        self.data
+            .transactions
+            .iter()
+            .filter(|t| self.tx.filter.matches(t))
+            .filter(|t| {
+                needle.is_empty()
+                    || t.title.to_lowercase().contains(&needle)
+                    || t.note.to_lowercase().contains(&needle)
+                    || self.data.category(t.category).is_some_and(|c| c.name.to_lowercase().contains(&needle))
+            })
+            .collect()
+    }
+    // ANCHOR_END: visible
+
+    pub fn selected_tx(&self) -> Option<&Transaction> {
+        let i = self.tx.table.selected()?;
+        self.visible_txs().get(i).copied()
+    }
+
+    pub fn toast(&mut self, text: impl Into<String>) {
+        self.toast = Some(Toast { text: text.into(), kind: ToastKind::Info, ttl: 16 });
+    }
+
+    pub fn error(&mut self, text: impl Into<String>) {
+        self.toast = Some(Toast { text: text.into(), kind: ToastKind::Error, ttl: 24 });
+    }
+
+    // ANCHOR: on_msg
+    pub fn on_msg(&mut self, msg: Msg) {
+        match msg {
+            Msg::Key(key) => self.on_key(key),
+            Msg::Mouse(m) => self.on_mouse(m),
+            Msg::Resize => {}
+            Msg::Tick => {
+                self.tick += 1;
+                if let Some(t) = &mut self.toast {
+                    t.ttl = t.ttl.saturating_sub(1);
+                    if t.ttl == 0 {
+                        self.toast = None;
+                    }
+                }
+            }
+            Msg::RatesFetched(result) => {
+                self.refreshing = false;
+                match result {
+                    Ok(table) => match self.repo.save_rates(&table) {
+                        Ok(()) => {
+                            self.reload();
+                            self.toast(format!("Exchange rates updated ({} currencies)", table.currencies().count()));
+                        }
+                        Err(e) => self.error(format!("could not save rates: {e}")),
+                    },
+                    Err(e) => self.error(format!("rates: {e}")),
+                }
+            }
+        }
+    }
+    // ANCHOR_END: on_msg
+
+    fn on_key(&mut self, key: KeyEvent) {
+        match &self.overlay {
+            Overlay::Form(_) => return self.form_key(key),
+            Overlay::Palette(_) => return self.palette_key(key),
+            Overlay::Confirm(_) => return self.confirm_key(key),
+            Overlay::CategoryPicker(_) => return self.picker_key(key),
+            Overlay::Help => {
+                self.overlay = Overlay::None;
+                return;
+            }
+            Overlay::None => {}
+        }
+        if self.tx.searching {
+            return self.search_key(key);
+        }
+        if let Some(action) = self.keymap.action(&key) {
+            self.dispatch(action);
+        }
+    }
+
+    // ANCHOR: dispatch
+    pub fn dispatch(&mut self, action: Action) {
+        match action {
+            Action::Quit => self.should_quit = true,
+            Action::NextTab => self.goto((self.tab.index() + 1) % Tab::ALL.len()),
+            Action::PrevTab => self.goto((self.tab.index() + Tab::ALL.len() - 1) % Tab::ALL.len()),
+            Action::GotoTab(i) => self.goto(i),
+            Action::Up => self.move_selection(-1),
+            Action::Down => self.move_selection(1),
+            Action::PageUp => self.move_selection(-10),
+            Action::PageDown => self.move_selection(10),
+            Action::Top => self.move_selection(i64::MIN / 2),
+            Action::Bottom => self.move_selection(i64::MAX / 2),
+            Action::Left => self.change_value(-1),
+            Action::Right => self.change_value(1),
+            Action::Search => {
+                self.tab = Tab::Transactions;
+                self.tx.searching = true;
+            }
+            Action::Add => self.overlay = Overlay::Form(Box::new(Form::new(&self.data))),
+            Action::Edit | Action::Confirm => self.activate(),
+            Action::Delete => self.ask_delete(),
+            Action::ToggleMark => self.toggle_mark(),
+            Action::ClearMarks | Action::Cancel => {
+                self.tx.marked.clear();
+                self.tx.search.clear();
+                self.tx.filter = FlowFilter::All;
+            }
+            Action::Help => self.overlay = Overlay::Help,
+            Action::Palette => {
+                self.overlay = Overlay::Palette(PaletteState { query: InputState::default(), selected: 0 });
+            }
+            Action::CycleFilter => {
+                self.tx.filter = self.tx.filter.next();
+                self.tx.table.select(Some(0));
+            }
+            Action::CycleTheme => self.change_setting(0, 1),
+            Action::ToggleIcons => self.change_setting(2, 1),
+            Action::RefreshRates => self.refresh_rates(),
+            Action::MarkPaid => self.mark_paid(),
+            Action::Undo => self.undo_last(),
+        }
+    }
+    // ANCHOR_END: dispatch
+
+    fn goto(&mut self, i: usize) {
+        self.tab = Tab::ALL[i.min(Tab::ALL.len() - 1)];
+    }
+
+    fn move_selection(&mut self, delta: i64) {
+        let step = |current: usize, len: usize| -> usize {
+            (current as i64).saturating_add(delta).clamp(0, len.saturating_sub(1) as i64) as usize
+        };
+        match self.tab {
+            Tab::Transactions => {
+                let len = self.visible_txs().len();
+                if len > 0 {
+                    let now = self.tx.table.selected().unwrap_or(0);
+                    self.tx.table.select(Some(step(now, len)));
+                }
+            }
+            Tab::Budgets => self.budget_sel = step(self.budget_sel, self.data.budgets.len()),
+            Tab::Goals => self.goal_sel = step(self.goal_sel, self.data.goals.len()),
+            Tab::Settings => self.settings_sel = step(self.settings_sel, 4),
+            Tab::Dashboard | Tab::Reports => {}
+        }
+    }
+
+    /// ←/→ change the value of the focused setting, or the report range.
+    fn change_value(&mut self, delta: i32) {
+        match self.tab {
+            Tab::Settings => self.change_setting(self.settings_sel, delta),
+            Tab::Reports => {
+                let ranges = [30, 90, 180, 365];
+                let at = ranges.iter().position(|d| *d == self.report_days).unwrap_or(1) as i32;
+                self.report_days = ranges[(at + delta).rem_euclid(4) as usize];
+            }
+            _ => {}
+        }
+    }
+
+    fn activate(&mut self) {
+        match self.tab {
+            Tab::Transactions => {
+                if let Some(tx) = self.selected_tx().cloned() {
+                    self.overlay = Overlay::Form(Box::new(Form::from_tx(&tx, &self.data)));
+                }
+            }
+            Tab::Settings if self.settings_sel == 3 => self.refresh_rates(),
+            _ => {}
+        }
+    }
+
+    fn toggle_mark(&mut self) {
+        if self.tab != Tab::Transactions {
+            return;
+        }
+        if let Some(id) = self.selected_tx().map(|t| t.id) {
+            if !self.tx.marked.remove(&id) {
+                self.tx.marked.insert(id);
+            }
+            self.move_selection(1);
+        }
+    }
+
+    // ---- settings --------------------------------------------------------------------------
+
+    // ANCHOR: settings
+    fn change_setting(&mut self, row: usize, delta: i32) {
+        let mut s = self.data.settings.clone();
+        let cycle = |len: usize, now: usize| (now as i32 + delta).rem_euclid(len as i32) as usize;
+        match row {
+            0 => {
+                let themes = ["dark", "light", "contrast", "mono"];
+                let now = themes.iter().position(|t| *t == s.theme).unwrap_or(0);
+                s.theme = themes[cycle(themes.len(), now)].to_string();
+            }
+            1 => {
+                let all: Vec<Currency> = Currency::all().collect();
+                let now = all.iter().position(|c| *c == s.base_currency).unwrap_or(0);
+                s.base_currency = all[cycle(all.len(), now)];
+            }
+            2 => {
+                let all = [IconStyle::Emoji, IconStyle::Nerd, IconStyle::Symbol];
+                let now = all.iter().position(|i| *i == s.icon_style).unwrap_or(0);
+                s.icon_style = all[cycle(all.len(), now)];
+            }
+            _ => return,
+        }
+        match self.repo.save_settings(&s) {
+            Ok(()) => {
+                self.theme = Theme::from_env_or(&s.theme);
+                self.data.settings = s;
+            }
+            Err(e) => self.error(format!("could not save settings: {e}")),
+        }
+    }
+    // ANCHOR_END: settings
+
+    fn refresh_rates(&mut self) {
+        let (Some(provider), Some(sender)) = (self.provider.clone(), self.sender.clone()) else {
+            return self.error("No exchange-rate provider is configured");
+        };
+        if self.refreshing {
+            return;
+        }
+        self.refreshing = true;
+        self.toast("Fetching exchange rates...");
+        let base = self.data.settings.base_currency;
+        // A plain thread: the UI keeps running, and the result comes back as a `Msg`.
+        std::thread::spawn(move || {
+            let result = provider.latest(base).map_err(|e| e.to_string());
+            let _ = sender.send(Msg::RatesFetched(result));
+        });
+    }
+
+    // ---- editing transactions ----------------------------------------------------------------
+
+    fn ask_delete(&mut self) {
+        if self.tab != Tab::Transactions {
+            return;
+        }
+        let ids: Vec<TransactionId> = if self.tx.marked.is_empty() {
+            self.selected_tx().map(|t| vec![t.id]).unwrap_or_default()
+        } else {
+            let mut ids: Vec<_> = self.tx.marked.iter().copied().collect();
+            ids.sort();
+            ids
+        };
+        if !ids.is_empty() {
+            let message = format!("Delete {} transaction{}?", ids.len(), if ids.len() == 1 { "" } else { "s" });
+            self.overlay = Overlay::Confirm(Confirm { message, ids });
+        }
+    }
+
+    fn confirm_key(&mut self, key: KeyEvent) {
+        let yes = matches!(key.code, KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter);
+        let Overlay::Confirm(confirm) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
+        if !yes {
+            return;
+        }
+        let mut removed = Vec::new();
+        for id in &confirm.ids {
+            if let Ok(tx) = self.repo.transaction(*id) {
+                if self.repo.delete_transaction(*id).is_ok() {
+                    removed.push(tx);
+                }
+            }
+        }
+        let n = removed.len();
+        self.undo.push(Undo::Deleted(removed));
+        self.tx.marked.clear();
+        self.reload();
+        self.toast(format!("Deleted {n} (press u to undo)"));
+    }
+
+    fn mark_paid(&mut self) {
+        let Some(old) = self.selected_tx().filter(|t| t.status == TxStatus::Upcoming).cloned() else {
+            return self.toast("Select an upcoming item to mark it paid");
+        };
+        let mut paid = old.clone();
+        paid.status = TxStatus::Paid;
+        match self.repo.update_transaction(&paid) {
+            Ok(()) => {
+                self.undo.push(Undo::Edited(old));
+                self.reload();
+                self.toast("Marked as paid");
+            }
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
+    fn undo_last(&mut self) {
+        let Some(op) = self.undo.pop() else { return self.toast("Nothing to undo") };
+        let result = match op {
+            Undo::Added(id) => self.repo.delete_transaction(id),
+            Undo::Edited(old) => self.repo.update_transaction(&old),
+            Undo::Deleted(txs) => txs.into_iter().try_for_each(|t| self.repo.add_transaction(t.into_new()).map(|_| ())),
+        };
+        match result {
+            Ok(()) => {
+                self.reload();
+                self.toast("Undone");
+            }
+            Err(e) => self.error(e.to_string()),
+        }
+    }
+
+    fn search_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => {
+                self.tx.search.clear();
+                self.tx.searching = false;
+            }
+            KeyCode::Enter => self.tx.searching = false,
+            KeyCode::Backspace => self.tx.search.backspace(),
+            KeyCode::Left => self.tx.search.left(),
+            KeyCode::Right => self.tx.search.right(),
+            KeyCode::Char('w') if key.modifiers.contains(KeyModifiers::CONTROL) => self.tx.search.delete_word_back(),
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => self.tx.search.insert(c),
+            _ => {}
+        }
+        self.tx.table.select(Some(0));
+    }
+
+    // ---- the form ----------------------------------------------------------------------------
+
+    // ANCHOR: form_key
+    fn form_key(&mut self, key: KeyEvent) {
+        // Take the form out of the overlay so we can use `self.data` and `self.rules` freely.
+        let Overlay::Form(mut form) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let field = form.field;
+        match key.code {
+            KeyCode::Esc => return,
+            KeyCode::Enter => {
+                if let Some(form) = self.submit_form(form) {
+                    self.overlay = Overlay::Form(form);
+                }
+                return;
+            }
+            KeyCode::Tab | KeyCode::Down => form.move_focus(&self.data, 1),
+            KeyCode::BackTab | KeyCode::Up => form.move_focus(&self.data, -1),
+            KeyCode::Left | KeyCode::Right => {
+                let delta = if key.code == KeyCode::Left { -1 } else { 1 };
+                match field {
+                    Field::Kind => form.expense = !form.expense,
+                    Field::Account => form.cycle_account(&self.data, delta),
+                    Field::Category => form.cycle_category(&self.data, delta),
+                    _ => {
+                        if let Some(input) = form.input_mut() {
+                            if delta < 0 { input.left() } else { input.right() }
+                        }
+                    }
+                }
+            }
+            KeyCode::Char(' ') if field == Field::Kind => form.expense = !form.expense,
+            KeyCode::Char('w') if ctrl => {
+                if let Some(input) = form.input_mut() {
+                    input.delete_word_back();
+                }
+            }
+            KeyCode::Backspace => {
+                if let Some(input) = form.input_mut() {
+                    input.backspace();
+                }
+            }
+            KeyCode::Delete => {
+                if let Some(input) = form.input_mut() {
+                    input.delete();
+                }
+            }
+            KeyCode::Home => {
+                if let Some(input) = form.input_mut() {
+                    input.home();
+                }
+            }
+            KeyCode::End => {
+                if let Some(input) = form.input_mut() {
+                    input.end();
+                }
+            }
+            KeyCode::Char(c) if !ctrl && form.accepts(c) => {
+                if let Some(input) = form.input_mut() {
+                    input.insert(c);
+                }
+            }
+            _ => {}
+        }
+        // The title drives the category suggestion; any edit clears that field's old error.
+        if field == Field::Title && (form.category_auto || form.category.is_none()) {
+            form.category = self.rules.suggest(form.title.value());
+            form.category_auto = form.category.is_some();
+        }
+        form.errors.0.retain(|e| e.field != field.key());
+        self.overlay = Overlay::Form(form);
+    }
+
+    /// Validate and save. Returns the form back (with errors) when it cannot be saved yet.
+    fn submit_form(&mut self, mut form: Box<Form>) -> Option<Box<Form>> {
+        let ctx = Context { today: self.data.today, accounts: &self.data.accounts, categories: &self.data.categories };
+        let mut new = match validate_transaction(&form.to_input(&self.data), &ctx) {
+            Ok(new) => new,
+            Err(errors) => {
+                let all = form.fields(&self.data);
+                if let Some(first) = all.into_iter().find(|f| errors.0.iter().any(|e| e.field == f.key())) {
+                    form.field = first;
+                }
+                form.errors = errors;
+                return Some(form);
+            }
+        };
+        if !form.needs_rate(&self.data) {
+            new.rate_to_base = None;
+        }
+        let title = new.title.clone();
+        let category = new.category;
+        let result = match &form.editing {
+            Some(old) => {
+                new.kind = old.kind;
+                new.recurrence = old.recurrence;
+                new.tags = old.tags.clone();
+                new.goal = old.goal;
+                let updated = new.with_id(old.id);
+                let id = updated.id;
+                self.repo.update_transaction(&updated).map(|()| {
+                    self.undo.push(Undo::Edited(old.clone()));
+                    id
+                })
+            }
+            None => self.repo.add_transaction(new).map(|tx| {
+                self.undo.push(Undo::Added(tx.id));
+                tx.id
+            }),
+        };
+        match result {
+            Ok(id) => {
+                if let Some(c) = category {
+                    self.rules.learn(&title, c);
+                }
+                self.tx.filter = FlowFilter::All;
+                self.tx.search.clear();
+                self.reload();
+                if let Some(i) = self.visible_txs().iter().position(|t| t.id == id) {
+                    self.tx.table.select(Some(i));
+                }
+                self.toast(if form.editing.is_some() { "Transaction updated" } else { "Transaction added" });
+                None
+            }
+            Err(e) => {
+                self.error(e.to_string());
+                Some(form)
+            }
+        }
+    }
+    // ANCHOR_END: form_key
+
+    // ---- palette and picker ---------------------------------------------------------------------
+
+    /// All commands, ranked against the query by the fuzzy matcher.
+    pub fn palette_matches(&self, query: &str) -> Vec<(String, Command)> {
+        let mut all: Vec<(String, Command)> = Tab::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (format!("Go to {}", t.title()), Command::Do(Action::GotoTab(i))))
+            .collect();
+        let others: [(&str, Command); 9] = [
+            ("Add transaction", Command::Do(Action::Add)),
+            ("Search transactions", Command::Do(Action::Search)),
+            ("Set category for marked", Command::BulkCategory),
+            ("Cycle theme", Command::Do(Action::CycleTheme)),
+            ("Cycle icon style", Command::Do(Action::ToggleIcons)),
+            ("Refresh exchange rates", Command::Do(Action::RefreshRates)),
+            ("Undo last change", Command::Do(Action::Undo)),
+            ("Show help", Command::Do(Action::Help)),
+            ("Quit Walnut", Command::Do(Action::Quit)),
+        ];
+        all.extend(others.into_iter().map(|(n, c)| (n.to_string(), c)));
+        fuzzy::rank(query, &all, |(name, _)| name.clone()).into_iter().cloned().collect()
+    }
+
+    fn palette_key(&mut self, key: KeyEvent) {
+        let Overlay::Palette(mut p) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
+        let matches = self.palette_matches(p.query.value());
+        match key.code {
+            KeyCode::Esc => return,
+            KeyCode::Enter => {
+                if let Some((_, command)) = matches.get(p.selected) {
+                    match *command {
+                        Command::Do(action) => self.dispatch(action),
+                        Command::BulkCategory => self.open_picker(),
+                    }
+                }
+                return;
+            }
+            KeyCode::Down | KeyCode::Tab => p.selected = (p.selected + 1).min(matches.len().saturating_sub(1)),
+            KeyCode::Up | KeyCode::BackTab => p.selected = p.selected.saturating_sub(1),
+            KeyCode::Backspace => {
+                p.query.backspace();
+                p.selected = 0;
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                p.query.insert(c);
+                p.selected = 0;
+            }
+            _ => {}
+        }
+        self.overlay = Overlay::Palette(p);
+    }
+
+    fn open_picker(&mut self) {
+        let ids: Vec<TransactionId> = if self.tx.marked.is_empty() {
+            self.selected_tx().map(|t| vec![t.id]).unwrap_or_default()
+        } else {
+            self.tx.marked.iter().copied().collect()
+        };
+        if ids.is_empty() {
+            return self.toast("Mark or select transactions first");
+        }
+        self.overlay = Overlay::CategoryPicker(CategoryPicker { ids, selected: 0 });
+    }
+
+    fn picker_key(&mut self, key: KeyEvent) {
+        let Overlay::CategoryPicker(mut p) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
+        let tree = self.data.category_tree();
+        match key.code {
+            KeyCode::Esc => return,
+            KeyCode::Down | KeyCode::Char('j') => p.selected = (p.selected + 1).min(tree.len().saturating_sub(1)),
+            KeyCode::Up | KeyCode::Char('k') => p.selected = p.selected.saturating_sub(1),
+            KeyCode::Enter => {
+                let Some(category) = tree.get(p.selected).map(|(c, _)| c.id) else { return };
+                let mut changed = 0;
+                for id in &p.ids {
+                    if let Ok(mut tx) = self.repo.transaction(*id) {
+                        let old = tx.clone();
+                        tx.category = Some(category);
+                        if self.repo.update_transaction(&tx).is_ok() {
+                            self.undo.push(Undo::Edited(old));
+                            changed += 1;
+                        }
+                    }
+                }
+                self.tx.marked.clear();
+                self.reload();
+                self.toast(format!("Updated {changed} transaction(s)"));
+                return;
+            }
+            _ => {}
+        }
+        self.overlay = Overlay::CategoryPicker(p);
+    }
+
+    // ---- mouse -------------------------------------------------------------------------------------
+
+    fn on_mouse(&mut self, m: MouseEvent) {
+        if !matches!(self.overlay, Overlay::None) {
+            return;
+        }
+        match m.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                let pos = ratatui::layout::Position::new(m.column, m.row);
+                if let Some((_, tab)) = self.hits.tabs.iter().find(|(r, _)| r.contains(pos)) {
+                    self.tab = *tab;
+                } else if let (Tab::Transactions, Some(rows)) = (self.tab, self.hits.tx_rows) {
+                    if rows.contains(pos) {
+                        let index = self.tx.table.offset() + (m.row - rows.y) as usize;
+                        if index < self.visible_txs().len() {
+                            self.tx.table.select(Some(index));
+                        }
+                    }
+                }
+            }
+            MouseEventKind::ScrollDown => self.move_selection(3),
+            MouseEventKind::ScrollUp => self.move_selection(-3),
+            _ => {}
+        }
+    }
+}

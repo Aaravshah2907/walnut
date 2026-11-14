@@ -1,0 +1,104 @@
+//! Settings: theme, base currency, icon style, and the exchange-rate status with the
+//! attribution the rate service requires.
+
+use chrono::Utc;
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Paragraph};
+use walnut_core::model::IconStyle;
+use walnut_core::rates::{ATTRIBUTION_TEXT, ATTRIBUTION_URL};
+use walnut_core::{Currency, Rounding};
+
+use super::panel;
+use crate::app::App;
+use crate::fmt::category_spans;
+
+pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
+    let (theme, data) = (&app.theme, &app.data);
+    let [left, right] = Layout::horizontal([Constraint::Length(56), Constraint::Min(30)]).areas(area);
+
+    // ---- editable settings
+    let block = panel(theme, "Settings");
+    let inner = block.inner(left);
+    frame.render_widget(block, left);
+    let base = data.settings.base_currency;
+    let icon_name = match data.settings.icon_style {
+        IconStyle::Emoji => "Emoji",
+        IconStyle::Nerd => "Nerd Font",
+        IconStyle::Symbol => "Plain symbols",
+    };
+    let rates_note = match data.rates.fetched_at() {
+        Some(at) => {
+            let hours = (Utc::now() - at).num_hours();
+            format!("updated {hours} h ago{}", if data.rates.is_stale(Utc::now()) { " (stale)" } else { "" })
+        }
+        None => "demo rates (never fetched)".to_string(),
+    };
+    let rows: [(&str, String, bool); 4] = [
+        ("Theme", data.settings.theme.clone(), true),
+        ("Base currency", format!("{} · {}", base, base.info().name), true),
+        ("Icon style", icon_name.to_string(), true),
+        ("Exchange rates", if app.refreshing { "refreshing...".into() } else { format!("press Enter · {rates_note}") }, false),
+    ];
+    for (i, (label, value, cyclic)) in rows.iter().enumerate() {
+        let y = inner.y + i as u16 * 3;
+        let item = Rect::new(inner.x, y, inner.width, 2);
+        if i == app.settings_sel {
+            frame.render_widget(Block::new().style(theme.selected()), item);
+        }
+        frame.render_widget(Paragraph::new(Line::styled(*label, theme.muted())), Rect::new(item.x + 1, y, item.width, 1));
+        let spans = if *cyclic {
+            vec![Span::styled("◀ ", theme.muted()), Span::styled(value.clone(), Style::new().add_modifier(Modifier::BOLD)), Span::styled(" ▶", theme.muted())]
+        } else {
+            vec![Span::styled(value.clone(), Style::new().add_modifier(Modifier::BOLD))]
+        };
+        frame.render_widget(Paragraph::new(Line::from(spans)), Rect::new(item.x + 1, y + 1, item.width, 1));
+    }
+    // live icon preview
+    let py = inner.y + 12;
+    frame.render_widget(Paragraph::new(Line::styled("Icon preview", theme.muted())), Rect::new(inner.x + 1, py, inner.width, 1));
+    let mut preview: Vec<Span> = Vec::new();
+    for (cat, _) in data.category_tree().into_iter().filter(|(c, d)| *d == 0 && c.parent.is_none()).take(5) {
+        preview.extend(category_spans(theme, Some(cat), data.settings.icon_style));
+        preview.push(Span::raw("   "));
+    }
+    frame.render_widget(Paragraph::new(Line::from(preview)), Rect::new(inner.x + 1, py + 1, inner.width, 1));
+    if data.settings.icon_style == IconStyle::Nerd {
+        frame.render_widget(
+            Paragraph::new(Line::styled("Nerd Font icons need a patched font in your terminal.", theme.muted())),
+            Rect::new(inner.x + 1, py + 2, inner.width, 1),
+        );
+    }
+
+    // ---- exchange rates
+    let block = panel(theme, "Exchange rates");
+    let inner = block.inner(right);
+    frame.render_widget(block, right);
+    let mut lines = vec![
+        Line::from(vec![Span::styled("Base       ", theme.muted()), Span::raw(data.rates.base().to_string())]),
+        Line::from(vec![Span::styled("Status     ", theme.muted()), Span::raw(rates_note)]),
+        Line::raw(""),
+        Line::styled(format!("1 {base} ="), theme.muted()),
+    ];
+    for c in Currency::all().filter(|c| *c != base) {
+        if let Some(rate) = data.rates.rate(base, c) {
+            let example = data.rates.convert(walnut_core::Money::from_minor(10_i64.pow(base.minor_units()), base), c, Rounding::HalfUp);
+            lines.push(Line::from(vec![
+                Span::styled(format!("  {c}  "), Style::new().add_modifier(Modifier::BOLD)),
+                Span::raw(format!("{:<12}", rate.round_dp(4).to_string())),
+                Span::styled(example.map(|m| m.to_string()).unwrap_or_default(), theme.muted()),
+            ]));
+        }
+    }
+    let credit_y = inner.bottom().saturating_sub(2);
+    frame.render_widget(Paragraph::new(lines), Rect::new(inner.x, inner.y, inner.width, inner.height.saturating_sub(3)));
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::styled(ATTRIBUTION_TEXT, Style::new().fg(theme.accent)),
+            Line::styled(ATTRIBUTION_URL, theme.muted()),
+        ]),
+        Rect::new(inner.x, credit_y, inner.width, 2),
+    );
+}

@@ -1,0 +1,92 @@
+//! Small formatting helpers shared by the screens.
+
+use ratatui::style::Style;
+use ratatui::text::Span;
+use walnut_core::model::{Category, IconStyle};
+use walnut_core::money::Money;
+
+use crate::theme::Theme;
+
+/// `$1.2k`, `€845`, `¥27.5k`: short money for chart labels where space is tight.
+pub fn compact(m: Money) -> String {
+    let places = m.currency().minor_units();
+    let value = m.minor() as f64 / 10f64.powi(places as i32);
+    let (n, suffix) = match value.abs() {
+        v if v >= 1_000_000.0 => (value / 1_000_000.0, "M"),
+        v if v >= 1_000.0 => (value / 1_000.0, "k"),
+        _ => (value, ""),
+    };
+    let digits = if suffix.is_empty() { 0 } else { 1 };
+    let sign = if n < 0.0 { "-" } else { "" };
+    format!("{sign}{}{:.*}{suffix}", m.currency().symbol(), digits, n.abs())
+}
+
+pub fn month_abbr(month: u32) -> &'static str {
+    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][(month as usize + 11) % 12]
+}
+
+/// `🍕 Food` coloured with the category's own colour.
+pub fn category_spans(theme: &Theme, cat: Option<&Category>, icons: IconStyle) -> Vec<Span<'static>> {
+    match cat {
+        Some(c) => {
+            let colour = theme.category(c.color);
+            vec![
+                Span::styled(c.icon.glyph(icons), Style::new().fg(colour)),
+                Span::raw(" "),
+                Span::styled(c.name.clone(), Style::new().fg(colour)),
+            ]
+        }
+        None => vec![Span::styled("— uncategorised", theme.muted())],
+    }
+}
+
+/// "every month", "every 2 weeks": a readable description of a schedule.
+pub fn describe_recurrence(r: &walnut_core::recurrence::Recurrence) -> String {
+    use walnut_core::recurrence::Unit;
+    let unit = match r.unit {
+        Unit::Day => "day",
+        Unit::Week => "week",
+        Unit::Month => "month",
+        Unit::Year => "year",
+    };
+    if r.every == 1 { format!("every {unit}") } else { format!("every {} {unit}s", r.every) }
+}
+
+/// Cut `text` to `width` columns, adding `…` when it does not fit.
+pub fn ellipsize(text: &str, width: usize) -> String {
+    use unicode_width::UnicodeWidthStr;
+    if text.width() <= width {
+        return text.to_string();
+    }
+    let mut out = String::new();
+    let mut used = 0;
+    for ch in text.chars() {
+        let w = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
+        if used + w + 1 > width {
+            break;
+        }
+        out.push(ch);
+        used += w;
+    }
+    out.push('…');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use walnut_core::Currency;
+
+    #[test]
+    fn compact_money() {
+        assert_eq!(compact(Money::from_minor(123_456, Currency::USD)), "$1.2k");
+        assert_eq!(compact(Money::from_minor(84_500, Currency::EUR)), "€845");
+        assert_eq!(compact(Money::from_minor(-27_500, Currency::JPY)), "-¥27.5k");
+    }
+
+    #[test]
+    fn ellipsize_counts_columns() {
+        assert_eq!(ellipsize("Restaurants", 6), "Resta…");
+        assert_eq!(ellipsize("abc", 6), "abc");
+    }
+}

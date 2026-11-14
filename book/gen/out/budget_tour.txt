@@ -1,0 +1,25 @@
+5 accounts, 20 categories, 612 transactions
+  Checking    $27,473.04
+  Cash        $443.72
+  Savings     $15,216.00
+  Euro Card   €289.70
+  Yen Wallet  ¥27,500
+net worth: $43,631.60
+
+Budgets on 2026-11-05:
+  Monthly spending  $1,718.37 of $2,600.00   66%  26d left  $33.90/day  WARN
+  Food              $110.47 of $650.00   17%  26d left  $20.75/day  WARN
+  Coffee habit      $8.36 of $25.00   33%   4d left  $4.16/day  ok
+  Japan trip        $1,656.12 of $2,500.00   66%  31d left  $27.22/day  ok
+
+Top categories, last 30 days (rolled up):
+  Home       $1,638.94  (4 transactions)
+  Food       $879.71  (32 transactions)
+  Shopping   $178.41  (2 transactions)
+  Transport  $147.98  (10 transactions)
+  Health     $50.80  (2 transactions)
+
+Validation:
+  title   Required: Title is required
+  date    InvalidDate: Use the format YYYY-MM-DD
+  amount  TooManyDecimals: USD allows at most 2 decimal places

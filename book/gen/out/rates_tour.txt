@@ -1,0 +1,8 @@
+base USD, 4 supported currencies kept
+1 USD = 0.919 EUR
+1 EUR = 162.6768 JPY (cross rate via USD)
+$100.00 = ¥14,950
+"no exchange rate between USD and INR"
+stale at 2020-04-03 07:46:40 UTC? false
+stale at 2020-04-04 11:33:20 UTC? true
+"the rate service reported an error: unsupported-code"

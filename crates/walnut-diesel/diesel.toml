@@ -1,0 +1,7 @@
+# Configuration for the `diesel` command line tool (diesel_cli).
+# `diesel print-schema` regenerates src/schema.rs from the live database.
+[print_schema]
+file = "src/schema.rs"
+
+[migrations_directory]
+dir = "migrations"

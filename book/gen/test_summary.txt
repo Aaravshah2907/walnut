@@ -1,0 +1,16 @@
+     Running unittests src/lib.rs (target/debug/deps/walnut_core-a898aa5b5723a53c)
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+     Running unittests src/lib.rs (target/debug/deps/walnut_diesel-a45f15ac0c624be9)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+     Running unittests src/lib.rs (target/debug/deps/walnut_sqlite-2cd16fddd6ebe5b2)
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+     Running unittests src/lib.rs (target/debug/deps/walnut_tui-fff796733b134889)
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+     Running unittests src/main.rs (target/debug/deps/walnut-7a4c6cd5eefa4825)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+     Running tests/app_flow.rs (target/debug/deps/app_flow-1b3dab616e7995a2)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; 

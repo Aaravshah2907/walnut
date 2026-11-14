@@ -1,0 +1,18 @@
+[package]
+name = "walnut-diesel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "SQLite storage for Walnut using the Diesel ORM"
+
+[dependencies]
+walnut-core = { path = "../walnut-core" }
+chrono.workspace = true
+rust_decimal.workspace = true
+diesel = { version = "2", default-features = false, features = ["sqlite", "returning_clauses_for_sqlite_3_35"] }
+diesel_migrations = { version = "2", features = ["sqlite"] }
+libsqlite3-sys = { version = "*", features = ["bundled"] }
+
+[lints]
+workspace = true

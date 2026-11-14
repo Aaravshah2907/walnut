@@ -40,13 +40,57 @@ pub fn handle_command(
     }
 }
 
-fn handle_add(repo: &mut dyn Repository, args: AddArgs) -> Result<()> {
+fn handle_add(repo: &mut dyn Repository, mut args: AddArgs) -> Result<()> {
     let accounts = repo.accounts()?;
     if accounts.is_empty() {
         return Err(color_eyre::eyre::eyre!(
             "No accounts found. Please initialize an account in Walnut before adding transactions."
         ));
     }
+
+    // Launch interactive CLI wizard if title or amount is omitted
+    if args.title.is_none() || args.amount.is_none() {
+        println!("=== Walnut Transaction Wizard ===");
+        let mut stdin = io::stdin().lines();
+
+        if args.title.is_none() {
+            print!("Transaction title / description: ");
+            io::Write::flush(&mut io::stdout())?;
+            let title_line = stdin.next().transpose()?.unwrap_or_default().trim().to_string();
+            if title_line.is_empty() {
+                return Err(color_eyre::eyre::eyre!("Title cannot be empty."));
+            }
+            args.title = Some(title_line);
+        }
+
+        if args.amount.is_none() {
+            print!("Amount (negative for expense e.g. -12.50, positive for income e.g. 500): ");
+            io::Write::flush(&mut io::stdout())?;
+            let amt_line = stdin.next().transpose()?.unwrap_or_default().trim().to_string();
+            if amt_line.is_empty() {
+                return Err(color_eyre::eyre::eyre!("Amount cannot be empty."));
+            }
+            args.amount = Some(amt_line);
+        }
+
+        if args.account.is_none() && accounts.len() > 1 {
+            println!("Select account:");
+            for (i, acc) in accounts.iter().enumerate() {
+                println!("  {}) {} ({})", i + 1, acc.name, acc.currency);
+            }
+            print!("Choice [1-{}, default 1]: ", accounts.len());
+            io::Write::flush(&mut io::stdout())?;
+            let choice_line = stdin.next().transpose()?.unwrap_or_default().trim().to_string();
+            if let Ok(idx) = choice_line.parse::<usize>() {
+                if idx > 0 && idx <= accounts.len() {
+                    args.account = Some(accounts[idx - 1].name.clone());
+                }
+            }
+        }
+    }
+
+    let title = args.title.expect("title resolved");
+    let raw_amt_str = args.amount.expect("amount resolved");
 
     let account = if let Some(ref acct_query) = args.account {
         accounts
@@ -63,7 +107,7 @@ fn handle_add(repo: &mut dyn Repository, args: AddArgs) -> Result<()> {
         account.currency
     };
 
-    let raw_amt = args.amount.replace(['$', '€', '£', '¥', ','], "");
+    let raw_amt = raw_amt_str.replace(['$', '€', '£', '¥', ','], "");
     let amount = Money::parse(&raw_amt, currency).or_else(|_| {
         let dec = Decimal::from_str(&raw_amt)?;
         Money::from_decimal(dec, currency, Rounding::HalfEven).map_err(|e| color_eyre::eyre::eyre!("{e}"))
@@ -86,7 +130,7 @@ fn handle_add(repo: &mut dyn Repository, args: AddArgs) -> Result<()> {
                 rules.learn(&t.title, c);
             }
         }
-        rules.suggest(&args.title)
+        rules.suggest(&title)
     };
 
     let date = if let Some(ref d_str) = args.date {
@@ -103,7 +147,7 @@ fn handle_add(repo: &mut dyn Repository, args: AddArgs) -> Result<()> {
     let new_tx = NewTransaction {
         account: account.id,
         category: category_id,
-        title: args.title,
+        title: title.clone(),
         note: args.note.unwrap_or_default(),
         amount,
         date,

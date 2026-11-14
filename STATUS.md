@@ -32,18 +32,18 @@ Regenerate the book's screenshots: `cargo run -p walnut-tui --example screens --
 | CLI & Subcommands | `crates/walnut-tui/src/cli.rs`, `cli_handler.rs` | `clap`-powered CLI with subcommands: `add`, `export`, `import`, `backup`, `search`, `summary`, and shell `completions` (zsh, bash, fish) | manual / verified |
 | Configuration | `crates/walnut-tui/src/config.rs` | TOML config loading (`~/.config/walnut/config.toml` or `--config`): themes, icon styles, default database path, and keymap overrides | 1 |
 | TUI theme and widgets | `crates/walnut-tui/src/theme.rs`, `widgets/` | 4 themes (dark, light, high contrast, monochrome/`NO_COLOR`), budget bar (eighth blocks + pace marker), braille donut chart, calendar heat-map, text input with unicode-aware cursor | 6 |
-| TUI app logic | `walnut-tui/src/app.rs`, `form.rs`, `keymap.rs`, `fuzzy.rs`, `data.rs` | message-based update loop, tabs, overlays (help, command palette, confirm, category picker, form), FTS5-backed search/filter, multi-select + bulk category, undo, mouse, rate refresh on a background thread, remappable keys with config overrides, fuzzy matcher | 10 + 7 flow tests |
+| TUI app logic | `walnut-tui/src/app.rs`, `form.rs`, `keymap.rs`, `fuzzy.rs`, `data.rs` | message-based update loop, tabs, overlays (help, command palette, confirm, category picker, form), FTS5-backed search/filter, multi-select + bulk category, clipboard yanking (`y`), `$EDITOR` launch (`Ctrl-e`), undo, mouse, rate refresh on a background thread, remappable keys with config overrides, fuzzy matcher | 10 + 7 flow tests |
 | TUI screens | `walnut-tui/src/ui/` | dashboard, transactions (+ details pane), budgets (pace chart), goals, reports, settings (+ attribution), overlays | via render tests |
-| Terminal entry point | `walnut-tui/src/main.rs` | terminal setup/restore, input thread with ticks, event loop, CLI dispatcher | n/a |
+| Terminal entry point & Logging | `walnut-tui/src/main.rs`, `logging.rs`, `clipboard.rs` | terminal setup/restore, input thread with ticks, event loop, CLI dispatcher, rolling file logging (`~/.local/share/walnut/walnut.log`), cross-platform clipboard copy | n/a |
 | Screenshot pipeline | `walnut-tui/src/export.rs`, `examples/screens.rs`, `examples/widget_gallery.rs` | renders real screens off-screen (`TestBackend`) to JSON frames in `book/gen/frames/` | n/a |
 
-## Not started
+## Pending Roadmap
 
-* File browser widget, clipboard integration, `$EDITOR` launch, logging to a file.
-* Terminal image display (`ratatui-image`).
-* Multi-user accounts, email verification, TOTP two-factor (planned for Volume 8).
-* Volume 8: web server (axum), API, SQLx store, Leptos front-end, auth, deployment. No code exists yet.
-* Real network refresh of exchange rates has never been run against the live service (the sandbox had no access). The parser is tested against the documented response; the HTTP call compiles under `--features http`.
+* **Option A: Interactive CLI Wizard for `walnut add`**: Interactive terminal prompts for title, amount, category suggestion, and account selection when arguments are omitted. (In Progress)
+* **Option B: Live Exchange-Rate Network Verification & Disk Cache**: Live HTTP testing under `--features http` against ExchangeRate-API with persistent local rate caching.
+* **Option C: Database Maintenance & Integrity CLI**: `walnut doctor` / `walnut vacuum` to verify SQLite foreign-key integrity, PRAGMA checks, and rebuild FTS5 indexes.
+* **Option D: Multi-User Web Architecture (Volume 8)**: Scaffolding `axum` HTTP server, JWT authentication, TOTP two-factor, and Leptos frontend.
+* File browser widget & terminal image display (`ratatui-image`).
 
 ## Known limitations
 

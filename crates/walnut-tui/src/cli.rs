@@ -88,13 +88,13 @@ pub enum ConfigSubcommand {
 
 #[derive(Debug, Args)]
 pub struct AddArgs {
-    /// Transaction title / description (e.g., "Coffee", "Groceries")
+    /// Transaction title / description (leave empty to launch interactive wizard)
     #[arg(value_name = "TITLE")]
-    pub title: String,
+    pub title: Option<String>,
 
     /// Amount (e.g. -4.50 or 4.50 for expense, +1200 for income). Negative is expense.
     #[arg(value_name = "AMOUNT", allow_hyphen_values = true)]
-    pub amount: String,
+    pub amount: Option<String>,
 
     /// Account name or ID to charge/credit (defaults to first active account)
     #[arg(short, long, value_name = "ACCOUNT")]

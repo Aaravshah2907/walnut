@@ -101,6 +101,79 @@ pub fn category_picker(frame: &mut Frame, area: Rect, app: &App, p: &CategoryPic
     }
 }
 
+pub fn file_picker(frame: &mut Frame, area: Rect, app: &App, fp: &crate::widgets::file_picker::FilePickerState) {
+    let theme = &app.theme;
+    let rect = centered(area, 72, 18.min(area.height));
+    frame.render_widget(Clear, rect);
+
+    let title = format!("Browse Files: {} ({} items)", fp.cwd.display(), fp.entries.len());
+    let block = panel(theme, &title);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let [list_area, help_area] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
+
+    let visible_rows = list_area.height as usize;
+    let start = fp.selected.saturating_sub(visible_rows.saturating_sub(1));
+
+    for (i, entry) in fp.entries.iter().enumerate().skip(start).take(visible_rows) {
+        let is_selected = i == fp.selected;
+        let style = if is_selected { theme.selected() } else { Style::new() };
+
+        let icon = match entry.kind {
+            crate::widgets::file_picker::FileKind::Directory => {
+                if entry.is_parent { "📁 .." } else { "📁" }
+            }
+            crate::widgets::file_picker::FileKind::RegularFile => "📄",
+        };
+
+        let size_str = if entry.kind == crate::widgets::file_picker::FileKind::RegularFile {
+            if entry.size_bytes < 1024 {
+                format!("{} B", entry.size_bytes)
+            } else if entry.size_bytes < 1024 * 1024 {
+                format!("{:.1} KB", entry.size_bytes as f64 / 1024.0)
+            } else {
+                format!("{:.1} MB", entry.size_bytes as f64 / (1024.0 * 1024.0))
+            }
+        } else {
+            String::new()
+        };
+
+        let row_rect = Rect::new(list_area.x, list_area.y + (i - start) as u16, list_area.width, 1);
+        let left_spans = vec![
+            Span::styled(format!(" {icon} "), if is_selected { style } else { Style::new().fg(theme.accent) }),
+            Span::styled(format!("{:<38}", entry.name), style),
+        ];
+        let right_spans = vec![Span::styled(format!("{size_str:>10} "), theme.muted())];
+
+        let line = split_line(left_spans, right_spans, list_area.width as usize);
+        frame.render_widget(Paragraph::new(line).style(style), row_rect);
+    }
+
+    if fp.entries.is_empty() {
+        frame.render_widget(
+            Paragraph::new(Line::styled("  (empty folder or no matching files)", theme.muted())),
+            list_area,
+        );
+    }
+
+    let help_line = split_line(
+        vec![
+            Span::styled("Enter", Style::new().fg(theme.accent)),
+            Span::styled(" open  ", theme.muted()),
+            Span::styled("Backspace", Style::new().fg(theme.accent)),
+            Span::styled(" parent  ", theme.muted()),
+            Span::styled(".", Style::new().fg(theme.accent)),
+            Span::styled(" hidden  ", theme.muted()),
+            Span::styled("Esc", Style::new().fg(theme.accent)),
+            Span::styled(" close", theme.muted()),
+        ],
+        vec![],
+        help_area.width as usize,
+    );
+    frame.render_widget(Paragraph::new(help_line), help_area);
+}
+
 // ANCHOR: form_draw
 pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
     let (theme, data) = (&app.theme, &app.data);

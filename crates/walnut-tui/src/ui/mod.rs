@@ -77,6 +77,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Overlay::Confirm(c) => overlays::confirm(frame, area, app, c),
         Overlay::CategoryPicker(p) => overlays::category_picker(frame, area, app, p),
         Overlay::Form(form) => crate::ui::overlays::form(frame, area, app, form),
+        Overlay::FilePicker(fp, _) => overlays::file_picker(frame, area, app, fp),
     }
 }
 // ANCHOR_END: draw

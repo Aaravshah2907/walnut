@@ -43,8 +43,9 @@ Regenerate the book's screenshots: `cargo run -p walnut-tui --example screens --
 * [x] **Option B: Live Exchange-Rate Network Verification & Disk Cache**: Live HTTP testing under `--features http` against ExchangeRate-API with persistent local rate caching, dual purchase/today rates view, and user-configured currency lists.
 * [x] **Option C: Database Maintenance & Integrity CLI**: `walnut doctor` / `walnut vacuum` to verify SQLite foreign-key integrity, PRAGMA checks, optimize WAL, and rebuild FTS5 indexes.
 * [x] **Terminal Image & Mascot Graphic Display**: 24-bit ANSI half-block pixel display (`TerminalGraphic` widget) rendering the Walnut chestnut mascot inside the Settings view.
-* [ ] **Option D: Multi-User Web Architecture (Volume 8)**: Scaffolding `axum` HTTP server, JWT authentication, TOTP two-factor, and Leptos frontend.
-* [ ] File browser widget.
+* [ ] **Option 1: Interactive File Browser Widget (In Progress)**: Full terminal directory navigator for imports, exports, and database file picking.
+* [ ] **Option 3: Packaging & Release Engineering**: Makefile, Homebrew formula template, cross-compilation matrix (`aarch64` & `x86_64` macOS / Linux), and GitHub Actions CI.
+* [ ] **Option 2: Multi-User Web Architecture (Volume 8)**: Scaffolding `axum` HTTP server, JWT authentication, TOTP two-factor, and Leptos frontend.
 
 ## Known limitations
 

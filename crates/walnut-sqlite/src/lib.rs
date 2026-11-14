@@ -621,4 +621,21 @@ mod tests {
         assert!(repo.backup_to(&copy).is_err(), "must not overwrite an existing file");
         assert_eq!(SqliteRepo::open(&copy).unwrap().accounts().unwrap().len(), 1);
     }
+
+    #[test]
+    fn doctor_and_vacuum_succeed() {
+        let mut repo = SqliteRepo::open_in_memory().unwrap();
+        let acc = repo.add_account(testing::sample_account("Checking", Currency::USD)).unwrap();
+        repo.add_transaction(testing::sample_tx(acc.id, "Coffee", -450, "2026-11-01")).unwrap();
+
+        // Check doctor check
+        let issues = repo.doctor_check().unwrap();
+        assert!(issues.is_empty());
+
+        // Rebuild FTS
+        assert!(repo.rebuild_fts().is_ok());
+
+        // Vacuum
+        assert!(repo.vacuum().is_ok());
+    }
 }

@@ -120,6 +120,15 @@ pub enum Overlay {
     Confirm(Confirm),
     Form(Box<Form>),
     CategoryPicker(CategoryPicker),
+    FilePicker(crate::widgets::file_picker::FilePickerState, FilePickerAction),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilePickerAction {
+    ImportCsv,
+    ImportJson,
+    ExportCsv,
+    ExportJson,
 }
 
 pub struct PaletteState {
@@ -141,6 +150,10 @@ pub struct CategoryPicker {
 pub enum Command {
     Do(Action),
     BulkCategory,
+    BrowseImportCsv,
+    BrowseImportJson,
+    BrowseExportCsv,
+    BrowseExportJson,
 }
 // ANCHOR_END: overlay
 
@@ -356,6 +369,7 @@ impl App {
             Overlay::Palette(_) => return self.palette_key(key),
             Overlay::Confirm(_) => return self.confirm_key(key),
             Overlay::CategoryPicker(_) => return self.picker_key(key),
+            Overlay::FilePicker(..) => return self.file_picker_key(key),
             Overlay::Help => {
                 self.overlay = Overlay::None;
                 return;
@@ -830,9 +844,13 @@ impl App {
             .enumerate()
             .map(|(i, t)| (format!("Go to {}", t.title()), Command::Do(Action::GotoTab(i))))
             .collect();
-        let others: [(&str, Command); 9] = [
+        let others: [(&str, Command); 13] = [
             ("Add transaction", Command::Do(Action::Add)),
             ("Search transactions", Command::Do(Action::Search)),
+            ("Import CSV (browse files...)", Command::BrowseImportCsv),
+            ("Import JSON (browse files...)", Command::BrowseImportJson),
+            ("Export CSV (browse folder...)", Command::BrowseExportCsv),
+            ("Export JSON (browse folder...)", Command::BrowseExportJson),
             ("Set category for marked", Command::BulkCategory),
             ("Cycle theme", Command::Do(Action::CycleTheme)),
             ("Cycle icon style", Command::Do(Action::ToggleIcons)),
@@ -855,6 +873,38 @@ impl App {
                     match *command {
                         Command::Do(action) => self.dispatch(action),
                         Command::BulkCategory => self.open_picker(),
+                        Command::BrowseImportCsv => {
+                            let fp = crate::widgets::file_picker::FilePickerState::new(
+                                None,
+                                vec!["csv".into()],
+                                crate::widgets::file_picker::FilePickerMode::Open,
+                            );
+                            self.overlay = Overlay::FilePicker(fp, FilePickerAction::ImportCsv);
+                        }
+                        Command::BrowseImportJson => {
+                            let fp = crate::widgets::file_picker::FilePickerState::new(
+                                None,
+                                vec!["json".into()],
+                                crate::widgets::file_picker::FilePickerMode::Open,
+                            );
+                            self.overlay = Overlay::FilePicker(fp, FilePickerAction::ImportJson);
+                        }
+                        Command::BrowseExportCsv => {
+                            let fp = crate::widgets::file_picker::FilePickerState::new(
+                                None,
+                                vec!["csv".into()],
+                                crate::widgets::file_picker::FilePickerMode::Save,
+                            );
+                            self.overlay = Overlay::FilePicker(fp, FilePickerAction::ExportCsv);
+                        }
+                        Command::BrowseExportJson => {
+                            let fp = crate::widgets::file_picker::FilePickerState::new(
+                                None,
+                                vec!["json".into()],
+                                crate::widgets::file_picker::FilePickerMode::Save,
+                            );
+                            self.overlay = Overlay::FilePicker(fp, FilePickerAction::ExportJson);
+                        }
                     }
                 }
                 return;
@@ -914,6 +964,83 @@ impl App {
             _ => {}
         }
         self.overlay = Overlay::CategoryPicker(p);
+    }
+
+    fn file_picker_key(&mut self, key: KeyEvent) {
+        let Overlay::FilePicker(mut fp, action) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
+        match key.code {
+            KeyCode::Esc => return,
+            KeyCode::Down | KeyCode::Char('j') => fp.select_next(),
+            KeyCode::Up | KeyCode::Char('k') => fp.select_prev(),
+            KeyCode::Char('.') => fp.toggle_hidden(),
+            KeyCode::Backspace | KeyCode::Left | KeyCode::Char('h') => fp.ascend_parent(),
+            KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
+                if let Some(entry) = fp.selected_entry().cloned() {
+                    if entry.kind == crate::widgets::file_picker::FileKind::Directory {
+                        fp.descend(entry.path);
+                        self.overlay = Overlay::FilePicker(fp, action);
+                        return;
+                    } else {
+                        // File chosen
+                        self.execute_file_picker_action(entry.path, action);
+                        return;
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.overlay = Overlay::FilePicker(fp, action);
+    }
+
+    fn execute_file_picker_action(&mut self, path: std::path::PathBuf, action: FilePickerAction) {
+        match action {
+            FilePickerAction::ImportCsv => {
+                let content = match std::fs::read_to_string(&path) {
+                    Ok(c) => c,
+                    Err(e) => return self.error(format!("Read error: {e}")),
+                };
+                match walnut_core::impex::import_csv(self.repo.as_mut(), &content) {
+                    Ok(count) => {
+                        self.reload();
+                        self.toast(format!("Imported {count} transactions from {}", path.file_name().unwrap_or_default().to_string_lossy()));
+                    }
+                    Err(e) => self.error(format!("CSV Import error: {e}")),
+                }
+            }
+            FilePickerAction::ImportJson => {
+                let content = match std::fs::read_to_string(&path) {
+                    Ok(c) => c,
+                    Err(e) => return self.error(format!("Read error: {e}")),
+                };
+                match walnut_core::impex::import_json(self.repo.as_mut(), &content) {
+                    Ok(count) => {
+                        self.reload();
+                        self.toast(format!("Imported {count} transactions from {}", path.file_name().unwrap_or_default().to_string_lossy()));
+                    }
+                    Err(e) => self.error(format!("JSON Import error: {e}")),
+                }
+            }
+            FilePickerAction::ExportCsv => {
+                let filter = walnut_core::repo::TxFilter::default();
+                match walnut_core::impex::export_csv(self.repo.as_ref(), &filter) {
+                    Ok(content) => match std::fs::write(&path, content) {
+                        Ok(()) => self.toast(format!("Exported CSV to {}", path.display())),
+                        Err(e) => self.error(format!("Export write error: {e}")),
+                    },
+                    Err(e) => self.error(format!("Export error: {e}")),
+                }
+            }
+            FilePickerAction::ExportJson => {
+                let filter = walnut_core::repo::TxFilter::default();
+                match walnut_core::impex::export_json(self.repo.as_ref(), &filter) {
+                    Ok(content) => match std::fs::write(&path, content) {
+                        Ok(()) => self.toast(format!("Exported JSON to {}", path.display())),
+                        Err(e) => self.error(format!("Export write error: {e}")),
+                    },
+                    Err(e) => self.error(format!("Export error: {e}")),
+                }
+            }
+        }
     }
 
     // ---- mouse -------------------------------------------------------------------------------------

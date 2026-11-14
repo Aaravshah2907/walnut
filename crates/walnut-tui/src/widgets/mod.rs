@@ -2,6 +2,7 @@
 
 pub mod budget_bar;
 pub mod donut;
+pub mod file_picker;
 pub mod graphic;
 pub mod heatmap;
 pub mod input;

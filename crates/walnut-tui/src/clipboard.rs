@@ -75,3 +75,15 @@ pub fn spawn_editor(initial_content: &str) -> Result<String, String> {
 
     Ok(edited.trim_end_matches(['\r', '\n']).to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_without_panicking() {
+        // In CI/headless environments, clipboard tool may be missing or return Err,
+        // but it must never crash or panic.
+        let _ = copy_to_clipboard("walnut test text");
+    }
+}

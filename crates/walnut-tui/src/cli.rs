@@ -60,6 +60,19 @@ pub enum Commands {
 
     /// Run the interactive onboarding and setup wizard
     Setup,
+
+    /// Check SQLite database health, foreign-key constraints, and rebuild FTS5 search index
+    Doctor(DoctorArgs),
+
+    /// Optimize SQLite storage, shrink file size, and defragment database
+    Vacuum,
+}
+
+#[derive(Debug, Args)]
+pub struct DoctorArgs {
+    /// Automatically rebuild the SQLite FTS5 search index
+    #[arg(long)]
+    pub rebuild_fts: bool,
 }
 
 #[derive(Debug, Args)]

@@ -37,6 +37,8 @@ pub fn handle_command(
         Commands::Config(args) => handle_config(cfg, config_path, args),
         Commands::Completions(args) => handle_completions(args),
         Commands::Setup => handle_setup(),
+        Commands::Doctor(args) => handle_doctor(sqlite_repo, args),
+        Commands::Vacuum => handle_vacuum(sqlite_repo),
     }
 }
 
@@ -389,5 +391,46 @@ fn handle_setup() -> Result<()> {
     if !status.success() {
         return Err(color_eyre::eyre::eyre!("Setup script exited with status {:?}", status.code()));
     }
+    Ok(())
+}
+
+fn handle_doctor(sqlite: Option<&SqliteRepo>, args: DoctorArgs) -> Result<()> {
+    let Some(sqlite) = sqlite else {
+        println!("Note: 'doctor' checks are specific to SQLite database files.");
+        return Ok(());
+    };
+
+    println!("=== Walnut Database Doctor ===");
+    println!("Checking database integrity...");
+    let issues = sqlite.doctor_check().map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+
+    if issues.is_empty() {
+        println!("  ✓ PRAGMA integrity_check passed: ok");
+        println!("  ✓ PRAGMA foreign_key_check passed: 0 violations");
+    } else {
+        println!("  ✗ Found {} issue(s):", issues.len());
+        for issue in issues {
+            println!("    - {issue}");
+        }
+    }
+
+    if args.rebuild_fts {
+        println!("Rebuilding FTS5 full-text search index...");
+        sqlite.rebuild_fts().map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        println!("  ✓ FTS5 search index rebuilt successfully.");
+    }
+
+    Ok(())
+}
+
+fn handle_vacuum(sqlite: Option<&SqliteRepo>,) -> Result<()> {
+    let Some(sqlite) = sqlite else {
+        println!("Note: 'vacuum' is specific to SQLite database files.");
+        return Ok(());
+    };
+
+    println!("Optimizing and vacuuming SQLite database...");
+    sqlite.vacuum().map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+    println!("✓ Database vacuumed and defragmented successfully.");
     Ok(())
 }

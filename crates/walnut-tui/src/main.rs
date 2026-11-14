@@ -23,7 +23,7 @@ use walnut_core::scheduler::materialize_recurring;
 use walnut_diesel::DieselRepo;
 use walnut_sqlite::SqliteRepo;
 use walnut_tui::app::{App, Msg};
-use walnut_tui::cli::Cli;
+use walnut_tui::cli::{Cli, Commands};
 use walnut_tui::cli_handler::handle_command;
 use walnut_tui::config::AppConfig;
 use walnut_tui::keymap::Keymap;
@@ -78,13 +78,28 @@ fn main() -> Result<()> {
         sqlite_storage = Some(SqliteRepo::open(path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?);
         Box::new(sqlite_repo)
     } else {
-        let mut mem = MemoryRepo::new();
-        if is_clean {
-            seed_starter_categories(&mut mem).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        // If walnut.db exists in current directory or user is running CLI maintenance, use walnut.db
+        let default_db = PathBuf::from("walnut.db");
+        if default_db.exists() || matches!(cli.command, Some(Commands::Doctor(_)) | Some(Commands::Vacuum)) {
+            let mut sqlite_repo = SqliteRepo::open(&default_db).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+            if is_clean {
+                if sqlite_repo.categories().map(|c| c.is_empty()).unwrap_or(true) {
+                    seed_starter_categories(&mut sqlite_repo).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+                }
+            } else if sqlite_repo.accounts().map(|a| a.is_empty()).unwrap_or(true) {
+                populate(&mut sqlite_repo, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+            }
+            sqlite_storage = Some(SqliteRepo::open(&default_db).map_err(|e| color_eyre::eyre::eyre!("{e}"))?);
+            Box::new(sqlite_repo)
         } else {
-            populate(&mut mem, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+            let mut mem = MemoryRepo::new();
+            if is_clean {
+                seed_starter_categories(&mut mem).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+            } else {
+                populate(&mut mem, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+            }
+            Box::new(mem)
         }
-        Box::new(mem)
     };
 
     // Materialize any due recurring transactions if auto_scheduler is enabled

@@ -41,9 +41,10 @@ Regenerate the book's screenshots: `cargo run -p walnut-tui --example screens --
 
 * [x] **Option A: Interactive CLI Wizard for `walnut add`**: Interactive terminal prompts for title, amount, category suggestion, and account selection when arguments are omitted.
 * [x] **Option B: Live Exchange-Rate Network Verification & Disk Cache**: Live HTTP testing under `--features http` against ExchangeRate-API with persistent local rate caching, dual purchase/today rates view, and user-configured currency lists.
-* [ ] **Option C: Database Maintenance & Integrity CLI**: `walnut doctor` / `walnut vacuum` to verify SQLite foreign-key integrity, PRAGMA checks, optimize WAL, and rebuild FTS5 indexes.
+* [x] **Option C: Database Maintenance & Integrity CLI**: `walnut doctor` / `walnut vacuum` to verify SQLite foreign-key integrity, PRAGMA checks, optimize WAL, and rebuild FTS5 indexes.
+* [x] **Terminal Image & Mascot Graphic Display**: 24-bit ANSI half-block pixel display (`TerminalGraphic` widget) rendering the Walnut chestnut mascot inside the Settings view.
 * [ ] **Option D: Multi-User Web Architecture (Volume 8)**: Scaffolding `axum` HTTP server, JWT authentication, TOTP two-factor, and Leptos frontend.
-* [ ] File browser widget & terminal image display (`ratatui-image`).
+* [ ] File browser widget.
 
 ## Known limitations
 

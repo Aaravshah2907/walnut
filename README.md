@@ -137,6 +137,22 @@ walnut backup --output ~/.backups/walnut_backup.db
 walnut setup
 ```
 
+### 8. Database Health Check (`walnut doctor`)
+Verify SQLite PRAGMA integrity, inspect foreign-key constraints, and optionally rebuild the FTS5 search index:
+```bash
+# Run integrity & constraint audit
+walnut doctor
+
+# Rebuild FTS5 full-text index
+walnut doctor --rebuild-fts
+```
+
+### 9. Database Optimization (`walnut vacuum`)
+Defragment SQLite tables, checkpoint WAL logs, and shrink file size on disk:
+```bash
+walnut vacuum
+```
+
 ---
 
 ## Shell Autocompletions

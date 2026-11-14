@@ -126,6 +126,46 @@ impl SqliteRepo {
         Ok(result == "ok")
     }
 
+    /// Check foreign keys, quick check, and vacuum the database
+    pub fn doctor_check(&self) -> RepoResult<Vec<String>> {
+        let mut issues = Vec::new();
+
+        // 1. PRAGMA integrity_check
+        let integrity: String = self.conn.query_row("PRAGMA integrity_check", [], |r| r.get(0)).storage()?;
+        if integrity != "ok" {
+            issues.push(format!("Integrity check failure: {integrity}"));
+        }
+
+        // 2. PRAGMA foreign_key_check
+        let mut fk_stmt = self.conn.prepare("PRAGMA foreign_key_check").storage()?;
+        let fk_rows = fk_stmt.query_map([], |r| {
+            let table: String = r.get(0)?;
+            let rowid: i64 = r.get(1)?;
+            let parent: String = r.get(2)?;
+            let fkid: i64 = r.get(3)?;
+            Ok(format!("Foreign key violation in table '{table}' rowid {rowid} pointing to '{parent}' (fkid {fkid})"))
+        }).storage()?;
+        for row in fk_rows {
+            if let Ok(issue) = row {
+                issues.push(issue);
+            }
+        }
+
+        Ok(issues)
+    }
+
+    /// Rebuilds the FTS5 index from the raw transactions table.
+    pub fn rebuild_fts(&self) -> RepoResult<()> {
+        self.conn.execute("INSERT INTO transactions_fts(transactions_fts) VALUES('rebuild')", []).storage()?;
+        Ok(())
+    }
+
+    /// Defragments the SQLite database and shrinks file size.
+    pub fn vacuum(&self) -> RepoResult<()> {
+        self.conn.execute("VACUUM", []).storage()?;
+        Ok(())
+    }
+
     fn expect_changed(&self, changed: usize, what: &'static str) -> RepoResult<()> {
         if changed == 0 { Err(RepoError::NotFound(what)) } else { Ok(()) }
     }

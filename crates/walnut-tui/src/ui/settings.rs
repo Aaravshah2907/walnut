@@ -72,6 +72,17 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
         );
     }
 
+    // Terminal Mascot Graphic (24-bit half-block pixel display)
+    let mascot_y = py + 3;
+    if inner.bottom() > mascot_y + 5 {
+        frame.render_widget(
+            Paragraph::new(Line::styled("Mascot Graphic (ANSI Half-Block Pixel Display)", theme.muted())),
+            Rect::new(inner.x + 1, mascot_y, inner.width, 1),
+        );
+        let graphic_rect = Rect::new(inner.x + 2, mascot_y + 1, 18, 5);
+        frame.render_widget(crate::widgets::graphic::TerminalGraphic::chestnut(theme.accent), graphic_rect);
+    }
+
     // ---- exchange rates
     let block = panel(theme, "Exchange rates");
     let inner = block.inner(right);

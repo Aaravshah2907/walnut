@@ -1,0 +1,15 @@
+# Monochrome Theme
+name = "mono"
+bg = ""
+surface = ""
+border = ""
+text = ""
+muted = ""
+accent = ""
+good = ""
+warn = ""
+bad = ""
+income = ""
+expense = ""
+selection_bg = ""
+colour = false

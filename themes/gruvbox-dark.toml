@@ -1,0 +1,15 @@
+# Gruvbox Dark Theme
+name = "gruvbox-dark"
+bg = "#282828"
+surface = "#3C3836"
+border = "#504945"
+text = "#EBDBB2"
+muted = "#A89984"
+accent = "#FE8019"
+good = "#B8BB26"
+warn = "#FABD2F"
+bad = "#FB4934"
+income = "#B8BB26"
+expense = "#FB4934"
+selection_bg = "#504945"
+colour = true

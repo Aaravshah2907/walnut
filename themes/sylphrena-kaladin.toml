@@ -1,20 +1,16 @@
-# Sylphrena & Kaladin Custom Theme for Walnut
+# Sylphrena & Kaladin Theme for Walnut
 # Inspired by Brandon Sanderson's The Stormlight Archive (Windrunner / Honorspren aesthetic)
-
-[general]
-theme = "sylphrena-kaladin"
-
-[custom_theme]
 name = "sylphrena-kaladin"
-bg = "#0F172A"           # Kholinar Navy (root dark background)
-surface = "#1E293B"      # Stormblessed Charcoal (panels and cards)
-border = "#334155"       # Highstorm Thunder Gray (frames & borders)
-text = "#F0F8FF"         # Stormlight Core / Highstorm White (crisp readable text)
-muted = "#94A3B8"        # Spearhead Steel (secondary subtext & hints)
-accent = "#00E5FF"       # Honorspren Luminous Cyan (brand highlight & focus)
-good = "#38BDF8"         # Radiant Syl Blue (healthy budget / positive state)
-warn = "#FACC15"         # Gloryspren Shimmer (budget warning / alert)
-bad = "#991B1B"          # Shash Brand Crimson (over-budget & critical debt)
-income = "#00E5FF"       # Luminous Cyan (positive money in)
-expense = "#991B1B"      # Shash Crimson (spending money out)
-selection_bg = "#1D4ED8" # Bridge Four Cobalt (list cursor & selection highlight)
+bg = "#0F172A"
+surface = "#1E293B"
+border = "#334155"
+text = "#F0F8FF"
+muted = "#94A3B8"
+accent = "#00E5FF"
+good = "#38BDF8"
+warn = "#FACC15"
+bad = "#991B1B"
+income = "#00E5FF"
+expense = "#991B1B"
+selection_bg = "#1D4ED8"
+colour = true

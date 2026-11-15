@@ -1,0 +1,15 @@
+# Walnut Light Theme
+name = "light"
+bg = "#FAF8F4"
+surface = "#F0ECE4"
+border = "#BEB7AA"
+text = "#26282E"
+muted = "#747068"
+accent = "#BE6E14"
+good = "#1E8C5A"
+warn = "#B4780A"
+bad = "#C83C3C"
+income = "#1E8C5A"
+expense = "#C44646"
+selection_bg = "#E0D8C8"
+colour = true

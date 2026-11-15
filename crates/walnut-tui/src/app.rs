@@ -700,9 +700,9 @@ impl App {
         let cycle = |len: usize, now: usize| (now as i32 + delta).rem_euclid(len as i32) as usize;
         match row {
             0 => {
-                let themes = ["dark", "light", "contrast", "mono"];
-                let now = themes.iter().position(|t| *t == s.theme).unwrap_or(0);
-                s.theme = themes[cycle(themes.len(), now)].to_string();
+                let themes = Theme::all_theme_names();
+                let now = themes.iter().position(|t| t == &s.theme).unwrap_or(0);
+                s.theme = themes[cycle(themes.len(), now)].clone();
             }
             1 => {
                 let all: Vec<Currency> = Currency::all().collect();

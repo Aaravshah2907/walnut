@@ -1,0 +1,15 @@
+# Walnut Dark Theme
+name = "dark"
+bg = "#16181D"
+surface = "#1E2128"
+border = "#464C5C"
+text = "#DEE2EA"
+muted = "#858C9C"
+accent = "#E8A33D"
+good = "#5AC18E"
+warn = "#F0C050"
+bad = "#E86262"
+income = "#5AC18E"
+expense = "#E87878"
+selection_bg = "#343A4C"
+colour = true

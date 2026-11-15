@@ -1,26 +1,104 @@
-//! Theme definitions and custom theme parsing from hex codes.
+//! Theme definitions and theme file loading.
+//!
+//! Themes are read and parsed directly from TOML files (from `~/.config/walnut/themes/`,
+//! `./themes/`, or explicit file paths). Colors are loaded from theme files rather than
+//! hard-coded in Rust.
+
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use ratatui::style::{Color, Modifier, Style};
 use serde::{Deserialize, Serialize};
 use walnut_core::budget::BudgetStatus;
 use walnut_core::model::Rgb;
 
-// ANCHOR: theme
+// Embedded theme file definitions ensuring that themes can always be installed to disk
+// and loaded even if the disk directory is freshly created.
+const DEFAULT_THEME_FILES: &[(&str, &str)] = &[
+    ("dark", include_str!("../../../themes/dark.toml")),
+    ("light", include_str!("../../../themes/light.toml")),
+    ("kaladin-sylphrena", include_str!("../../../themes/kaladin-sylphrena.toml")),
+    ("sylphrena-kaladin", include_str!("../../../themes/sylphrena-kaladin.toml")),
+    ("catppuccin-mocha", include_str!("../../../themes/catppuccin-mocha.toml")),
+    ("catppuccin-latte", include_str!("../../../themes/catppuccin-latte.toml")),
+    ("nord", include_str!("../../../themes/nord.toml")),
+    ("nord-light", include_str!("../../../themes/nord-light.toml")),
+    ("dracula", include_str!("../../../themes/dracula.toml")),
+    ("solarized-dark", include_str!("../../../themes/solarized-dark.toml")),
+    ("solarized-light", include_str!("../../../themes/solarized-light.toml")),
+    ("tokyo-night", include_str!("../../../themes/tokyo-night.toml")),
+    ("tokyo-night-day", include_str!("../../../themes/tokyo-night-day.toml")),
+    ("gruvbox-dark", include_str!("../../../themes/gruvbox-dark.toml")),
+    ("gruvbox-light", include_str!("../../../themes/gruvbox-light.toml")),
+    ("contrast", include_str!("../../../themes/contrast.toml")),
+    ("mono", include_str!("../../../themes/mono.toml")),
+];
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CustomThemeDef {
     pub name: String,
+    #[serde(default)]
     pub bg: String,
+    #[serde(default)]
     pub surface: String,
+    #[serde(default)]
     pub border: String,
+    #[serde(default)]
     pub text: String,
+    #[serde(default)]
     pub muted: String,
+    #[serde(default)]
     pub accent: String,
+    #[serde(default)]
     pub good: String,
+    #[serde(default)]
     pub warn: String,
+    #[serde(default)]
     pub bad: String,
+    #[serde(default)]
     pub income: String,
+    #[serde(default)]
     pub expense: String,
+    #[serde(default)]
     pub selection_bg: String,
+    #[serde(default = "default_true")]
+    pub colour: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize)]
+struct ThemeFileWrapper {
+    theme: Option<CustomThemeDef>,
+    custom_theme: Option<CustomThemeDef>,
+    #[serde(flatten)]
+    direct: Option<CustomThemeDef>,
+}
+
+impl CustomThemeDef {
+    pub fn from_toml_str(content: &str) -> Result<Self, toml::de::Error> {
+        let wrapper: ThemeFileWrapper = toml::from_str(content)?;
+        if let Some(mut def) = wrapper.theme {
+            if def.name.is_empty() {
+                def.name = "custom".into();
+            }
+            Ok(def)
+        } else if let Some(mut def) = wrapper.custom_theme {
+            if def.name.is_empty() {
+                def.name = "custom".into();
+            }
+            Ok(def)
+        } else if let Some(mut def) = wrapper.direct {
+            if def.name.is_empty() {
+                def.name = "custom".into();
+            }
+            Ok(def)
+        } else {
+            Err(serde::de::Error::custom("missing theme definition in file"))
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -43,15 +121,39 @@ pub struct Theme {
 }
 
 fn parse_hex_color(hex: &str) -> Color {
-    if let Some(rgb) = Rgb::from_hex(hex) {
+    let trimmed = hex.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("reset") {
+        Color::Reset
+    } else if let Some(rgb) = Rgb::from_hex(trimmed) {
         Color::Rgb(rgb.0, rgb.1, rgb.2)
     } else {
         Color::Reset
     }
 }
 
-const fn rgb(r: u8, g: u8, b: u8) -> Color {
-    Color::Rgb(r, g, b)
+/// Standard directories searched for theme files.
+pub fn theme_directories() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(home) = std::env::var("HOME") {
+        dirs.push(PathBuf::from(home).join(".config").join("walnut").join("themes"));
+    }
+    dirs.push(PathBuf::from("themes"));
+    dirs
+}
+
+/// Install default theme files into `~/.config/walnut/themes/` so the user has editable theme files.
+pub fn install_default_themes() {
+    if let Ok(home) = std::env::var("HOME") {
+        let user_themes_dir = PathBuf::from(home).join(".config").join("walnut").join("themes");
+        if fs::create_dir_all(&user_themes_dir).is_ok() {
+            for (name, content) in DEFAULT_THEME_FILES {
+                let path = user_themes_dir.join(format!("{name}.toml"));
+                if !path.exists() {
+                    let _ = fs::write(&path, content);
+                }
+            }
+        }
+    }
 }
 
 impl Theme {
@@ -70,340 +172,205 @@ impl Theme {
             income: parse_hex_color(&def.income),
             expense: parse_hex_color(&def.expense),
             selection_bg: parse_hex_color(&def.selection_bg),
+            colour: def.colour,
+        }
+    }
+
+    /// Read and parse a theme from a specific file path on disk.
+    pub fn from_file<P: AsRef<Path>>(path: P) -> Result<Theme, String> {
+        let content = fs::read_to_string(path.as_ref())
+            .map_err(|e| format!("Could not read theme file '{}': {e}", path.as_ref().display()))?;
+        let def = CustomThemeDef::from_toml_str(&content)
+            .map_err(|e| format!("Could not parse theme TOML '{}': {e}", path.as_ref().display()))?;
+        Ok(Theme::from_def(&def))
+    }
+
+    /// Load a theme by name or direct file path.
+    ///
+    /// Resolution order:
+    /// 1. Direct file path if it exists on disk.
+    /// 2. User themes directory: `~/.config/walnut/themes/<name>.toml`
+    /// 3. Workspace themes directory: `./themes/<name>.toml`
+    /// 4. Embedded default theme TOML content fallback.
+    pub fn load(name_or_path: &str) -> Theme {
+        let p = Path::new(name_or_path);
+        if p.is_file() {
+            if let Ok(theme) = Theme::from_file(p) {
+                return theme;
+            }
+        }
+
+        let clean_name = name_or_path.strip_suffix(".toml").unwrap_or(name_or_path);
+        let filename = format!("{clean_name}.toml");
+
+        for dir in theme_directories() {
+            let candidate = dir.join(&filename);
+            if candidate.is_file() {
+                if let Ok(theme) = Theme::from_file(&candidate) {
+                    return theme;
+                }
+            }
+        }
+
+        let target_name = match clean_name {
+            "kaladin" | "syl" | "sylphrena" => "kaladin-sylphrena",
+            "catppuccin" | "mocha" => "catppuccin-mocha",
+            "latte" => "catppuccin-latte",
+            "tokyo" => "tokyo-night",
+            "tokyo-day" => "tokyo-night-day",
+            "gruvbox" => "gruvbox-dark",
+            other => other,
+        };
+
+        if let Some(&(_, content)) = DEFAULT_THEME_FILES.iter().find(|(name, _)| *name == target_name) {
+            if let Ok(def) = CustomThemeDef::from_toml_str(content) {
+                return Theme::from_def(&def);
+            }
+        }
+
+        if let Some(&(_, content)) = DEFAULT_THEME_FILES.iter().find(|(name, _)| *name == "dark") {
+            if let Ok(def) = CustomThemeDef::from_toml_str(content) {
+                return Theme::from_def(&def);
+            }
+        }
+
+        Theme::from_def(&CustomThemeDef {
+            name: "dark".into(),
+            bg: "#16181D".into(),
+            surface: "#1E2128".into(),
+            border: "#464C5C".into(),
+            text: "#DEE2EA".into(),
+            muted: "#858C9C".into(),
+            accent: "#E8A33D".into(),
+            good: "#5AC18E".into(),
+            warn: "#F0C050".into(),
+            bad: "#E86262".into(),
+            income: "#5AC18E".into(),
+            expense: "#E87878".into(),
+            selection_bg: "#343A4C".into(),
             colour: true,
-        }
-    }
-
-    pub fn dark() -> Theme {
-        Theme {
-            name: "dark".into(), bg: rgb(22, 24, 29), surface: rgb(30, 33, 40), border: rgb(70, 76, 92),
-            text: rgb(222, 226, 234), muted: rgb(133, 140, 156), accent: rgb(232, 163, 61),
-            good: rgb(90, 193, 142), warn: rgb(240, 192, 80), bad: rgb(232, 98, 98),
-            income: rgb(90, 193, 142), expense: rgb(232, 120, 120), selection_bg: rgb(52, 58, 76), colour: true,
-        }
-    }
-
-    pub fn light() -> Theme {
-        Theme {
-            name: "light".into(), bg: rgb(250, 248, 244), surface: rgb(240, 236, 228), border: rgb(190, 183, 170),
-            text: rgb(38, 40, 46), muted: rgb(116, 112, 104), accent: rgb(190, 110, 20),
-            good: rgb(30, 140, 90), warn: rgb(180, 120, 10), bad: rgb(200, 60, 60),
-            income: rgb(30, 140, 90), expense: rgb(196, 70, 70), selection_bg: rgb(224, 216, 200), colour: true,
-        }
-    }
-
-    pub fn high_contrast() -> Theme {
-        Theme {
-            name: "contrast".into(), bg: Color::Black, surface: Color::Black, border: Color::White,
-            text: Color::White, muted: Color::Gray, accent: Color::Yellow, good: Color::Green,
-            warn: Color::Yellow, bad: Color::Red, income: Color::Green, expense: Color::Red,
-            selection_bg: Color::Blue, colour: true,
-        }
-    }
-
-    pub fn mono() -> Theme {
-        Theme {
-            name: "mono".into(), bg: Color::Reset, surface: Color::Reset, border: Color::Reset, text: Color::Reset,
-            muted: Color::Reset, accent: Color::Reset, good: Color::Reset, warn: Color::Reset, bad: Color::Reset,
-            income: Color::Reset, expense: Color::Reset, selection_bg: Color::Reset, colour: false,
-        }
-    }
-
-    /// Sylphrena & Kaladin theme: Stormlight Archive Windrunner / Honorspren aesthetic.
-    pub fn sylphrena_kaladin() -> Theme {
-        Theme {
-            name: "sylphrena-kaladin".into(),
-            bg: parse_hex_color("#0F172A"),          // Kholinar Navy
-            surface: parse_hex_color("#1E293B"),     // Stormblessed Charcoal
-            border: parse_hex_color("#334155"),      // Highstorm Thunder Gray
-            text: parse_hex_color("#F0F8FF"),        // Stormlight Core / Highstorm White
-            muted: parse_hex_color("#94A3B8"),       // Spearhead Steel
-            accent: parse_hex_color("#00E5FF"),      // Honorspren Luminous Cyan
-            good: parse_hex_color("#38BDF8"),        // Radiant Syl Blue
-            warn: parse_hex_color("#FACC15"),        // Gloryspren Shimmer
-            bad: parse_hex_color("#991B1B"),         // Shash Brand Crimson
-            income: parse_hex_color("#00E5FF"),      // Luminous Cyan
-            expense: parse_hex_color("#991B1B"),     // Shash Crimson
-            selection_bg: parse_hex_color("#1D4ED8"),// Bridge Four Cobalt
-            colour: true,
-        }
-    }
-
-    /// Catppuccin Mocha (Dark)
-    pub fn catppuccin_mocha() -> Theme {
-        Theme {
-            name: "catppuccin-mocha".into(),
-            bg: parse_hex_color("#1E1E2E"),
-            surface: parse_hex_color("#313244"),
-            border: parse_hex_color("#45475A"),
-            text: parse_hex_color("#CDD6F4"),
-            muted: parse_hex_color("#A6ADC8"),
-            accent: parse_hex_color("#CBA6F7"),
-            good: parse_hex_color("#A6E3A1"),
-            warn: parse_hex_color("#F9E2AF"),
-            bad: parse_hex_color("#F38BA8"),
-            income: parse_hex_color("#A6E3A1"),
-            expense: parse_hex_color("#F38BA8"),
-            selection_bg: parse_hex_color("#585B70"),
-            colour: true,
-        }
-    }
-
-    /// Catppuccin Latte (Light)
-    pub fn catppuccin_latte() -> Theme {
-        Theme {
-            name: "catppuccin-latte".into(),
-            bg: parse_hex_color("#EFF1F5"),
-            surface: parse_hex_color("#E6E9EF"),
-            border: parse_hex_color("#CCD0DA"),
-            text: parse_hex_color("#4C4F69"),
-            muted: parse_hex_color("#8C8FA1"),
-            accent: parse_hex_color("#8839EF"),
-            good: parse_hex_color("#40A02B"),
-            warn: parse_hex_color("#DF8E1D"),
-            bad: parse_hex_color("#D20F39"),
-            income: parse_hex_color("#40A02B"),
-            expense: parse_hex_color("#D20F39"),
-            selection_bg: parse_hex_color("#BCC0CC"),
-            colour: true,
-        }
-    }
-
-    /// Nord (Dark)
-    pub fn nord() -> Theme {
-        Theme {
-            name: "nord".into(),
-            bg: parse_hex_color("#2E3440"),
-            surface: parse_hex_color("#3B4252"),
-            border: parse_hex_color("#4C566A"),
-            text: parse_hex_color("#ECEFF4"),
-            muted: parse_hex_color("#D8DEE9"),
-            accent: parse_hex_color("#88C0D0"),
-            good: parse_hex_color("#A3BE8C"),
-            warn: parse_hex_color("#EBCB8B"),
-            bad: parse_hex_color("#BF616A"),
-            income: parse_hex_color("#A3BE8C"),
-            expense: parse_hex_color("#BF616A"),
-            selection_bg: parse_hex_color("#434C5E"),
-            colour: true,
-        }
-    }
-
-    /// Nord Light (Snow Storm)
-    pub fn nord_light() -> Theme {
-        Theme {
-            name: "nord-light".into(),
-            bg: parse_hex_color("#ECEFF4"),
-            surface: parse_hex_color("#E5E9F0"),
-            border: parse_hex_color("#D8DEE9"),
-            text: parse_hex_color("#2E3440"),
-            muted: parse_hex_color("#4C566A"),
-            accent: parse_hex_color("#5E81AC"),
-            good: parse_hex_color("#A3BE8C"),
-            warn: parse_hex_color("#D08770"),
-            bad: parse_hex_color("#BF616A"),
-            income: parse_hex_color("#8FA876"),
-            expense: parse_hex_color("#BF616A"),
-            selection_bg: parse_hex_color("#D8DEE9"),
-            colour: true,
-        }
-    }
-
-    /// Dracula (Dark)
-    pub fn dracula() -> Theme {
-        Theme {
-            name: "dracula".into(),
-            bg: parse_hex_color("#282A36"),
-            surface: parse_hex_color("#44475A"),
-            border: parse_hex_color("#6272A4"),
-            text: parse_hex_color("#F8F8F2"),
-            muted: parse_hex_color("#6272A4"),
-            accent: parse_hex_color("#BD93F9"),
-            good: parse_hex_color("#50FA7B"),
-            warn: parse_hex_color("#F1FA8C"),
-            bad: parse_hex_color("#FF5555"),
-            income: parse_hex_color("#50FA7B"),
-            expense: parse_hex_color("#FF5555"),
-            selection_bg: parse_hex_color("#44475A"),
-            colour: true,
-        }
-    }
-
-    /// Solarized Dark
-    pub fn solarized_dark() -> Theme {
-        Theme {
-            name: "solarized-dark".into(),
-            bg: parse_hex_color("#002B36"),
-            surface: parse_hex_color("#073642"),
-            border: parse_hex_color("#586E75"),
-            text: parse_hex_color("#839496"),
-            muted: parse_hex_color("#657B83"),
-            accent: parse_hex_color("#268BD2"),
-            good: parse_hex_color("#859900"),
-            warn: parse_hex_color("#B58900"),
-            bad: parse_hex_color("#DC322F"),
-            income: parse_hex_color("#859900"),
-            expense: parse_hex_color("#DC322F"),
-            selection_bg: parse_hex_color("#073642"),
-            colour: true,
-        }
-    }
-
-    /// Solarized Light
-    pub fn solarized_light() -> Theme {
-        Theme {
-            name: "solarized-light".into(),
-            bg: parse_hex_color("#FDF6E3"),
-            surface: parse_hex_color("#EEE8D5"),
-            border: parse_hex_color("#93A1A1"),
-            text: parse_hex_color("#657B83"),
-            muted: parse_hex_color("#93A1A1"),
-            accent: parse_hex_color("#268BD2"),
-            good: parse_hex_color("#859900"),
-            warn: parse_hex_color("#B58900"),
-            bad: parse_hex_color("#DC322F"),
-            income: parse_hex_color("#859900"),
-            expense: parse_hex_color("#DC322F"),
-            selection_bg: parse_hex_color("#E0D8C3"),
-            colour: true,
-        }
-    }
-
-    /// Tokyo Night (Dark)
-    pub fn tokyo_night() -> Theme {
-        Theme {
-            name: "tokyo-night".into(),
-            bg: parse_hex_color("#1A1B26"),
-            surface: parse_hex_color("#24283B"),
-            border: parse_hex_color("#414868"),
-            text: parse_hex_color("#C0CAF5"),
-            muted: parse_hex_color("#7AA2F7"),
-            accent: parse_hex_color("#BB9AF7"),
-            good: parse_hex_color("#9ECE6A"),
-            warn: parse_hex_color("#E0AF68"),
-            bad: parse_hex_color("#F7768E"),
-            income: parse_hex_color("#9ECE6A"),
-            expense: parse_hex_color("#F7768E"),
-            selection_bg: parse_hex_color("#33467C"),
-            colour: true,
-        }
-    }
-
-    /// Tokyo Night Light (Day)
-    pub fn tokyo_night_day() -> Theme {
-        Theme {
-            name: "tokyo-night-day".into(),
-            bg: parse_hex_color("#E1E2E7"),
-            surface: parse_hex_color("#D5D6DB"),
-            border: parse_hex_color("#B4B5B9"),
-            text: parse_hex_color("#3760BF"),
-            muted: parse_hex_color("#848CB5"),
-            accent: parse_hex_color("#9854F1"),
-            good: parse_hex_color("#587539"),
-            warn: parse_hex_color("#8C6C3E"),
-            bad: parse_hex_color("#F52A65"),
-            income: parse_hex_color("#587539"),
-            expense: parse_hex_color("#F52A65"),
-            selection_bg: parse_hex_color("#C4C8DA"),
-            colour: true,
-        }
-    }
-
-    /// Gruvbox Dark
-    pub fn gruvbox_dark() -> Theme {
-        Theme {
-            name: "gruvbox-dark".into(),
-            bg: parse_hex_color("#282828"),
-            surface: parse_hex_color("#3C3836"),
-            border: parse_hex_color("#504945"),
-            text: parse_hex_color("#EBDBB2"),
-            muted: parse_hex_color("#A89984"),
-            accent: parse_hex_color("#FE8019"),
-            good: parse_hex_color("#B8BB26"),
-            warn: parse_hex_color("#FABD2F"),
-            bad: parse_hex_color("#FB4934"),
-            income: parse_hex_color("#B8BB26"),
-            expense: parse_hex_color("#FB4934"),
-            selection_bg: parse_hex_color("#504945"),
-            colour: true,
-        }
-    }
-
-    /// Gruvbox Light
-    pub fn gruvbox_light() -> Theme {
-        Theme {
-            name: "gruvbox-light".into(),
-            bg: parse_hex_color("#FBF1C7"),
-            surface: parse_hex_color("#EBDBB2"),
-            border: parse_hex_color("#BDAE93"),
-            text: parse_hex_color("#3C3836"),
-            muted: parse_hex_color("#7C6F64"),
-            accent: parse_hex_color("#AF3A03"),
-            good: parse_hex_color("#79740E"),
-            warn: parse_hex_color("#B57614"),
-            bad: parse_hex_color("#9D0006"),
-            income: parse_hex_color("#79740E"),
-            expense: parse_hex_color("#9D0006"),
-            selection_bg: parse_hex_color("#D5C4A1"),
-            colour: true,
-        }
-    }
-
-    pub fn all_names() -> &'static [&'static str] {
-        &[
-            "dark",
-            "light",
-            "sylphrena-kaladin",
-            "catppuccin-mocha",
-            "catppuccin-latte",
-            "nord",
-            "nord-light",
-            "dracula",
-            "solarized-dark",
-            "solarized-light",
-            "tokyo-night",
-            "tokyo-night-day",
-            "gruvbox-dark",
-            "gruvbox-light",
-            "contrast",
-            "mono",
-        ]
+        })
     }
 
     pub fn by_name(name: &str) -> Theme {
-        match name {
-            "light" => Theme::light(),
-            "contrast" => Theme::high_contrast(),
-            "mono" => Theme::mono(),
-            "sylphrena-kaladin" | "kaladin" | "syl" => Theme::sylphrena_kaladin(),
-            "catppuccin-mocha" | "catppuccin" | "mocha" => Theme::catppuccin_mocha(),
-            "catppuccin-latte" | "latte" => Theme::catppuccin_latte(),
-            "nord" => Theme::nord(),
-            "nord-light" => Theme::nord_light(),
-            "dracula" => Theme::dracula(),
-            "solarized-dark" => Theme::solarized_dark(),
-            "solarized-light" => Theme::solarized_light(),
-            "tokyo-night" | "tokyo" => Theme::tokyo_night(),
-            "tokyo-night-day" | "tokyo-day" => Theme::tokyo_night_day(),
-            "gruvbox-dark" | "gruvbox" => Theme::gruvbox_dark(),
-            "gruvbox-light" => Theme::gruvbox_light(),
-            _ => Theme::dark(),
-        }
+        Theme::load(name)
     }
 
-    /// Cycle to the next standard theme.
+    pub fn dark() -> Theme {
+        Theme::load("dark")
+    }
+
+    pub fn light() -> Theme {
+        Theme::load("light")
+    }
+
+    pub fn high_contrast() -> Theme {
+        Theme::load("contrast")
+    }
+
+    pub fn mono() -> Theme {
+        Theme::load("mono")
+    }
+
+    pub fn kaladin_sylphrena() -> Theme {
+        Theme::load("kaladin-sylphrena")
+    }
+
+    pub fn sylphrena_kaladin() -> Theme {
+        Theme::load("sylphrena-kaladin")
+    }
+
+    pub fn catppuccin_mocha() -> Theme {
+        Theme::load("catppuccin-mocha")
+    }
+
+    pub fn catppuccin_latte() -> Theme {
+        Theme::load("catppuccin-latte")
+    }
+
+    pub fn nord() -> Theme {
+        Theme::load("nord")
+    }
+
+    pub fn nord_light() -> Theme {
+        Theme::load("nord-light")
+    }
+
+    pub fn dracula() -> Theme {
+        Theme::load("dracula")
+    }
+
+    pub fn solarized_dark() -> Theme {
+        Theme::load("solarized-dark")
+    }
+
+    pub fn solarized_light() -> Theme {
+        Theme::load("solarized-light")
+    }
+
+    pub fn tokyo_night() -> Theme {
+        Theme::load("tokyo-night")
+    }
+
+    pub fn tokyo_night_day() -> Theme {
+        Theme::load("tokyo-night-day")
+    }
+
+    pub fn gruvbox_dark() -> Theme {
+        Theme::load("gruvbox-dark")
+    }
+
+    pub fn gruvbox_light() -> Theme {
+        Theme::load("gruvbox-light")
+    }
+
+    /// List all discovered themes on disk plus default themes.
+    pub fn all_theme_names() -> Vec<String> {
+        let mut names = Vec::new();
+
+        for dir in theme_directories() {
+            if let Ok(entries) = fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("toml") {
+                        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                            let name = stem.to_string();
+                            if !names.contains(&name) {
+                                names.push(name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        for &(name, _) in DEFAULT_THEME_FILES {
+            let s = name.to_string();
+            if !names.contains(&s) {
+                names.push(s);
+            }
+        }
+
+        names
+    }
+
+    pub fn all_names() -> Vec<String> {
+        Self::all_theme_names()
+    }
+
+    /// Cycle to the next available theme.
     pub fn next(&self) -> Theme {
-        let names = Self::all_names();
-        let cur_idx = names.iter().position(|&n| n == self.name).unwrap_or(0);
+        let names = Self::all_theme_names();
+        let cur_idx = names.iter().position(|n| n == &self.name).unwrap_or(0);
         let next_idx = (cur_idx + 1) % names.len();
-        Theme::by_name(names[next_idx])
+        Theme::load(&names[next_idx])
     }
 
     /// Honour the `NO_COLOR` convention (https://no-color.org): any non-empty value disables colour.
     pub fn from_env_or(name: &str) -> Theme {
         match std::env::var_os("NO_COLOR") {
             Some(v) if !v.is_empty() => Theme::mono(),
-            _ => Theme::by_name(name),
+            _ => Theme::load(name),
         }
     }
 
@@ -451,4 +418,3 @@ impl Theme {
         if self.colour { Color::Rgb(c.0, c.1, c.2) } else { Color::Reset }
     }
 }
-// ANCHOR_END: theme

@@ -1,0 +1,16 @@
+# Kaladin & Sylphrena Theme for Walnut
+# Inspired by Brandon Sanderson's The Stormlight Archive (Windrunner / Honorspren aesthetic)
+name = "kaladin-sylphrena"
+bg = "#0F172A"
+surface = "#1E293B"
+border = "#334155"
+text = "#F0F8FF"
+muted = "#94A3B8"
+accent = "#00E5FF"
+good = "#38BDF8"
+warn = "#FACC15"
+bad = "#991B1B"
+income = "#00E5FF"
+expense = "#991B1B"
+selection_bg = "#1D4ED8"
+colour = true

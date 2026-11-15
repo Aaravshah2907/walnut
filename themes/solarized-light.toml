@@ -1,0 +1,15 @@
+# Solarized Light Theme
+name = "solarized-light"
+bg = "#FDF6E3"
+surface = "#EEE8D5"
+border = "#93A1A1"
+text = "#657B83"
+muted = "#93A1A1"
+accent = "#268BD2"
+good = "#859900"
+warn = "#B58900"
+bad = "#DC322F"
+income = "#859900"
+expense = "#DC322F"
+selection_bg = "#E0D8C3"
+colour = true

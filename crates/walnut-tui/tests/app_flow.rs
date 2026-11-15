@@ -537,3 +537,78 @@ fn tui_transfer_form_creates_paired_transactions() {
     assert_eq!(app.data.transactions.len(), before + 2, "saving transfer form should create withdrawal and deposit");
 }
 
+#[test]
+fn theme_loaded_from_file_and_custom_themes_discoverable() {
+    use ratatui::style::Color;
+    use walnut_tui::theme::Theme;
+
+    // Verify kaladin-sylphrena theme colors from file
+    let ks = Theme::load("kaladin-sylphrena");
+    assert_eq!(ks.name, "kaladin-sylphrena");
+    assert_eq!(ks.bg, Color::Rgb(15, 23, 42));       // Kholinar Navy
+    assert_eq!(ks.surface, Color::Rgb(30, 41, 59));  // Stormblessed Charcoal
+    assert_eq!(ks.accent, Color::Rgb(0, 229, 255));   // Honorspren Luminous Cyan
+    assert_eq!(ks.good, Color::Rgb(56, 189, 248));    // Radiant Syl Blue
+    assert_eq!(ks.bad, Color::Rgb(153, 27, 27));      // Shash Brand Crimson
+    assert_eq!(ks.selection_bg, Color::Rgb(29, 78, 216)); // Bridge Four Cobalt
+
+    // Verify custom theme created after the fact
+    let custom_path = std::env::temp_dir().join(format!("test_custom_theme_{}.toml", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+    let custom_toml = r##"
+name = "cyber-test"
+bg = "#010203"
+surface = "#111213"
+border = "#212223"
+text = "#313233"
+muted = "#414243"
+accent = "#FF00FF"
+good = "#00FF00"
+warn = "#FFFF00"
+bad = "#FF0000"
+income = "#00FF00"
+expense = "#FF0000"
+selection_bg = "#123456"
+colour = true
+"##;
+    std::fs::write(&custom_path, custom_toml).expect("write custom theme file");
+
+    let loaded_from_path = Theme::from_file(&custom_path).expect("parse custom theme from file");
+    assert_eq!(loaded_from_path.name, "cyber-test");
+    assert_eq!(loaded_from_path.bg, Color::Rgb(1, 2, 3));
+    assert_eq!(loaded_from_path.accent, Color::Rgb(255, 0, 255));
+    assert_eq!(loaded_from_path.selection_bg, Color::Rgb(18, 52, 86));
+
+    // Also test loading directly via string path
+    let loaded_via_load = Theme::load(custom_path.to_str().unwrap());
+    assert_eq!(loaded_via_load.name, "cyber-test");
+    assert_eq!(loaded_via_load.bg, Color::Rgb(1, 2, 3));
+
+    let _ = std::fs::remove_file(&custom_path);
+}
+
+#[test]
+fn cli_theme_commands_work() {
+    use clap::Parser;
+    use walnut_core::repo::MemoryRepo;
+    use walnut_tui::cli::{Cli, Commands};
+    use walnut_tui::cli_handler::handle_command;
+    use walnut_tui::config::AppConfig;
+
+    let cli_list = Cli::try_parse_from(["walnut", "theme", "list"]).expect("parse theme list");
+    assert!(matches!(cli_list.command, Some(Commands::Theme(_))));
+
+    let mut cfg = AppConfig::default();
+    let repo1 = Box::new(MemoryRepo::new());
+    handle_command(cli_list.command.unwrap(), repo1, None, &mut cfg, None).expect("run theme list");
+
+    let cli_install = Cli::try_parse_from(["walnut", "theme", "install"]).expect("parse theme install");
+    let repo2 = Box::new(MemoryRepo::new());
+    handle_command(cli_install.command.unwrap(), repo2, None, &mut cfg, None).expect("run theme install");
+
+    let cli_set = Cli::try_parse_from(["walnut", "theme", "set", "kaladin-sylphrena"]).expect("parse theme set");
+    let repo3 = Box::new(MemoryRepo::new());
+    handle_command(cli_set.command.unwrap(), repo3, None, &mut cfg, None).expect("run theme set");
+    assert_eq!(cfg.general.theme.as_deref(), Some("kaladin-sylphrena"));
+}
+
+

@@ -144,6 +144,7 @@ impl AppConfig {
 
     /// Load configuration from file if present, else fallback to defaults.
     pub fn load_or_default(path: Option<&Path>) -> AppConfig {
+        crate::theme::install_default_themes();
         let p = match path {
             Some(p) => p.to_path_buf(),
             None => match Self::default_path() {

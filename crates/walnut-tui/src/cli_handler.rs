@@ -19,6 +19,7 @@ use walnut_sqlite::SqliteRepo;
 
 use crate::cli::*;
 use crate::config::AppConfig;
+use crate::theme::Theme;
 
 pub fn handle_command(
     cmd: Commands,
@@ -45,6 +46,7 @@ pub fn handle_command(
         Commands::Budget(args) => handle_budget(repo.as_mut(), args),
         Commands::Goal(args) => handle_goal(repo.as_mut(), args),
         Commands::Transfer(args) => handle_transfer(repo.as_mut(), args),
+        Commands::Theme(args) => handle_theme(cfg, config_path, args),
     }
 }
 
@@ -1375,3 +1377,41 @@ fn handle_transfer(repo: &mut dyn Repository, args: TransferArgs) -> Result<()> 
     println!("✓ Successfully transferred {} from {} to {}.", parsed_amount, from_acct.name, to_acct.name);
     Ok(())
 }
+
+fn handle_theme(cfg: &mut AppConfig, config_path: Option<&std::path::Path>, args: ThemeArgs) -> Result<()> {
+    match args.command.unwrap_or(ThemeCommands::List) {
+        ThemeCommands::List => {
+            crate::theme::install_default_themes();
+            let themes = Theme::all_theme_names();
+            let active = cfg.general.theme.as_deref().unwrap_or("dark");
+            println!("Installed & Discovered Themes ({} total):\n", themes.len());
+            for name in &themes {
+                let is_active = name == active;
+                let mark = if is_active { "● (active)" } else { " " };
+                let theme = Theme::load(name);
+                println!("  {mark:<11} {name:<22} [bg: {:?}, accent: {:?}]", theme.bg, theme.accent);
+            }
+            println!("\nTheme search directories:");
+            for dir in crate::theme::theme_directories() {
+                println!("  - {}", dir.display());
+            }
+            println!("\nTo add a custom theme, drop any .toml theme file into one of the directories above.");
+        }
+        ThemeCommands::Install => {
+            crate::theme::install_default_themes();
+            println!("Default theme files installed successfully!");
+            if let Ok(home) = std::env::var("HOME") {
+                let dir = std::path::PathBuf::from(home).join(".config").join("walnut").join("themes");
+                println!("Location: {}", dir.display());
+            }
+        }
+        ThemeCommands::Set(args) => {
+            let loaded = Theme::load(&args.name);
+            cfg.general.theme = Some(args.name.clone());
+            cfg.save(config_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+            println!("Theme set to '{}' (loaded: {})", args.name, loaded.name);
+        }
+    }
+    Ok(())
+}
+

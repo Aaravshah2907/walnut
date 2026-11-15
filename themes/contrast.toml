@@ -1,0 +1,15 @@
+# High Contrast Theme
+name = "contrast"
+bg = "#000000"
+surface = "#000000"
+border = "#FFFFFF"
+text = "#FFFFFF"
+muted = "#808080"
+accent = "#FFFF00"
+good = "#00FF00"
+warn = "#FFFF00"
+bad = "#FF0000"
+income = "#00FF00"
+expense = "#FF0000"
+selection_bg = "#0000FF"
+colour = true

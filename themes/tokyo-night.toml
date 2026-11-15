@@ -1,0 +1,15 @@
+# Tokyo Night Dark Theme
+name = "tokyo-night"
+bg = "#1A1B26"
+surface = "#24283B"
+border = "#414868"
+text = "#C0CAF5"
+muted = "#7AA2F7"
+accent = "#BB9AF7"
+good = "#9ECE6A"
+warn = "#E0AF68"
+bad = "#F7768E"
+income = "#9ECE6A"
+expense = "#F7768E"
+selection_bg = "#33467C"
+colour = true

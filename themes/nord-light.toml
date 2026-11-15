@@ -1,0 +1,15 @@
+# Nord Light Theme
+name = "nord-light"
+bg = "#ECEFF4"
+surface = "#E5E9F0"
+border = "#D8DEE9"
+text = "#2E3440"
+muted = "#4C566A"
+accent = "#5E81AC"
+good = "#A3BE8C"
+warn = "#D08770"
+bad = "#BF616A"
+income = "#8FA876"
+expense = "#BF616A"
+selection_bg = "#D8DEE9"
+colour = true

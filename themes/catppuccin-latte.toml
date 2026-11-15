@@ -1,0 +1,15 @@
+# Catppuccin Latte Light Theme
+name = "catppuccin-latte"
+bg = "#EFF1F5"
+surface = "#E6E9EF"
+border = "#CCD0DA"
+text = "#4C4F69"
+muted = "#8C8FA1"
+accent = "#8839EF"
+good = "#40A02B"
+warn = "#DF8E1D"
+bad = "#D20F39"
+income = "#40A02B"
+expense = "#D20F39"
+selection_bg = "#BCC0CC"
+colour = true

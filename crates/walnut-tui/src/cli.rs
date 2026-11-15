@@ -84,6 +84,9 @@ pub enum Commands {
 
     /// Transfer funds between two accounts
     Transfer(TransferArgs),
+
+    /// Manage visual themes (list available themes, install theme files, or activate a theme)
+    Theme(ThemeArgs),
 }
 
 #[derive(Debug, Args)]
@@ -637,6 +640,28 @@ pub struct TransferArgs {
     /// Optional note or description
     #[arg(short, long)]
     pub note: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ThemeArgs {
+    #[command(subcommand)]
+    pub command: Option<ThemeCommands>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ThemeCommands {
+    /// List all discovered themes and theme file paths
+    List,
+    /// Install all default theme TOML files to ~/.config/walnut/themes/
+    Install,
+    /// Set the active theme in configuration
+    Set(ThemeSetArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct ThemeSetArgs {
+    /// Name or path of the theme to activate
+    pub name: String,
 }
 
 #[derive(Debug, Args)]

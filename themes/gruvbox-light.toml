@@ -1,0 +1,15 @@
+# Gruvbox Light Theme
+name = "gruvbox-light"
+bg = "#FBF1C7"
+surface = "#EBDBB2"
+border = "#BDAE93"
+text = "#3C3836"
+muted = "#7C6F64"
+accent = "#AF3A03"
+good = "#79740E"
+warn = "#B57614"
+bad = "#9D0006"
+income = "#79740E"
+expense = "#9D0006"
+selection_bg = "#D5C4A1"
+colour = true

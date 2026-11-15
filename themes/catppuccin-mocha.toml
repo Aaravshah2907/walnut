@@ -1,0 +1,15 @@
+# Catppuccin Mocha Dark Theme
+name = "catppuccin-mocha"
+bg = "#1E1E2E"
+surface = "#313244"
+border = "#45475A"
+text = "#CDD6F4"
+muted = "#A6ADC8"
+accent = "#CBA6F7"
+good = "#A6E3A1"
+warn = "#F9E2AF"
+bad = "#F38BA8"
+income = "#A6E3A1"
+expense = "#F38BA8"
+selection_bg = "#585B70"
+colour = true

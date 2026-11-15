@@ -180,7 +180,11 @@ impl AppConfig {
         }
 
         let serialized = toml::to_string_pretty(self).map_err(|e| e.to_string())?;
-        let temp_path = p.with_extension("tmp");
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp_path = p.with_extension(format!("tmp.{}.{nonce}", std::process::id()));
         fs::write(&temp_path, serialized).map_err(|e| e.to_string())?;
         fs::rename(&temp_path, &p).map_err(|e| e.to_string())?;
         Ok(())

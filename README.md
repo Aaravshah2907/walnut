@@ -17,7 +17,8 @@ crates/
                    and cross-compatibility bridge with rusqlite databases
   walnut-tui/      Terminal UI (ratatui) & CLI (clap): interactive views, modal forms, 
                    system clipboard yanking, external $EDITOR integration, customizable themes, 
-                   and shell completions
+                   file runner, and shell completions
+themes/            17 standalone TOML theme definitions (Dark, Light, Kaladin-Sylphrena, Catppuccin, Nord, Dracula, etc.)
 book/gen/          Generated outputs and screen frames used by the companion book
 STATUS.md          Detailed implementation status across all features and modules
 ```
@@ -46,7 +47,7 @@ walnut setup
 
 The setup script walks through:
 1. **Toolchain check**: Verifies `cargo` and C compilers.
-2. **Test suite check**: Runs the 71-test workspace verification.
+2. **Test suite check**: Runs the 103-test workspace verification.
 3. **Preferences**: Lets you choose a color theme, base currency, number format (`1,234.56`, `1.234,56`, `1,23,456.78`), and date format.
 4. **Database Mode**:
    - `Clean / Fresh`: Real personal database (`walnut.db`) pre-seeded with starter categories and zero accounts/transactions.
@@ -60,13 +61,16 @@ The setup script walks through:
 
 | Key | Action |
 | :--- | :--- |
-| `1` - `6` | Switch Tabs: `Dashboard`, `Transactions`, `Budgets`, `Goals`, `Reports`, `Settings` |
-| `j` / `k` or `↓` / `↑` | Navigate down / up in tables and lists |
-| `h` / `l` or `←` / `→` | Adjust value (e.g. report timeframes: 30d, 90d, 180d, 365d) |
-| `a` | Add new entry (Transaction form, Account, Budget, or Goal) |
-| `e` or `Enter` | Edit selected transaction or drill into details |
-| `d` | Delete selected or marked transactions (with confirmation dialog) |
-| `Space` or `x` | Mark / unmark transaction for multi-select bulk operations |
+| `1` - `8` | Switch Tabs: `Dashboard`, `Transactions`, `Budgets`, `Goals`, `Accounts`, `Categories`, `Reports`, `Settings` |
+| `j` / `k` or `↓` / `↑` | Navigate down / up in tables, lists, and settings rows |
+| `h` / `l` or `←` / `→` | Adjust value (cycle setting options, report timeframes, or sort orders) |
+| `a` | Add new entry (Transaction in Dashboard/Tx views, Account on Tab 5, Category on Tab 6, Budget on Tab 3, Goal on Tab 4) |
+| `e` or `Enter` | Edit selected entry or drill into details |
+| `d` | Delete selected entry (with confirmation dialog; undoable via `u`) |
+| `Space` or `x` | Mark / unmark transaction for multi-select, or fold/unfold category branches |
+| `F2` or `P` | **Privacy Mode**: Mask sensitive balances and net worth with `••••••` |
+| `s` | **Sort Order**: Cycle account sort order (Default, Balance, Kind, Alphabetical) |
+| `v` | **Toggle Archived**: Show or hide archived accounts in Accounts view |
 | `Esc` | Clear marks, exit search, or cancel open modal |
 | `/` | Live full-text search (BM25 ranked with SQLite FTS5) |
 | `f` | Cycle transaction filters (`all`, `expenses`, `income`, `upcoming`) |
@@ -74,7 +78,7 @@ The setup script walks through:
 | `u` | Undo last transaction addition, modification, or deletion |
 | `y` | **Yank**: Copy selected transaction details directly to system clipboard |
 | `Ctrl-e` | **External $EDITOR**: Open `$EDITOR` on transaction note (both in list & form) |
-| `t` | Cycle theme preset |
+| `t` | Cycle theme preset across all installed themes |
 | `i` | Cycle icon set (`emoji`, `Nerd Font`, `symbol`) |
 | `r` | Refresh currency exchange rates |
 | `:` or `Ctrl-p` | Command palette |
@@ -85,7 +89,7 @@ The setup script walks through:
 
 ## CLI Subcommands
 
-Walnut provides a full `clap`-powered CLI for scripting, automations, and quick queries without launching the TUI:
+Walnut provides a full `clap`-powered CLI for scripting, automations, and quick queries without launching the full TUI:
 
 ### 1. Add Transaction
 ```bash
@@ -96,28 +100,70 @@ walnut add "Coffee with Alice" -4.50
 walnut add "Salary" 3500.00 --account "Checking" --category "Income" --date "2026-11-01"
 ```
 
-### 2. Search (FTS5 BM25 Ranked)
+### 2. Fund Transfers
+```bash
+# Transfer between accounts with automated double-entry records
+walnut transfer --from "Checking" --to "Savings" --amount 250.00 --note "Monthly savings"
+```
+
+### 3. Interactive Settings Popup & Configuration
+```bash
+# Pop up the interactive settings editor UI in your terminal
+walnut settings
+
+# Non-interactive dump
+walnut settings --print
+
+# Query or update properties directly
+walnut settings --get theme
+walnut settings --set theme=kaladin-sylphrena
+walnut settings --set default_flow=expense
+walnut settings --set date_format=DD/MM/YYYY
+```
+
+### 4. Theme Management
+```bash
+# List all discovered themes and search paths
+walnut theme list
+
+# Install/re-export all default theme TOML files to ~/.config/walnut/themes/
+walnut theme install
+
+# Set the active theme
+walnut theme set kaladin-sylphrena
+```
+
+### 5. Filtered Search (FTS5 BM25 Ranked)
 ```bash
 walnut search "groceries"
+walnut search "salary" --flow income --account Checking
 walnut search "coffee" --limit 5
 ```
 
-### 3. Financial Summary
+### 6. Accounts, Categories, Budgets & Goals Management
+```bash
+# Accounts
+walnut account list
+walnut account add --name "Crypto Wallet" --currency USD --kind Cash
+walnut account delete "Crypto Wallet" --force
+
+# Categories & auto-categorization learning
+walnut category list
+walnut category add --name "Gym" --flow expense
+walnut category learn --limit 10
+
+# Budgets & Goals
+walnut budget list
+walnut goal list
+```
+
+### 7. Financial Summary
 ```bash
 walnut summary
 ```
 Prints total net worth, individual account balances converted to base currency, and recent cashflow.
 
-### 4. Configuration & Preferences Management
-```bash
-walnut config list
-walnut config get ui.theme
-walnut config set ui.theme sylphrena-kaladin
-walnut config set formatting.number_format indian
-walnut config set general.base_currency EUR
-```
-
-### 5. Data Import & Export
+### 8. Data Import & Export
 ```bash
 # Export transactions matching filter
 walnut export --format csv --output ~/Desktop/txs.csv
@@ -127,29 +173,18 @@ walnut export --format json --output ~/Desktop/txs.json --account "Savings"
 walnut import --file ~/Desktop/txs.csv
 ```
 
-### 6. Atomic Live Database Backup
+### 9. Atomic Live Database Backup
 ```bash
 walnut backup --output ~/.backups/walnut_backup.db
 ```
 
-### 7. Interactive Setup Wizard
-```bash
-walnut setup
-```
-
-### 8. Database Health Check (`walnut doctor`)
-Verify SQLite PRAGMA integrity, inspect foreign-key constraints, and optionally rebuild the FTS5 search index:
+### 10. Database Health Check (`walnut doctor`) & Optimization (`walnut vacuum`)
 ```bash
 # Run integrity & constraint audit
 walnut doctor
-
-# Rebuild FTS5 full-text index
 walnut doctor --rebuild-fts
-```
 
-### 9. Database Optimization (`walnut vacuum`)
-Defragment SQLite tables, checkpoint WAL logs, and shrink file size on disk:
-```bash
+# Defragment tables and checkpoint WAL
 walnut vacuum
 ```
 
@@ -157,7 +192,7 @@ walnut vacuum
 
 ## Shell Autocompletions
 
-Walnut includes autocompletion scripts for all subcommands and parameters. Completion files are stored at `~/.config/shell/completions/`.
+Walnut generates autocompletion scripts for all subcommands and parameters.
 
 ### Enable in Zsh
 Add the following to your `~/.zshrc`:
@@ -174,26 +209,36 @@ Add the following to your `~/.bashrc`:
 [ -f ~/.config/shell/completions/walnut.bash ] && source ~/.config/shell/completions/walnut.bash
 ```
 
+### Enable in Fish
+```fish
+source ~/.config/shell/completions/walnut.fish
+```
+
 ---
 
 ## Color Themes
 
-Walnut includes 12 built-in themes for both dark and light modes, as well as support for user-defined custom TOML theme files:
+Walnut features a completely file-based theme engine. All themes are read directly from editable `.toml` files installed in `~/.config/walnut/themes/` and workspace `./themes/`:
 
-- **Stormlight Archive**: `sylphrena-kaladin` (Windrunner light & storm palette)
+- **Stormlight Archive**: `kaladin-sylphrena` (Windrunner light & storm palette)
 - **Catppuccin**: `catppuccin-mocha` (Dark), `catppuccin-latte` (Light)
 - **Nord**: `nord` (Dark), `nord-light` (Light)
 - **Tokyo Night**: `tokyo-night` (Dark), `tokyo-night-day` (Light)
 - **Solarized**: `solarized-dark` (Dark), `solarized-light` (Light)
 - **Gruvbox**: `gruvbox-dark` (Dark), `gruvbox-light` (Light)
 - **Dracula**: `dracula` (Dark)
-- **Custom**: Define your own hex palette in a TOML file and point `theme = "custom"` with `custom_path = "/path/to/theme.toml"`.
+- **Contrast & Mono**: `contrast` (High contrast), `mono` (Monochrome)
+- **Custom Themes**: Drop any `.toml` file with hex color definitions into `~/.config/walnut/themes/` and Walnut will immediately discover and load it without rebuilding.
 
 ---
 
 ## Running Tests
 
-All 71 tests across all crates run with:
+All 103 tests across all workspace crates run cleanly with:
 ```bash
 cargo test --workspace
+```
+And workspace linters:
+```bash
+cargo clippy --workspace
 ```

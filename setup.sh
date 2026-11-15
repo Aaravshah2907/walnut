@@ -224,15 +224,17 @@ mkdir -p "$COMP_DIR"
 if [ -f "$BIN_TO_USE" ]; then
     "$BIN_TO_USE" completions zsh > "$COMP_DIR/_walnut" 2>/dev/null || true
     "$BIN_TO_USE" completions bash > "$COMP_DIR/walnut.bash" 2>/dev/null || true
+    "$BIN_TO_USE" completions fish > "$COMP_DIR/walnut.fish" 2>/dev/null || true
     echo -e "${GREEN}✓ Generated completion scripts in $COMP_DIR${RESET}"
     echo "  To enable in zsh, add to ~/.zshrc:  fpath=(~/.config/shell/completions \$fpath) && autoload -Uz compinit && compinit"
     echo "  To enable in bash, add to ~/.bashrc: [ -f ~/.config/shell/completions/walnut.bash ] && source ~/.config/shell/completions/walnut.bash"
+    echo "  To enable in fish: fish will autoload from ~/.config/fish/completions/ or source $COMP_DIR/walnut.fish"
 fi
 
 # 6. Keymap Cheatsheet & Launch
 echo ""
 echo -e "${BOLD}[6/6] Walnut Quick Keybindings Guide:${RESET}"
-echo -e "  ${CYAN}1-6${RESET}       Switch Tabs: Dashboard, Transactions, Budgets, Goals, Reports, Settings"
+echo -e "  ${CYAN}1-8${RESET}       Switch Tabs: Dashboard, Transactions, Budgets, Goals, Accounts, Categories, Reports, Settings"
 echo -e "  ${CYAN}j / k${RESET}     Navigate up / down in lists"
 echo -e "  ${CYAN}a${RESET}         Add new entry (Account, Transaction, Budget, Goal depending on tab)"
 echo -e "  ${CYAN}e / d${RESET}     Edit / Delete selected entry"

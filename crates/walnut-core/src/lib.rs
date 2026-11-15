@@ -5,6 +5,7 @@
 pub mod budget;
 pub mod codec;
 pub mod currency;
+pub mod forecast;
 pub mod impex;
 pub mod model;
 pub mod money;

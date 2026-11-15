@@ -373,8 +373,8 @@ impl App {
         }
 
         // Fast path: use repository search (SQLite FTS5 if available)
-        if let Ok(matching_ids) = self.repo.search(query, 1000) {
-            if !matching_ids.is_empty() {
+        if let Ok(matching_ids) = self.repo.search(query, 1000)
+            && !matching_ids.is_empty() {
                 let id_order: std::collections::HashMap<TransactionId, usize> = matching_ids
                     .iter()
                     .enumerate()
@@ -390,7 +390,6 @@ impl App {
                 matched.sort_by_key(|t| id_order.get(&t.id).copied().unwrap_or(usize::MAX));
                 return matched;
             }
-        }
 
         // Fallback: substring matching (useful for category name queries or in-memory partials)
         let needle = query.to_lowercase();
@@ -887,11 +886,10 @@ impl App {
         }
         let mut removed = Vec::new();
         for id in &confirm.ids {
-            if let Ok(tx) = self.repo.transaction(*id) {
-                if self.repo.delete_transaction(*id).is_ok() {
+            if let Ok(tx) = self.repo.transaction(*id)
+                && self.repo.delete_transaction(*id).is_ok() {
                     removed.push(tx);
                 }
-            }
         }
         let n = removed.len();
         self.undo.push(Undo::Deleted(removed));
@@ -1140,9 +1138,9 @@ impl App {
         };
         match result {
             Ok(id) => {
-                if is_transfer && form.editing.is_none() {
-                    if let (Some(source), Some(dest)) = (source_account, dest_account) {
-                        if source.id != dest.id {
+                if is_transfer && form.editing.is_none()
+                    && let (Some(source), Some(dest)) = (source_account, dest_account)
+                        && source.id != dest.id {
                             let dep_amount = if dest.currency == source.currency {
                                 Money::from_minor(new.amount.minor().abs(), dest.currency)
                             } else {
@@ -1167,8 +1165,6 @@ impl App {
                             };
                             let _ = self.repo.add_transaction(deposit);
                         }
-                    }
-                }
                 if let Some(c) = category {
                     self.rules.learn(&title, c);
                 }
@@ -1907,14 +1903,13 @@ impl App {
                 let pos = ratatui::layout::Position::new(m.column, m.row);
                 if let Some((_, tab)) = self.hits.tabs.iter().find(|(r, _)| r.contains(pos)) {
                     self.tab = *tab;
-                } else if let (Tab::Transactions, Some(rows)) = (self.tab, self.hits.tx_rows) {
-                    if rows.contains(pos) {
+                } else if let (Tab::Transactions, Some(rows)) = (self.tab, self.hits.tx_rows)
+                    && rows.contains(pos) {
                         let index = self.tx.table.offset() + (m.row - rows.y) as usize;
                         if index < self.visible_txs().len() {
                             self.tx.table.select(Some(index));
                         }
                     }
-                }
             }
             MouseEventKind::ScrollDown => self.move_selection(3),
             MouseEventKind::ScrollUp => self.move_selection(-3),

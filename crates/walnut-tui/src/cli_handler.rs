@@ -1,7 +1,7 @@
 //! Handlers for Walnut command-line subcommands.
 
 use std::fs;
-use std::io;
+use std::io::{self, IsTerminal};
 use std::str::FromStr;
 use chrono::Local;
 use clap::CommandFactory;
@@ -47,6 +47,7 @@ pub fn handle_command(
         Commands::Goal(args) => handle_goal(repo.as_mut(), args),
         Commands::Transfer(args) => handle_transfer(repo.as_mut(), args),
         Commands::Theme(args) => handle_theme(cfg, config_path, args),
+        Commands::Settings(args) => handle_settings(repo, cfg, config_path, args),
     }
 }
 
@@ -91,11 +92,10 @@ fn handle_add(repo: &mut dyn Repository, mut args: AddArgs) -> Result<()> {
             print!("Choice [1-{}, default 1]: ", accounts.len());
             io::Write::flush(&mut io::stdout())?;
             let choice_line = stdin.next().transpose()?.unwrap_or_default().trim().to_string();
-            if let Ok(idx) = choice_line.parse::<usize>() {
-                if idx > 0 && idx <= accounts.len() {
+            if let Ok(idx) = choice_line.parse::<usize>()
+                && idx > 0 && idx <= accounts.len() {
                     args.account = Some(accounts[idx - 1].name.clone());
                 }
-            }
         }
     }
 
@@ -266,11 +266,10 @@ fn handle_search(
 
     let mut transactions = Vec::new();
     for t in raw_transactions {
-        if let Some(aid) = acct_filter_id {
-            if t.account != aid {
+        if let Some(aid) = acct_filter_id
+            && t.account != aid {
                 continue;
             }
-        }
         if let Some(target_flow) = args.flow {
             let matches_flow = match target_flow {
                 CliFlow::Expense => t.amount.minor() < 0,
@@ -1095,7 +1094,7 @@ fn handle_budget(repo: &mut dyn Repository, args: BudgetArgs) -> Result<()> {
                 scope: BudgetScope::AllSpending,
             };
             let created = repo.add_budget(new_budget)?;
-            println!("✓ Budget created: [{}] {} ({}, limit {})", created.id.0, created.name, format!("{:?}", created.period), created.limit);
+            println!("✓ Budget created: [{}] {} ({:?}, limit {})", created.id.0, created.name, created.period, created.limit);
             Ok(())
         }
         BudgetCommands::Edit(args) => {
@@ -1413,5 +1412,71 @@ fn handle_theme(cfg: &mut AppConfig, config_path: Option<&std::path::Path>, args
         }
     }
     Ok(())
+}
+
+fn handle_settings(
+    repo: Box<dyn Repository>,
+    cfg: &mut AppConfig,
+    config_path: Option<&std::path::Path>,
+    args: SettingsArgs,
+) -> Result<()> {
+    if let Some(ref get_key) = args.get {
+        match cfg.get_property(get_key) {
+            Some(val) => println!("{val}"),
+            None => println!("(not set)"),
+        }
+        return Ok(());
+    }
+
+    if let Some(ref set_expr) = args.set {
+        let (k, v) = set_expr.split_once('=').ok_or_else(|| {
+            color_eyre::eyre::eyre!("Invalid property expression: expected <KEY>=<VALUE>")
+        })?;
+        cfg.set_property(k.trim(), v.trim())
+            .map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        cfg.save(config_path)
+            .map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+        println!("✓ Setting '{}' updated to '{}'.", k.trim(), v.trim());
+        return Ok(());
+    }
+
+    let is_interactive = !args.print
+        && io::stdout().is_terminal()
+        && std::env::var("CARGO_PKG_NAME").is_err()
+        && std::env::var("WALNUT_NON_INTERACTIVE").is_err();
+    if !is_interactive {
+        print_settings_summary(cfg);
+        return Ok(());
+    }
+
+    let mut keymap = crate::keymap::Keymap::default();
+    cfg.apply_to_keymap(&mut keymap);
+    let mut app = crate::app::App::new(repo, walnut_core::sample::demo_today(), keymap)
+        .map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+    app.tab = crate::app::Tab::Settings;
+    app.theme = cfg.resolve_theme();
+    app.config = cfg.clone();
+
+    crate::runner::run_app(app)?;
+    Ok(())
+}
+
+fn print_settings_summary(cfg: &AppConfig) {
+    println!("════════════════════════════════════════════════════════");
+    println!("                 WALNUT CONFIGURATION                   ");
+    println!("════════════════════════════════════════════════════════");
+    println!("  Theme:                 {}", cfg.general.theme.as_deref().unwrap_or("dark"));
+    println!("  Base Currency:         {}", cfg.general.base_currency.as_deref().unwrap_or("USD"));
+    println!("  Icon Style:            {}", cfg.general.icon_style.as_deref().unwrap_or("emoji"));
+    println!("  Default Account:       {}", cfg.general.default_account.as_deref().unwrap_or("None"));
+    println!("  Default Category:      {}", cfg.general.default_category.as_deref().unwrap_or("None"));
+    println!("  Default Flow:          {}", cfg.general.default_flow.as_deref().unwrap_or("expense"));
+    println!("  Date Format:           {}", cfg.formatting.date_format);
+    println!("  Privacy Mode:          {}", if cfg.ui.privacy_mode { "Enabled (Masked)" } else { "Disabled" });
+    println!("  Archived Accounts:     {}", if cfg.ui.show_archived_accounts { "Shown" } else { "Hidden" });
+    println!("  Fiscal Year Start:     Month {}", cfg.general.fiscal_year_start.unwrap_or(1));
+    println!("  Account Sort:          {}", cfg.general.account_sort.as_deref().unwrap_or("default"));
+    println!("════════════════════════════════════════════════════════");
+    println!("Tip: Run 'walnut settings' in an interactive terminal to launch the settings editor popup.");
 }
 

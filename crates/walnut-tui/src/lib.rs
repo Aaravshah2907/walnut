@@ -13,6 +13,7 @@ pub mod fmt;
 pub mod fuzzy;
 pub mod keymap;
 pub mod logging;
+pub mod runner;
 pub mod theme;
 pub mod ui;
 pub mod widgets;

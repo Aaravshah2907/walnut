@@ -611,4 +611,109 @@ fn cli_theme_commands_work() {
     assert_eq!(cfg.general.theme.as_deref(), Some("kaladin-sylphrena"));
 }
 
+#[test]
+fn cli_settings_command_print_get_set() {
+    use clap::Parser;
+    use walnut_core::repo::MemoryRepo;
+    use walnut_tui::cli::{Cli, Commands};
+    use walnut_tui::cli_handler::handle_command;
+    use walnut_tui::config::AppConfig;
+
+    // Test --print flag
+    let cli_print = Cli::try_parse_from(["walnut", "settings", "--print"]).expect("parse settings print");
+    assert!(matches!(cli_print.command, Some(Commands::Settings(_))));
+
+    let mut cfg = AppConfig::default();
+    let repo1 = Box::new(MemoryRepo::new());
+    handle_command(cli_print.command.unwrap(), repo1, None, &mut cfg, None).expect("run settings print");
+
+    // Test --set key=value
+    let cli_set_flow = Cli::try_parse_from(["walnut", "settings", "--set", "default_flow=investment"]).expect("parse settings set flow");
+    let repo2 = Box::new(MemoryRepo::new());
+    handle_command(cli_set_flow.command.unwrap(), repo2, None, &mut cfg, None).expect("run settings set flow");
+    assert_eq!(cfg.general.default_flow.as_deref(), Some("investment"));
+
+    let cli_set_date = Cli::try_parse_from(["walnut", "settings", "--set", "date_format=DD/MM/YYYY"]).expect("parse settings set date");
+    let repo3 = Box::new(MemoryRepo::new());
+    handle_command(cli_set_date.command.unwrap(), repo3, None, &mut cfg, None).expect("run settings set date");
+    assert_eq!(cfg.formatting.date_format, "DD/MM/YYYY");
+
+    let cli_set_fiscal = Cli::try_parse_from(["walnut", "settings", "--set", "fiscal_year_start=4"]).expect("parse settings set fiscal");
+    let repo4 = Box::new(MemoryRepo::new());
+    handle_command(cli_set_fiscal.command.unwrap(), repo4, None, &mut cfg, None).expect("run settings set fiscal");
+    assert_eq!(cfg.general.fiscal_year_start, Some(4));
+
+    // Test --get key
+    let cli_get_flow = Cli::try_parse_from(["walnut", "settings", "--get", "default_flow"]).expect("parse settings get flow");
+    let repo5 = Box::new(MemoryRepo::new());
+    handle_command(cli_get_flow.command.unwrap(), repo5, None, &mut cfg, None).expect("run settings get flow");
+
+    // Test plain walnut settings (in test environment, CARGO_PKG_NAME is present so prints summary)
+    let cli_plain = Cli::try_parse_from(["walnut", "settings"]).expect("parse plain settings");
+    let repo6 = Box::new(MemoryRepo::new());
+    handle_command(cli_plain.command.unwrap(), repo6, None, &mut cfg, None).expect("run plain settings");
+}
+
+#[test]
+fn settings_tab_interactive_row_cycling_all_rows() {
+    let mut app = app();
+    app.tab = Tab::Settings;
+    app.settings_sel = 0; // Theme row
+
+    // Verify initial theme
+    let initial_theme = app.data.settings.theme.clone();
+    app.on_msg(press(KeyCode::Right));
+    assert_ne!(app.data.settings.theme, initial_theme, "cycling theme should change theme");
+
+    // Row 1: Base currency
+    app.settings_sel = 1;
+    let initial_cur = app.data.settings.base_currency;
+    app.on_msg(press(KeyCode::Right));
+    assert_ne!(app.data.settings.base_currency, initial_cur, "cycling currency should change currency");
+
+    // Row 2: Icon style
+    app.settings_sel = 2;
+    let initial_icon = app.data.settings.icon_style;
+    app.on_msg(press(KeyCode::Right));
+    assert_ne!(app.data.settings.icon_style, initial_icon, "cycling icon style should change style");
+
+    // Row 6: Default flow
+    app.settings_sel = 6;
+    let initial_flow = app.config.general.default_flow.clone();
+    app.on_msg(press(KeyCode::Right));
+    assert_ne!(app.config.general.default_flow, initial_flow, "cycling flow should change default_flow");
+
+    // Row 7: Date format
+    app.settings_sel = 7;
+    let initial_fmt = app.config.formatting.date_format.clone();
+    app.on_msg(press(KeyCode::Right));
+    assert_ne!(app.config.formatting.date_format, initial_fmt, "cycling date format should change date_format");
+
+    // Row 8: Privacy mode
+    app.settings_sel = 8;
+    let initial_privacy = app.config.ui.privacy_mode;
+    app.on_msg(press(KeyCode::Right));
+    assert_ne!(app.config.ui.privacy_mode, initial_privacy, "cycling privacy should toggle privacy");
+
+    // Row 9: Archived accounts
+    app.settings_sel = 9;
+    let initial_archived = app.config.ui.show_archived_accounts;
+    app.on_msg(press(KeyCode::Right));
+    assert_ne!(app.config.ui.show_archived_accounts, initial_archived, "cycling archived should toggle show_archived_accounts");
+
+    // Row 10: Fiscal year start
+    app.settings_sel = 10;
+    let initial_fiscal = app.config.general.fiscal_year_start.unwrap_or(1);
+    app.on_msg(press(KeyCode::Right));
+    let new_fiscal = app.config.general.fiscal_year_start.unwrap_or(1);
+    assert_ne!(new_fiscal, initial_fiscal, "cycling fiscal year should change month");
+
+    // Test that the screen renders the interactive settings page
+    let s = screen(&mut app);
+    assert!(s.contains("Settings"), "screen should contain Settings header");
+    assert!(s.contains("Base currency"), "screen should contain Base currency row");
+    assert!(s.contains("Exchange rates"), "screen should contain Exchange rates");
+}
+
+
 

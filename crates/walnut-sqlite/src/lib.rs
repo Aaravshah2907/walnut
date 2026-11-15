@@ -145,10 +145,8 @@ impl SqliteRepo {
             let fkid: i64 = r.get(3)?;
             Ok(format!("Foreign key violation in table '{table}' rowid {rowid} pointing to '{parent}' (fkid {fkid})"))
         }).storage()?;
-        for row in fk_rows {
-            if let Ok(issue) = row {
-                issues.push(issue);
-            }
+        for issue in fk_rows.flatten() {
+            issues.push(issue);
         }
 
         Ok(issues)

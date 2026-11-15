@@ -80,6 +80,7 @@ impl Money {
         Money { minor: self.minor.abs(), ..self }
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn neg(self) -> Money {
         Money { minor: -self.minor, ..self }
     }

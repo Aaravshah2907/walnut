@@ -194,22 +194,20 @@ impl Theme {
     /// 4. Embedded default theme TOML content fallback.
     pub fn load(name_or_path: &str) -> Theme {
         let p = Path::new(name_or_path);
-        if p.is_file() {
-            if let Ok(theme) = Theme::from_file(p) {
+        if p.is_file()
+            && let Ok(theme) = Theme::from_file(p) {
                 return theme;
             }
-        }
 
         let clean_name = name_or_path.strip_suffix(".toml").unwrap_or(name_or_path);
         let filename = format!("{clean_name}.toml");
 
         for dir in theme_directories() {
             let candidate = dir.join(&filename);
-            if candidate.is_file() {
-                if let Ok(theme) = Theme::from_file(&candidate) {
+            if candidate.is_file()
+                && let Ok(theme) = Theme::from_file(&candidate) {
                     return theme;
                 }
-            }
         }
 
         let target_name = match clean_name {
@@ -222,17 +220,15 @@ impl Theme {
             other => other,
         };
 
-        if let Some(&(_, content)) = DEFAULT_THEME_FILES.iter().find(|(name, _)| *name == target_name) {
-            if let Ok(def) = CustomThemeDef::from_toml_str(content) {
+        if let Some(&(_, content)) = DEFAULT_THEME_FILES.iter().find(|(name, _)| *name == target_name)
+            && let Ok(def) = CustomThemeDef::from_toml_str(content) {
                 return Theme::from_def(&def);
             }
-        }
 
-        if let Some(&(_, content)) = DEFAULT_THEME_FILES.iter().find(|(name, _)| *name == "dark") {
-            if let Ok(def) = CustomThemeDef::from_toml_str(content) {
+        if let Some(&(_, content)) = DEFAULT_THEME_FILES.iter().find(|(name, _)| *name == "dark")
+            && let Ok(def) = CustomThemeDef::from_toml_str(content) {
                 return Theme::from_def(&def);
             }
-        }
 
         Theme::from_def(&CustomThemeDef {
             name: "dark".into(),
@@ -332,14 +328,13 @@ impl Theme {
             if let Ok(entries) = fs::read_dir(dir) {
                 for entry in entries.flatten() {
                     let path = entry.path();
-                    if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("toml") {
-                        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("toml")
+                        && let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
                             let name = stem.to_string();
                             if !names.contains(&name) {
                                 names.push(name);
                             }
                         }
-                    }
                 }
             }
         }
@@ -418,3 +413,89 @@ impl Theme {
         if self.colour { Color::Rgb(c.0, c.1, c.2) } else { Color::Reset }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_plain_and_wrapped_theme_toml() {
+        let plain = r##"
+name = "plain-theme"
+bg = "#112233"
+surface = "#223344"
+border = "#334455"
+text = "#445566"
+muted = "#556677"
+accent = "#667788"
+good = "#778899"
+warn = "#8899AA"
+bad = "#99AABB"
+income = "#AABBCC"
+expense = "#BBDDEE"
+selection_bg = "#CCDDEE"
+colour = true
+"##;
+        let def = CustomThemeDef::from_toml_str(plain).expect("parse plain");
+        assert_eq!(def.name, "plain-theme");
+        assert_eq!(def.bg, "#112233");
+
+        let wrapped = r##"
+[custom_theme]
+name = "wrapped-theme"
+bg = "#001122"
+surface = "#112233"
+border = "#223344"
+text = "#334455"
+muted = "#445566"
+accent = "#556677"
+good = "#667788"
+warn = "#778899"
+bad = "#8899AA"
+income = "#99AABB"
+expense = "#AABBCC"
+selection_bg = "#BBDDFF"
+"##;
+        let def_wrapped = CustomThemeDef::from_toml_str(wrapped).expect("parse wrapped");
+        assert_eq!(def_wrapped.name, "wrapped-theme");
+        assert_eq!(def_wrapped.bg, "#001122");
+    }
+
+    #[test]
+    fn theme_load_resolves_all_defaults() {
+        for &(name, _) in DEFAULT_THEME_FILES {
+            let theme = Theme::load(name);
+            assert_eq!(theme.name, name);
+        }
+    }
+
+    #[test]
+    fn theme_load_supports_aliases() {
+        let kaladin = Theme::load("kaladin");
+        assert_eq!(kaladin.name, "kaladin-sylphrena");
+
+        let syl = Theme::load("syl");
+        assert_eq!(syl.name, "kaladin-sylphrena");
+
+        let mocha = Theme::load("mocha");
+        assert_eq!(mocha.name, "catppuccin-mocha");
+
+        let latte = Theme::load("latte");
+        assert_eq!(latte.name, "catppuccin-latte");
+    }
+
+    #[test]
+    fn theme_next_cycles_through_all_themes() {
+        let first = Theme::dark();
+        let second = first.next();
+        assert_ne!(first.name, second.name);
+    }
+
+    #[test]
+    fn theme_mono_disables_colour() {
+        let mono = Theme::mono();
+        assert_eq!(mono.name, "mono");
+        assert!(!mono.colour);
+    }
+}
+

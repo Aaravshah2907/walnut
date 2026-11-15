@@ -104,11 +104,10 @@ pub fn validate_transaction(input: &TransactionInput, ctx: &Context) -> Result<N
     if account.is_none() {
         errors.push("account", Code::UnknownAccount, "Choose an account");
     }
-    if let Some(c) = input.category {
-        if !ctx.categories.iter().any(|x| x.id == c) {
+    if let Some(c) = input.category
+        && !ctx.categories.iter().any(|x| x.id == c) {
             errors.push("category", Code::UnknownCategory, "That category does not exist");
         }
-    }
 
     let date = match NaiveDate::parse_from_str(input.date.trim(), "%Y-%m-%d") {
         Ok(d) if (d - ctx.today).num_days().abs() > 366 * 5 => {

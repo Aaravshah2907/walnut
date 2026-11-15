@@ -153,13 +153,11 @@ impl AppConfig {
             },
         };
 
-        if p.exists() {
-            if let Ok(content) = fs::read_to_string(&p) {
-                if let Ok(cfg) = toml::from_str::<AppConfig>(&content) {
+        if p.exists()
+            && let Ok(content) = fs::read_to_string(&p)
+                && let Ok(cfg) = toml::from_str::<AppConfig>(&content) {
                     return cfg;
                 }
-            }
-        }
         AppConfig::default()
     }
 
@@ -184,7 +182,7 @@ impl AppConfig {
     /// Apply custom key bindings to a `Keymap`.
     pub fn apply_to_keymap(&self, keymap: &mut Keymap) {
         if !self.keys.is_empty() {
-            keymap.apply_overrides(self.keys.iter().map(|(k, v)| (k, v)));
+            keymap.apply_overrides(self.keys.iter());
         }
     }
 

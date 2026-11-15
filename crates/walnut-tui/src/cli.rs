@@ -87,6 +87,9 @@ pub enum Commands {
 
     /// Manage visual themes (list available themes, install theme files, or activate a theme)
     Theme(ThemeArgs),
+
+    /// Interactive settings manager (pop up an interactive UI to edit and view all settings)
+    Settings(SettingsArgs),
 }
 
 #[derive(Debug, Args)]
@@ -662,6 +665,21 @@ pub enum ThemeCommands {
 pub struct ThemeSetArgs {
     /// Name or path of the theme to activate
     pub name: String,
+}
+
+#[derive(Debug, Args, Default)]
+pub struct SettingsArgs {
+    /// Non-interactive dump of all current settings to terminal
+    #[arg(short, long)]
+    pub print: bool,
+
+    /// Set a setting property directly (e.g. --set theme=catppuccin-mocha)
+    #[arg(short, long, value_name = "KEY=VALUE")]
+    pub set: Option<String>,
+
+    /// Get a setting property (e.g. --get theme)
+    #[arg(short, long, value_name = "KEY")]
+    pub get: Option<String>,
 }
 
 #[derive(Debug, Args)]

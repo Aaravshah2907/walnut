@@ -17,7 +17,7 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
             stdin.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
         }
         child.wait().map_err(|e| e.to_string())?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(not(target_os = "macos"))]

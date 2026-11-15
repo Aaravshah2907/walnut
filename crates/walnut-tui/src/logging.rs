@@ -11,7 +11,7 @@ static LOG_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
 pub fn init() -> Option<PathBuf> {
     let mut log_dir = dirs_or_home();
     log_dir.push("walnut");
-    if let Err(_) = fs::create_dir_all(&log_dir) {
+    if fs::create_dir_all(&log_dir).is_err() {
         return None;
     }
     let log_path = log_dir.join("walnut.log");

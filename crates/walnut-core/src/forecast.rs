@@ -96,11 +96,10 @@ pub fn calculate_velocity(
         if tx.date < start_date || tx.date > as_of || tx.status != TxStatus::Paid {
             continue;
         }
-        if let Some(acc) = account_filter {
-            if tx.account != acc {
+        if let Some(acc) = account_filter
+            && tx.account != acc {
                 continue;
             }
-        }
         // Exclude internal transfers and non-operational debt
         if matches!(tx.kind, TxKind::Transfer | TxKind::Borrowed | TxKind::Lent) {
             continue;
@@ -195,11 +194,10 @@ pub fn generate_forecast(
     // Map scheduled future commitments between (as_of + 1) and end_date
     let mut scheduled_map: HashMap<NaiveDate, i64> = HashMap::new();
     for tx in txs {
-        if let Some(acc) = account_filter {
-            if tx.account != acc {
+        if let Some(acc) = account_filter
+            && tx.account != acc {
                 continue;
             }
-        }
         let minor = converter.to_base(tx).map(|m| m.minor()).unwrap_or(0);
         // 1. One-off future upcoming transactions already recorded
         if tx.status == TxStatus::Upcoming && tx.date > as_of && tx.date <= end_date {

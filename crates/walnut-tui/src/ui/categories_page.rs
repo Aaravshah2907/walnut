@@ -123,8 +123,15 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let [head, stats_area, tx_area] = Layout::vertical([
+    let tracking_budget = data.budgets.iter().find(|b| match &b.scope {
+        walnut_core::model::BudgetScope::AllSpending => true,
+        walnut_core::model::BudgetScope::Categories(cats) => cats.contains(&cat.id),
+        walnut_core::model::BudgetScope::Added(_) => false,
+    });
+
+    let [head, gauge_area, stats_area, tx_area] = Layout::vertical([
         Constraint::Length(2),
+        Constraint::Length(if tracking_budget.is_some() { 2 } else { 0 }),
         Constraint::Length(4),
         Constraint::Min(8),
     ])
@@ -136,11 +143,6 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
     };
 
     let (badge_text, badge_style) = flow_badge(cat.flow, theme);
-    let tracking_budget = data.budgets.iter().find(|b| match &b.scope {
-        walnut_core::model::BudgetScope::AllSpending => true,
-        walnut_core::model::BudgetScope::Categories(cats) => cats.contains(&cat.id),
-        walnut_core::model::BudgetScope::Added(_) => false,
-    });
     let budget_span = match tracking_budget {
         Some(b) => {
             let prog = b.progress(&data.transactions, &data.categories, &conv, data.today);
@@ -161,6 +163,20 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
         budget_span,
     ]);
     frame.render_widget(Paragraph::new(head_line), head);
+
+    if let Some(b) = tracking_budget {
+        let prog = b.progress(&data.transactions, &data.categories, &conv, data.today);
+        let colour = theme.status_color(prog.status);
+        let bar_widget = crate::widgets::budget_bar::BudgetBar {
+            fraction: prog.fraction,
+            elapsed: Some(prog.elapsed),
+            fill: colour,
+            track: theme.selection_bg,
+            marker: theme.text,
+            colour: theme.colour,
+        };
+        frame.render_widget(bar_widget, Rect::new(gauge_area.x + 1, gauge_area.y, gauge_area.width.saturating_sub(2), 1));
+    }
 
     // Compute activity metrics
     let mut total_minor = 0_i64;

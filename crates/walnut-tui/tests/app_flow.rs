@@ -510,3 +510,30 @@ fn cli_transfer_and_filtered_search() {
 
     let _ = std::fs::remove_file(&tmp);
 }
+
+#[test]
+fn tui_transfer_form_creates_paired_transactions() {
+    let mut app = app();
+    let xfer_cat = app.repo.add_category(walnut_core::model::NewCategory {
+        name: "Transfers".into(),
+        parent: None,
+        flow: walnut_core::model::Flow::Transfer,
+        icon: walnut_core::model::Icon::new("⇄", '⇄', '⇄'),
+        color: walnut_core::model::Rgb::from_hex("#7a889b").unwrap(),
+    }).expect("add transfer category").id;
+    app.reload();
+
+    let before = app.data.transactions.len();
+    app.on_msg(press(KeyCode::Char('a')));
+    let Overlay::Form(ref mut form) = app.overlay else { panic!("form not open") };
+    form.category = Some(xfer_cat);
+    form.category_auto = false;
+    form.amount.set("250.00");
+    form.title.set("Savings Deposit");
+    assert_ne!(form.account, form.transfer_account);
+
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None), "form should close on save");
+    assert_eq!(app.data.transactions.len(), before + 2, "saving transfer form should create withdrawal and deposit");
+}
+

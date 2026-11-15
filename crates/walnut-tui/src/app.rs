@@ -9,7 +9,7 @@ use chrono::NaiveDate;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use ratatui::widgets::TableState;
-use walnut_core::Currency;
+use walnut_core::{Currency, Money};
 use walnut_core::model::*;
 use walnut_core::rates::{RateProvider, RateTable};
 use walnut_core::repo::{RepoError, Repository};
@@ -1039,6 +1039,7 @@ impl App {
                 match field {
                     Field::Kind => form.expense = !form.expense,
                     Field::Account => form.cycle_account(&self.data, delta),
+                    Field::TransferTo => form.cycle_transfer_account(&self.data, delta),
                     Field::Category => form.cycle_category(&self.data, delta),
                     _ => {
                         if let Some(input) = form.input_mut() {
@@ -1111,6 +1112,12 @@ impl App {
         if !form.needs_rate(&self.data) {
             new.rate_to_base = None;
         }
+        let is_transfer = form.is_transfer(&self.data);
+        let source_account = form.selected_account(&self.data).cloned();
+        let dest_account = form.selected_transfer_account(&self.data).cloned();
+        if is_transfer {
+            new.kind = walnut_core::model::TxKind::Transfer;
+        }
         let title = new.title.clone();
         let category = new.category;
         let result = match &form.editing {
@@ -1119,20 +1126,49 @@ impl App {
                 new.recurrence = old.recurrence;
                 new.tags = old.tags.clone();
                 new.goal = old.goal;
-                let updated = new.with_id(old.id);
+                let updated = new.clone().with_id(old.id);
                 let id = updated.id;
                 self.repo.update_transaction(&updated).map(|()| {
                     self.undo.push(Undo::Edited(old.clone()));
                     id
                 })
             }
-            None => self.repo.add_transaction(new).map(|tx| {
+            None => self.repo.add_transaction(new.clone()).map(|tx| {
                 self.undo.push(Undo::Added(tx.id));
                 tx.id
             }),
         };
         match result {
             Ok(id) => {
+                if is_transfer && form.editing.is_none() {
+                    if let (Some(source), Some(dest)) = (source_account, dest_account) {
+                        if source.id != dest.id {
+                            let dep_amount = if dest.currency == source.currency {
+                                Money::from_minor(new.amount.minor().abs(), dest.currency)
+                            } else {
+                                self.data
+                                    .converter()
+                                    .convert(new.amount.abs())
+                                    .unwrap_or(Money::from_minor(new.amount.minor().abs(), dest.currency))
+                            };
+                            let deposit = NewTransaction {
+                                date: new.date,
+                                amount: dep_amount,
+                                title: format!("Transfer from {}", source.name),
+                                account: dest.id,
+                                category: new.category,
+                                status: TxStatus::Paid,
+                                kind: walnut_core::model::TxKind::Transfer,
+                                note: new.note.clone(),
+                                rate_to_base: None,
+                                recurrence: None,
+                                tags: vec!["transfer".into()],
+                                goal: None,
+                            };
+                            let _ = self.repo.add_transaction(deposit);
+                        }
+                    }
+                }
                 if let Some(c) = category {
                     self.rules.learn(&title, c);
                 }

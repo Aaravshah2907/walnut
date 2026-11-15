@@ -11,6 +11,7 @@ use crate::widgets::input::InputState;
 pub enum Field {
     Kind,
     Account,
+    TransferTo,
     Amount,
     Date,
     Title,
@@ -24,6 +25,7 @@ impl Field {
         match self {
             Field::Kind => "Type",
             Field::Account => "Account",
+            Field::TransferTo => "Transfer to",
             Field::Amount => "Amount",
             Field::Date => "Date",
             Field::Title => "Title",
@@ -38,6 +40,7 @@ impl Field {
         match self {
             Field::Kind => "kind",
             Field::Account => "account",
+            Field::TransferTo => "transfer_to",
             Field::Amount => "amount",
             Field::Date => "date",
             Field::Title => "title",
@@ -55,6 +58,7 @@ pub struct Form {
     pub field: Field,
     pub expense: bool,
     pub account: usize,
+    pub transfer_account: usize,
     pub category: Option<CategoryId>,
     /// true while the category was filled in by the title rules (shown as "auto")
     pub category_auto: bool,
@@ -90,16 +94,14 @@ impl Form {
             data.categories.iter().find(|c| c.name.eq_ignore_ascii_case(name) || c.id.0.to_string() == name).map(|c| c.id)
         });
 
-        let is_expense = match default_flow {
-            Some(f) if f.eq_ignore_ascii_case("income") => false,
-            _ => true,
-        };
+        let is_expense = !matches!(default_flow, Some(f) if f.eq_ignore_ascii_case("income"));
 
         Form {
             editing: None,
             field: Field::Amount,
             expense: is_expense,
             account: account_idx,
+            transfer_account: if accounts.len() > 1 { if account_idx == 0 { 1 } else { 0 } } else { 0 },
             category: cat_id,
             category_auto: false,
             amount: InputState::default(),
@@ -120,6 +122,7 @@ impl Form {
             field: Field::Title,
             expense: tx.amount.is_negative(),
             account: accounts.iter().position(|a| a.id == tx.account).unwrap_or(0),
+            transfer_account: 0,
             category: tx.category,
             category_auto: false,
             amount: InputState::new(&amount),
@@ -135,13 +138,44 @@ impl Form {
         open_accounts(data).get(self.account).copied()
     }
 
+    pub fn is_transfer(&self, data: &Dataset) -> bool {
+        self.category.and_then(|cid| data.category(Some(cid))).is_some_and(|c| c.flow == walnut_core::model::Flow::Transfer)
+    }
+
+    pub fn selected_transfer_account<'a>(&self, data: &'a Dataset) -> Option<&'a Account> {
+        let open = open_accounts(data);
+        if open.is_empty() {
+            return None;
+        }
+        let target_idx = if self.transfer_account == self.account && open.len() > 1 {
+            (self.account + 1) % open.len()
+        } else {
+            self.transfer_account % open.len()
+        };
+        open.get(target_idx).copied()
+    }
+
+    pub fn cycle_transfer_account(&mut self, data: &Dataset, delta: i32) {
+        let n = open_accounts(data).len() as i32;
+        if n > 1 {
+            self.transfer_account = (self.transfer_account as i32 + delta).rem_euclid(n) as usize;
+            if self.transfer_account == self.account {
+                self.transfer_account = (self.transfer_account as i32 + delta).rem_euclid(n) as usize;
+            }
+        }
+    }
+
     /// The rate field only appears when the account's currency differs from the base currency.
     pub fn needs_rate(&self, data: &Dataset) -> bool {
         self.selected_account(data).is_some_and(|a| a.currency != data.settings.base_currency)
     }
 
     pub fn fields(&self, data: &Dataset) -> Vec<Field> {
-        let mut f = vec![Field::Kind, Field::Account, Field::Amount, Field::Date, Field::Title, Field::Category, Field::Note];
+        let mut f = vec![Field::Kind, Field::Account];
+        if self.is_transfer(data) && open_accounts(data).len() > 1 {
+            f.push(Field::TransferTo);
+        }
+        f.extend([Field::Amount, Field::Date, Field::Title, Field::Category, Field::Note]);
         if self.needs_rate(data) {
             f.push(Field::Rate);
         }

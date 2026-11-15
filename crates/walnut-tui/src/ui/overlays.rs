@@ -224,6 +224,10 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
                 let text = form.selected_account(data).map_or("(none)".to_string(), |a| format!("{} ({})", a.name, a.currency));
                 frame.render_widget(Paragraph::new(Line::from(vec![Span::styled("◀ ", theme.muted()), Span::raw(text), Span::styled(" ▶", theme.muted())])), slot);
             }
+            Field::TransferTo => {
+                let text = form.selected_transfer_account(data).map_or("(none)".to_string(), |a| format!("{} ({})", a.name, a.currency));
+                frame.render_widget(Paragraph::new(Line::from(vec![Span::styled("◀ ", theme.muted()), Span::styled(text, Style::new().add_modifier(Modifier::BOLD)), Span::styled(" ▶", theme.muted())])), slot);
+            }
             Field::Amount => {
                 let code = form.selected_account(data).map_or(String::new(), |a| a.currency.to_string());
                 text_input(&form.amount, Span::styled(code, theme.muted()));
@@ -254,7 +258,7 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
             frame.render_widget(Paragraph::new(Span::styled(format!("✗ {message}"), Style::new().fg(theme.bad))), under);
         } else if focused {
             let hint = match field {
-                Field::Kind | Field::Account | Field::Category => "← → to change",
+                Field::Kind | Field::Account | Field::TransferTo | Field::Category => "← → to change",
                 Field::Amount => "e.g. 12.50 (no sign needed)",
                 Field::Date => "YYYY-MM-DD; a future date makes it an upcoming item",
                 Field::Title => "known titles pick a category for you",

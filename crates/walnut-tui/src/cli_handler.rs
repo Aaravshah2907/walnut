@@ -1476,6 +1476,9 @@ fn print_settings_summary(cfg: &AppConfig) {
     println!("  Archived Accounts:     {}", if cfg.ui.show_archived_accounts { "Shown" } else { "Hidden" });
     println!("  Fiscal Year Start:     Month {}", cfg.general.fiscal_year_start.unwrap_or(1));
     println!("  Account Sort:          {}", cfg.general.account_sort.as_deref().unwrap_or("default"));
+    if let Some(tags) = &cfg.general.default_tags {
+        println!("  Default Tags:          {}", tags.join(", "));
+    }
     println!("════════════════════════════════════════════════════════");
     println!("Tip: Run 'walnut settings' in an interactive terminal to launch the settings editor popup.");
 }

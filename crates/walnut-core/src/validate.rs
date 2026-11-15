@@ -147,20 +147,31 @@ pub fn validate_transaction(input: &TransactionInput, ctx: &Context) -> Result<N
     };
 
     match (errors.is_empty(), account, date, amount) {
-        (true, Some(account), Some(date), Some(amount)) => Ok(NewTransaction {
-            account: account.id,
-            category: input.category,
-            title: title.to_string(),
-            note: input.note.trim().to_string(),
-            amount,
-            date,
-            kind: TxKind::Normal,
-            status: if date > ctx.today { TxStatus::Upcoming } else { TxStatus::Paid },
-            rate_to_base: rate,
-            recurrence: None,
-            tags: Vec::new(),
-            goal: None,
-        }),
+        (true, Some(account), Some(date), Some(amount)) => {
+            let mut tags = Vec::new();
+            for word in input.note.split_whitespace().chain(title.split_whitespace()) {
+                if let Some(tag) = word.strip_prefix('#') {
+                    let clean: String = tag.chars().filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_').collect();
+                    if !clean.is_empty() && !tags.contains(&clean) {
+                        tags.push(clean);
+                    }
+                }
+            }
+            Ok(NewTransaction {
+                account: account.id,
+                category: input.category,
+                title: title.to_string(),
+                note: input.note.trim().to_string(),
+                amount,
+                date,
+                kind: TxKind::Normal,
+                status: if date > ctx.today { TxStatus::Upcoming } else { TxStatus::Paid },
+                rate_to_base: rate,
+                recurrence: None,
+                tags,
+                goal: None,
+            })
+        }
         _ => Err(errors),
     }
 }
@@ -232,5 +243,18 @@ mod tests {
         assert_eq!(validate_transaction(&zero, &ctx).unwrap_err().0[0].code, Code::ZeroAmount);
         let rate = TransactionInput { rate: "-1".into(), ..good() };
         assert_eq!(validate_transaction(&rate, &ctx).unwrap_err().0[0].code, Code::InvalidRate);
+    }
+
+    #[test]
+    fn extracts_hashtags_into_tags() {
+        let accounts = ctx_accounts();
+        let ctx = Context { today: today(), accounts: &accounts, categories: &[] };
+        let input = TransactionInput {
+            title: "Tokyo Flight #vacation".into(),
+            note: "Booked early #tax-deductible #vacation".into(),
+            ..good()
+        };
+        let tx = validate_transaction(&input, &ctx).unwrap();
+        assert_eq!(tx.tags, vec!["tax-deductible".to_string(), "vacation".to_string()]);
     }
 }

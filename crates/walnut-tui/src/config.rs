@@ -44,6 +44,7 @@ pub struct GeneralConfig {
     pub default_flow: Option<String>,
     pub fiscal_year_start: Option<u8>,
     pub account_sort: Option<String>,
+    pub default_tags: Option<Vec<String>>,
 }
 
 impl Default for GeneralConfig {
@@ -62,6 +63,12 @@ impl Default for GeneralConfig {
             default_flow: None,
             fiscal_year_start: Some(1),
             account_sort: Some("default".into()),
+            default_tags: Some(vec![
+                "tax-deductible".into(),
+                "vacation".into(),
+                "work-reimbursable".into(),
+                "household".into(),
+            ]),
         }
     }
 }
@@ -230,6 +237,14 @@ impl AppConfig {
             "default_flow" => self.general.default_flow = Some(value.to_string()),
             "fiscal_year_start" => self.general.fiscal_year_start = Some(value.parse().map_err(|_| "Expected month (1-12)")?),
             "account_sort" => self.general.account_sort = Some(value.to_string()),
+            "default_tags" => {
+                let list: Vec<String> = value
+                    .split(',')
+                    .map(|s| s.trim().to_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                self.general.default_tags = Some(list);
+            }
             "show_archived_accounts" => self.ui.show_archived_accounts = value.parse().map_err(|_| "Expected boolean (true/false)")?,
             "number_format" => self.formatting.number_format = value.to_string(),
             "date_format" => self.formatting.date_format = value.to_string(),
@@ -261,6 +276,7 @@ impl AppConfig {
             "default_flow" => self.general.default_flow.clone(),
             "fiscal_year_start" => self.general.fiscal_year_start.map(|m| m.to_string()),
             "account_sort" => self.general.account_sort.clone(),
+            "default_tags" => self.general.default_tags.as_ref().map(|list| list.join(", ")),
             "show_archived_accounts" => Some(self.ui.show_archived_accounts.to_string()),
             "number_format" => Some(self.formatting.number_format.clone()),
             "date_format" => Some(self.formatting.date_format.clone()),

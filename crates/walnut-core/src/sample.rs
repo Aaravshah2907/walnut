@@ -138,12 +138,12 @@ pub fn seed_starter_template<R: Repository>(repo: &mut R, base_currency: Currenc
     let _transit = cat(repo, "Transit", Some(transport), e, ic("🚇", 0xF207, '▲'), c("#6bb3e8"))?;
 
     let home = cat(repo, "Home", None, e, ic("🏠", 0xF015, '■'), c("#8e6bd8"))?;
-    let _rent = cat(repo, "Rent", Some(home), e, ic("🔑", 0xF015, '■'), c("#7b57c9"))?;
+    let rent = cat(repo, "Rent", Some(home), e, ic("🔑", 0xF015, '■'), c("#7b57c9"))?;
     let _utilities = cat(repo, "Utilities", Some(home), e, ic("💡", 0xF0E7, '■'), c("#a58be3"))?;
-    let _internet = cat(repo, "Internet", Some(home), e, ic("🌐", 0xF10B, '■'), c("#b9a5ec"))?;
+    let internet = cat(repo, "Internet", Some(home), e, ic("🌐", 0xF10B, '■'), c("#b9a5ec"))?;
 
     let fun = cat(repo, "Fun", None, e, ic("🎬", 0xF008, '◆'), c("#e0568a"))?;
-    let _streaming = cat(repo, "Streaming", Some(fun), e, ic("📺", 0xF008, '◆'), c("#e97aa3"))?;
+    let streaming = cat(repo, "Streaming", Some(fun), e, ic("📺", 0xF008, '◆'), c("#e97aa3"))?;
 
     let _health = cat(repo, "Health", None, e, ic("🩺", 0xF21E, '✚'), c("#4cb782"))?;
     let _shopping = cat(repo, "Shopping", None, e, ic("👕", 0xF07A, '◼'), c("#d86b6b"))?;
@@ -158,43 +158,43 @@ pub fn seed_starter_template<R: Repository>(repo: &mut R, base_currency: Currenc
 
     // Default starter accounts in the chosen base currency
     let zero = Money::zero(base_currency);
-    repo.add_account(NewAccount {
+    let checking = repo.add_account(NewAccount {
         name: "Checking".into(),
         kind: AccountKind::Checking,
         currency: base_currency,
         opening_balance: zero,
         archived: false,
-    })?;
-    repo.add_account(NewAccount {
+    })?.id;
+    let _savings = repo.add_account(NewAccount {
         name: "Savings".into(),
         kind: AccountKind::Savings,
         currency: base_currency,
         opening_balance: zero,
         archived: false,
-    })?;
-    repo.add_account(NewAccount {
+    })?.id;
+    let credit_card = repo.add_account(NewAccount {
         name: "Credit Card".into(),
         kind: AccountKind::CreditCard,
         currency: base_currency,
         opening_balance: zero,
         archived: false,
-    })?;
-    repo.add_account(NewAccount {
+    })?.id;
+    let _cash = repo.add_account(NewAccount {
         name: "Cash".into(),
         kind: AccountKind::Cash,
         currency: base_currency,
         opening_balance: zero,
         archived: false,
-    })?;
-    repo.add_account(NewAccount {
+    })?.id;
+    let _investments = repo.add_account(NewAccount {
         name: "Investments".into(),
         kind: AccountKind::Investment,
         currency: base_currency,
         opening_balance: zero,
         archived: false,
-    })?;
+    })?.id;
 
-    // Starter budget and savings goal templates
+    // Starter budget allocations: overall cap + category-scoped allocations
     let budget_amount = Money::from_minor(100_000, base_currency);
     repo.add_budget(NewBudget {
         name: "Monthly Spending".into(),
@@ -203,12 +203,107 @@ pub fn seed_starter_template<R: Repository>(repo: &mut R, base_currency: Currenc
         scope: BudgetScope::AllSpending,
     })?;
 
+    let food_budget = Money::from_minor(40_000, base_currency);
+    repo.add_budget(NewBudget {
+        name: "Groceries & Dining".into(),
+        limit: food_budget,
+        period: Period::Monthly,
+        scope: BudgetScope::Categories(vec![food]),
+    })?;
+
+    let fun_budget = Money::from_minor(15_000, base_currency);
+    repo.add_budget(NewBudget {
+        name: "Fun & Entertainment".into(),
+        limit: fun_budget,
+        period: Period::Monthly,
+        scope: BudgetScope::Categories(vec![fun]),
+    })?;
+
+    // Starter goal templates: savings goal + debt paydown goal
     let goal_target = Money::from_minor(500_000, base_currency);
     repo.add_goal(NewGoal {
         name: "Emergency Fund".into(),
         kind: GoalKind::Saving,
         target: goal_target,
         deadline: Some(today + chrono::Duration::days(365)),
+    })?;
+
+    let debt_target = Money::from_minor(200_000, base_currency);
+    repo.add_goal(NewGoal {
+        name: "Credit Card Paydown".into(),
+        kind: GoalKind::Loan,
+        target: debt_target,
+        deadline: Some(today + chrono::Duration::days(180)),
+    })?;
+
+    // Paused recurring templates / subscriptions with future start dates (activate with 1 key: 'p' to mark paid)
+    let rent_date = today + chrono::Duration::days(15);
+    repo.add_transaction(NewTransaction {
+        account: checking,
+        category: Some(rent),
+        title: "Rent / Mortgage (Template)".into(),
+        note: "Monthly rent placeholder — press 'p' when paid #household".into(),
+        amount: Money::from_minor(-120_000, base_currency),
+        date: rent_date,
+        kind: TxKind::Normal,
+        status: TxStatus::Upcoming,
+        rate_to_base: None,
+        recurrence: Some(Recurrence::monthly(rent_date)),
+        tags: vec!["household".into(), "fixed".into()],
+        goal: None,
+    })?;
+
+    let internet_date = today + chrono::Duration::days(18);
+    repo.add_transaction(NewTransaction {
+        account: checking,
+        category: Some(internet),
+        title: "Internet Bill (Template)".into(),
+        note: "Internet subscription placeholder — press 'p' when paid #household #utility".into(),
+        amount: Money::from_minor(-6_000, base_currency),
+        date: internet_date,
+        kind: TxKind::Normal,
+        status: TxStatus::Upcoming,
+        rate_to_base: None,
+        recurrence: Some(Recurrence::monthly(internet_date)),
+        tags: vec!["household".into(), "utility".into()],
+        goal: None,
+    })?;
+
+    let stream_date = today + chrono::Duration::days(20);
+    repo.add_transaction(NewTransaction {
+        account: credit_card,
+        category: Some(streaming),
+        title: "Cloud / Streaming (Template)".into(),
+        note: "Streaming subscription placeholder (Netflix, Spotify, iCloud) #subscription".into(),
+        amount: Money::from_minor(-1_500, base_currency),
+        date: stream_date,
+        kind: TxKind::Normal,
+        status: TxStatus::Upcoming,
+        rate_to_base: None,
+        recurrence: Some(Recurrence::monthly(stream_date)),
+        tags: vec!["subscription".into()],
+        goal: None,
+    })?;
+
+    let tax_date = today + chrono::Duration::days(60);
+    repo.add_transaction(NewTransaction {
+        account: checking,
+        category: None,
+        title: "Tax Advisory & Filing (Template)".into(),
+        note: "Annual tax filing placeholder #tax-deductible".into(),
+        amount: Money::from_minor(-15_000, base_currency),
+        date: tax_date,
+        kind: TxKind::Normal,
+        status: TxStatus::Upcoming,
+        rate_to_base: None,
+        recurrence: Some(Recurrence {
+            every: 1,
+            unit: crate::recurrence::Unit::Year,
+            start: tax_date,
+            end: None,
+        }),
+        tags: vec!["tax-deductible".into()],
+        goal: None,
     })?;
 
     let settings = Settings {

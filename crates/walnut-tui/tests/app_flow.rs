@@ -643,10 +643,19 @@ fn cli_settings_command_print_get_set() {
     handle_command(cli_set_fiscal.command.unwrap(), repo4, None, &mut cfg, None).expect("run settings set fiscal");
     assert_eq!(cfg.general.fiscal_year_start, Some(4));
 
+    let cli_set_tags = Cli::try_parse_from(["walnut", "settings", "--set", "default_tags=tax,travel,groceries"]).expect("parse settings set tags");
+    let repo_tags = Box::new(MemoryRepo::new());
+    handle_command(cli_set_tags.command.unwrap(), repo_tags, None, &mut cfg, None).expect("run settings set tags");
+    assert_eq!(cfg.general.default_tags, Some(vec!["tax".into(), "travel".into(), "groceries".into()]));
+
     // Test --get key
     let cli_get_flow = Cli::try_parse_from(["walnut", "settings", "--get", "default_flow"]).expect("parse settings get flow");
     let repo5 = Box::new(MemoryRepo::new());
     handle_command(cli_get_flow.command.unwrap(), repo5, None, &mut cfg, None).expect("run settings get flow");
+
+    let cli_get_tags = Cli::try_parse_from(["walnut", "settings", "--get", "default_tags"]).expect("parse settings get tags");
+    let repo_get_tags = Box::new(MemoryRepo::new());
+    handle_command(cli_get_tags.command.unwrap(), repo_get_tags, None, &mut cfg, None).expect("run settings get tags");
 
     // Test plain walnut settings (in test environment, CARGO_PKG_NAME is present so prints summary)
     let cli_plain = Cli::try_parse_from(["walnut", "settings"]).expect("parse plain settings");
@@ -724,9 +733,14 @@ fn starter_template_seeds_clean_accounts_and_categories_without_transactions() {
     let mut repo = MemoryRepo::new();
     seed_starter_template(&mut repo, Currency::EUR, demo_today()).expect("seed starter template");
 
-    // Zero transactions
+    // Paused recurring templates seeded (all upcoming with future dates, zero paid/historical transactions)
     let txs = repo.transactions(&TxFilter::default()).expect("get txs");
-    assert_eq!(txs.len(), 0, "starter template must have zero transactions");
+    assert_eq!(txs.len(), 4, "starter template should have 4 recurring template placeholders");
+    for tx in &txs {
+        assert_eq!(tx.status, walnut_core::model::TxStatus::Upcoming);
+        assert!(tx.recurrence.is_some());
+        assert!(!tx.tags.is_empty());
+    }
 
     // Accounts seeded in EUR
     let accounts = repo.accounts().expect("get accounts");
@@ -748,14 +762,22 @@ fn starter_template_seeds_clean_accounts_and_categories_without_transactions() {
     assert!(categories.iter().any(|c| c.flow == walnut_core::model::Flow::Transfer));
     assert!(categories.iter().any(|c| c.flow == walnut_core::model::Flow::Investment));
 
-    // Starter budget & goal
+    // Starter budget allocations (AllSpending + Category-scoped)
     let budgets = repo.budgets().expect("get budgets");
-    assert_eq!(budgets.len(), 1);
-    assert_eq!(budgets[0].name, "Monthly Spending");
+    assert_eq!(budgets.len(), 3);
+    let b_names: Vec<&str> = budgets.iter().map(|b| b.name.as_str()).collect();
+    assert!(b_names.contains(&"Monthly Spending"));
+    assert!(b_names.contains(&"Groceries & Dining"));
+    assert!(b_names.contains(&"Fun & Entertainment"));
 
+    // Starter goal templates (Saving + Debt / Loan payoff)
     let goals = repo.goals().expect("get goals");
-    assert_eq!(goals.len(), 1);
-    assert_eq!(goals[0].name, "Emergency Fund");
+    assert_eq!(goals.len(), 2);
+    let g_names: Vec<&str> = goals.iter().map(|g| g.name.as_str()).collect();
+    assert!(g_names.contains(&"Emergency Fund"));
+    assert!(g_names.contains(&"Credit Card Paydown"));
+    assert!(goals.iter().any(|g| g.kind == walnut_core::model::GoalKind::Loan));
+    assert!(goals.iter().any(|g| g.kind == walnut_core::model::GoalKind::Saving));
 
     // Base currency saved
     let settings = repo.settings().expect("get settings");

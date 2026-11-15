@@ -38,16 +38,35 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     };
     let def_acc = app.config.general.default_account.clone().unwrap_or_else(|| "None".into());
     let def_cat = app.config.general.default_category.clone().unwrap_or_else(|| "None".into());
-    let rows: [(&str, String, bool); 6] = [
+    let def_flow = app.config.general.default_flow.clone().unwrap_or_else(|| "expense".into());
+    let date_fmt = app.config.formatting.date_format.clone();
+    let priv_mode = if app.config.ui.privacy_mode { "Enabled (Masked)" } else { "Disabled" };
+    let arch_mode = if app.config.ui.show_archived_accounts { "Shown" } else { "Hidden" };
+    let fiscal_month = match app.config.general.fiscal_year_start.unwrap_or(1) {
+        1 => "January (1)", 2 => "February (2)", 3 => "March (3)", 4 => "April (4)",
+        5 => "May (5)", 6 => "June (6)", 7 => "July (7)", 8 => "August (8)",
+        9 => "September (9)", 10 => "October (10)", 11 => "November (11)", 12 => "December (12)",
+        _ => "January (1)",
+    };
+
+    let rows: [(&str, String, bool); 11] = [
         ("Theme", data.settings.theme.clone(), true),
         ("Base currency", format!("{} · {}", base, base.info().name), true),
         ("Icon style", icon_name.to_string(), true),
         ("Exchange rates", if app.refreshing { "refreshing...".into() } else { format!("press Enter · {rates_note}") }, false),
         ("Default account", def_acc, true),
         ("Default category", def_cat, true),
+        ("Default flow type", def_flow, true),
+        ("Date format", date_fmt, true),
+        ("Privacy mode (F2/P)", priv_mode.to_string(), true),
+        ("Archived accounts (v)", arch_mode.to_string(), true),
+        ("Fiscal year start", fiscal_month.to_string(), true),
     ];
     for (i, (label, value, cyclic)) in rows.iter().enumerate() {
-        let y = inner.y + i as u16 * 3;
+        let y = inner.y + i as u16 * 2;
+        if y + 1 >= inner.bottom() {
+            break;
+        }
         let item = Rect::new(inner.x, y, inner.width, 2);
         if i == app.settings_sel {
             frame.render_widget(Block::new().style(theme.selected()), item);
@@ -61,7 +80,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
         frame.render_widget(Paragraph::new(Line::from(spans)), Rect::new(item.x + 1, y + 1, item.width, 1));
     }
     // live icon preview
-    let py = inner.y + rows.len() as u16 * 3;
+    let py = inner.y + rows.len() as u16 * 2 + 1;
     frame.render_widget(Paragraph::new(Line::styled("Icon preview", theme.muted())), Rect::new(inner.x + 1, py, inner.width, 1));
     let mut preview: Vec<Span> = Vec::new();
     for (cat, _) in data.category_tree().into_iter().filter(|(c, d)| *d == 0 && c.parent.is_none()).take(5) {

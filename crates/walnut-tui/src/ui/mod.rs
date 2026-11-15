@@ -94,7 +94,11 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &mut App) {
     let theme = &app.theme;
     let brand = " 🌰 Walnut ";
     let net = walnut_core::report::net_worth(&app.data.accounts, &app.data.transactions, &app.data.converter());
-    let right = format!(" net worth {net} ");
+    let right = if app.config.ui.privacy_mode {
+        " net worth •••••• ".to_string()
+    } else {
+        format!(" net worth {net} ")
+    };
 
     let mut spans = vec![Span::styled(brand, theme.title())];
     let mut x = area.x + Line::from(brand).width() as u16;
@@ -143,11 +147,16 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
             Span::styled(format!("{what} "), theme.muted()),
         ]
     };
-    let common = [("1-8", "tabs"), ("a", "add"), ("/", "search"), (":", "commands"), ("?", "help"), ("q", "quit")];
+    let mut common: Vec<(&str, &str)> = vec![("1-8", "tabs")];
+    if matches!(app.tab, Tab::Dashboard | Tab::Transactions) {
+        common.push(("a", "add"));
+    }
+    common.extend([("/", "search"), (":", "commands"), ("?", "help"), ("q", "quit")]);
+
     let tab_specific: &[(&str, &str)] = match app.tab {
         Tab::Transactions => &[("j/k", "move"), ("e", "edit"), ("d", "delete"), ("space", "mark"), ("f", "filter"), ("p", "pay")],
-        Tab::Accounts => &[("j/k", "select"), ("a", "add account"), ("e", "edit"), ("d", "delete")],
-        Tab::Categories => &[("j/k", "select"), ("a", "add category"), ("e", "edit"), ("d", "delete")],
+        Tab::Accounts => &[("j/k", "select"), ("a", "add account"), ("e", "edit"), ("d", "delete"), ("s", "sort"), ("v", "archived")],
+        Tab::Categories => &[("j/k", "select"), ("space", "expand/collapse"), ("a", "add category"), ("e", "edit"), ("d", "delete")],
         Tab::Budgets => &[("j/k", "select"), ("a", "add budget"), ("e", "edit"), ("d", "delete")],
         Tab::Goals => &[("j/k", "select"), ("a", "add goal"), ("e", "edit"), ("d", "delete")],
         Tab::Reports => &[("←/→", "range")],

@@ -41,6 +41,9 @@ pub struct GeneralConfig {
     pub database_path: Option<String>,
     pub default_account: Option<String>,
     pub default_category: Option<String>,
+    pub default_flow: Option<String>,
+    pub fiscal_year_start: Option<u8>,
+    pub account_sort: Option<String>,
 }
 
 impl Default for GeneralConfig {
@@ -56,6 +59,9 @@ impl Default for GeneralConfig {
             database_path: None,
             default_account: None,
             default_category: None,
+            default_flow: None,
+            fiscal_year_start: Some(1),
+            account_sort: Some("default".into()),
         }
     }
 }
@@ -93,6 +99,8 @@ pub struct UiConfig {
     pub page_step: usize,
     /// First day of the week: "monday" or "sunday"
     pub week_starts_on: String,
+    /// Whether to display archived accounts in the accounts list and dashboard
+    pub show_archived_accounts: bool,
 }
 
 impl Default for UiConfig {
@@ -102,6 +110,7 @@ impl Default for UiConfig {
             confirm_delete: true,
             page_step: 10,
             week_starts_on: "monday".into(),
+            show_archived_accounts: false,
         }
     }
 }
@@ -219,6 +228,10 @@ impl AppConfig {
             "database_path" => self.general.database_path = Some(value.to_string()),
             "default_account" => self.general.default_account = Some(value.to_string()),
             "default_category" => self.general.default_category = Some(value.to_string()),
+            "default_flow" => self.general.default_flow = Some(value.to_string()),
+            "fiscal_year_start" => self.general.fiscal_year_start = Some(value.parse().map_err(|_| "Expected month (1-12)")?),
+            "account_sort" => self.general.account_sort = Some(value.to_string()),
+            "show_archived_accounts" => self.ui.show_archived_accounts = value.parse().map_err(|_| "Expected boolean (true/false)")?,
             "number_format" => self.formatting.number_format = value.to_string(),
             "date_format" => self.formatting.date_format = value.to_string(),
             "show_cents" => self.formatting.show_cents = value.parse().map_err(|_| "Expected boolean (true/false)")?,
@@ -246,6 +259,10 @@ impl AppConfig {
             "database_path" => self.general.database_path.clone(),
             "default_account" => self.general.default_account.clone(),
             "default_category" => self.general.default_category.clone(),
+            "default_flow" => self.general.default_flow.clone(),
+            "fiscal_year_start" => self.general.fiscal_year_start.map(|m| m.to_string()),
+            "account_sort" => self.general.account_sort.clone(),
+            "show_archived_accounts" => Some(self.ui.show_archived_accounts.to_string()),
             "number_format" => Some(self.formatting.number_format.clone()),
             "date_format" => Some(self.formatting.date_format.clone()),
             "show_cents" => Some(self.formatting.show_cents.to_string()),

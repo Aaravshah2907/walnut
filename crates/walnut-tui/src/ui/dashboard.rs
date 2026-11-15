@@ -43,9 +43,13 @@ fn accounts(frame: &mut Frame, area: Rect, app: &App) {
     let conv = data.converter();
     let accounts: Vec<_> = data.accounts.iter().filter(|a| !a.archived).collect();
     let cells = Layout::horizontal(vec![Constraint::Ratio(1, accounts.len().max(1) as u32); accounts.len()]).split(area);
+    let is_private = app.config.ui.privacy_mode;
     for (i, (account, cell)) in accounts.iter().zip(cells.iter()).enumerate() {
         let balance = report::account_balance(account, &data.transactions);
-        let second = if account.currency != conv.base {
+        let bal_str = if is_private { "••••••".to_string() } else { balance.to_string() };
+        let second = if is_private {
+            Line::default()
+        } else if account.currency != conv.base {
             let base = conv.convert(balance).map(|m| m.to_string()).unwrap_or_else(|_| "no rate".into());
             Line::styled(format!("≈ {base}"), theme.muted())
         } else {
@@ -53,7 +57,7 @@ fn accounts(frame: &mut Frame, area: Rect, app: &App) {
         };
         let count = data.transactions.iter().filter(|t| t.account == account.id).count();
         let lines = vec![
-            Line::styled(balance.to_string(), theme.amount(balance.minor()).add_modifier(Modifier::BOLD)),
+            Line::styled(bal_str, theme.amount(balance.minor()).add_modifier(Modifier::BOLD)),
             second,
             Line::styled(format!("{:?} · {count} items", account.kind), theme.muted()),
         ];

@@ -35,7 +35,15 @@ fn kind_icon(kind: AccountKind) -> &'static str {
 fn draw_accounts_list(frame: &mut Frame, area: Rect, app: &App) {
     let (theme, data) = (&app.theme, &app.data);
     let conv = data.converter();
-    let block = panel(theme, "Accounts");
+    let show_archived = app.config.ui.show_archived_accounts;
+    let is_private = app.config.ui.privacy_mode;
+
+    let title = format!(
+        "Accounts · Sort: {} · Archived: {}",
+        app.account_sort.label(),
+        if show_archived { "Shown (v)" } else { "Hidden (v)" }
+    );
+    let block = panel(theme, &title);
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -49,26 +57,55 @@ fn draw_accounts_list(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    for (i, account) in data.accounts.iter().enumerate() {
+    let mut visible: Vec<&walnut_core::model::Account> = data
+        .accounts
+        .iter()
+        .filter(|a| show_archived || !a.archived)
+        .collect();
+
+    match app.account_sort {
+        crate::app::AccountSort::Default => {}
+        crate::app::AccountSort::BalanceDesc => {
+            visible.sort_by_key(|a| {
+                let bal = walnut_core::report::account_balance(a, &data.transactions);
+                -conv.convert(bal).map(|m| m.minor()).unwrap_or(bal.minor())
+            });
+        }
+        crate::app::AccountSort::Kind => {
+            visible.sort_by_key(|a| format!("{:?}", a.kind));
+        }
+        crate::app::AccountSort::Name => {
+            visible.sort_by_key(|a| a.name.to_lowercase());
+        }
+    }
+
+    for (i, account) in visible.iter().enumerate() {
         let y = inner.y + i as u16 * 4;
         if y + 3 > inner.bottom() {
             break;
         }
         let item = Rect::new(inner.x, y, inner.width, 3);
-        if i == app.account_sel {
+        let selected = app.account_sel == i || data.accounts.get(app.account_sel).is_some_and(|a| a.id == account.id);
+        if selected {
             frame.render_widget(Block::new().style(theme.selected()), item);
         }
 
         let balance = walnut_core::report::account_balance(account, &data.transactions);
         let icon = kind_icon(account.kind);
         let name_span = Span::styled(format!("{icon} {}", account.name), Style::new().add_modifier(Modifier::BOLD));
-        let bal_span = Span::styled(balance.to_string(), theme.amount(balance.minor()));
+        let bal_span = if is_private {
+            Span::styled("••••••", theme.muted())
+        } else {
+            Span::styled(balance.to_string(), theme.amount(balance.minor()))
+        };
         frame.render_widget(
             Paragraph::new(split_line(vec![name_span], vec![bal_span], item.width as usize)),
             Rect::new(item.x, y, item.width, 1),
         );
 
-        let conv_str = if account.currency != conv.base {
+        let conv_str = if is_private {
+            String::new()
+        } else if account.currency != conv.base {
             let base_equiv = conv.convert(balance).map(|m| m.to_string()).unwrap_or_else(|_| "-".into());
             format!("≈ {base_equiv}")
         } else {
@@ -147,11 +184,12 @@ fn draw_account_detail(frame: &mut Frame, area: Rect, app: &App) {
         Constraint::Percentage(25),
     ]).split(stats_area);
 
+    let is_private = app.config.ui.privacy_mode;
     let cards = [
-        ("Opening Balance", account.opening_balance.to_string(), theme.muted()),
-        ("Current Balance", balance.to_string(), theme.amount(balance.minor())),
-        ("Total Inflow", format!("+{inflow}"), Style::new().fg(theme.good)),
-        ("Total Outflow", format!("-{outflow}"), Style::new().fg(theme.warn)),
+        ("Opening Balance", if is_private { "••••••".into() } else { account.opening_balance.to_string() }, theme.muted()),
+        ("Current Balance", if is_private { "••••••".into() } else { balance.to_string() }, theme.amount(balance.minor())),
+        ("Total Inflow", if is_private { "••••••".into() } else { format!("+{inflow}") }, Style::new().fg(theme.good)),
+        ("Total Outflow", if is_private { "••••••".into() } else { format!("-{outflow}") }, Style::new().fg(theme.warn)),
     ];
 
     for ((label, val, style), cell) in cards.iter().zip(stat_cells.iter()) {
@@ -181,9 +219,10 @@ fn draw_account_detail(frame: &mut Frame, area: Rect, app: &App) {
         let mut left = vec![Span::styled(t.date.format("%Y-%m-%d  ").to_string(), theme.muted())];
         left.extend(category_spans(theme, data.category(t.category), data.settings.icon_style));
         left.push(Span::raw(format!("  {}", ellipsize(&t.title, 22))));
+        let amt_str = if is_private { "••••••".into() } else { t.amount.to_string() };
         lines.push(split_line(
             left,
-            vec![Span::styled(t.amount.to_string(), theme.amount(t.amount.minor()))],
+            vec![Span::styled(amt_str, theme.amount(t.amount.minor()))],
             tx_inner.width as usize,
         ));
     }

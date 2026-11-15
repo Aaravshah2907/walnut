@@ -72,10 +72,15 @@ pub fn open_accounts(data: &Dataset) -> Vec<&Account> {
 
 impl Form {
     pub fn new(data: &Dataset) -> Form {
-        Form::with_defaults(data, None, None)
+        Form::with_defaults(data, None, None, None)
     }
 
-    pub fn with_defaults(data: &Dataset, default_account: Option<&str>, default_category: Option<&str>) -> Form {
+    pub fn with_defaults(
+        data: &Dataset,
+        default_account: Option<&str>,
+        default_category: Option<&str>,
+        default_flow: Option<&str>,
+    ) -> Form {
         let accounts = open_accounts(data);
         let account_idx = default_account.and_then(|name| {
             accounts.iter().position(|a| a.name.eq_ignore_ascii_case(name) || a.id.0.to_string() == name)
@@ -85,10 +90,15 @@ impl Form {
             data.categories.iter().find(|c| c.name.eq_ignore_ascii_case(name) || c.id.0.to_string() == name).map(|c| c.id)
         });
 
+        let is_expense = match default_flow {
+            Some(f) if f.eq_ignore_ascii_case("income") => false,
+            _ => true,
+        };
+
         Form {
             editing: None,
             field: Field::Amount,
-            expense: true,
+            expense: is_expense,
             account: account_idx,
             category: cat_id,
             category_auto: false,

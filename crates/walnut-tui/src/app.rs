@@ -243,6 +243,25 @@ pub struct Hits {
 }
 
 // ANCHOR: app
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountSort {
+    Default,
+    BalanceDesc,
+    Kind,
+    Name,
+}
+
+impl AccountSort {
+    pub fn label(self) -> &'static str {
+        match self {
+            AccountSort::Default => "Default",
+            AccountSort::BalanceDesc => "Balance (High-Low)",
+            AccountSort::Kind => "Account Type",
+            AccountSort::Name => "Name (A-Z)",
+        }
+    }
+}
+
 pub struct App {
     pub repo: Box<dyn Repository>,
     pub data: Dataset,
@@ -253,7 +272,9 @@ pub struct App {
     pub tab: Tab,
     pub tx: TxView,
     pub account_sel: usize,
+    pub account_sort: AccountSort,
     pub category_sel: usize,
+    pub collapsed_categories: HashSet<CategoryId>,
     pub budget_sel: usize,
     pub goal_sel: usize,
     pub settings_sel: usize,
@@ -288,7 +309,9 @@ impl App {
                 marked: HashSet::new(),
             },
             account_sel: 0,
+            account_sort: AccountSort::Default,
             category_sel: 0,
+            collapsed_categories: HashSet::new(),
             budget_sel: 0,
             goal_sel: 0,
             settings_sel: 0,
@@ -494,7 +517,8 @@ impl App {
                     _ => {
                         let def_acc = self.config.general.default_account.as_deref();
                         let def_cat = self.config.general.default_category.as_deref();
-                        self.overlay = Overlay::Form(Box::new(Form::with_defaults(&self.data, def_acc, def_cat)));
+                        let def_flow = self.config.general.default_flow.as_deref();
+                        self.overlay = Overlay::Form(Box::new(Form::with_defaults(&self.data, def_acc, def_cat, def_flow)));
                     }
                 }
             }
@@ -521,6 +545,31 @@ impl App {
             Action::Undo => self.undo_last(),
             Action::Yank => self.yank_selected(),
             Action::OpenEditor => self.open_editor_for_note(),
+            Action::TogglePrivacy => {
+                self.config.ui.privacy_mode = !self.config.ui.privacy_mode;
+                let state = if self.config.ui.privacy_mode { "on" } else { "off" };
+                self.toast(format!("Privacy mode: {state}"));
+                let _ = self.config.save(None);
+            }
+            Action::ToggleArchived => {
+                self.config.ui.show_archived_accounts = !self.config.ui.show_archived_accounts;
+                let state = if self.config.ui.show_archived_accounts { "shown" } else { "hidden" };
+                self.toast(format!("Archived accounts: {state}"));
+                let _ = self.config.save(None);
+            }
+            Action::CycleSort => {
+                if self.tab == Tab::Accounts {
+                    self.account_sort = match self.account_sort {
+                        AccountSort::Default => AccountSort::BalanceDesc,
+                        AccountSort::BalanceDesc => AccountSort::Kind,
+                        AccountSort::Kind => AccountSort::Name,
+                        AccountSort::Name => AccountSort::Default,
+                    };
+                    self.config.general.account_sort = Some(format!("{:?}", self.account_sort).to_lowercase());
+                    let _ = self.config.save(None);
+                    self.toast(format!("Account sort: {}", self.account_sort.label()));
+                }
+            }
         }
     }
     // ANCHOR_END: dispatch
@@ -545,7 +594,7 @@ impl App {
             Tab::Categories => self.category_sel = step(self.category_sel, self.data.categories.len()),
             Tab::Budgets => self.budget_sel = step(self.budget_sel, self.data.budgets.len()),
             Tab::Goals => self.goal_sel = step(self.goal_sel, self.data.goals.len()),
-            Tab::Settings => self.settings_sel = step(self.settings_sel, 6),
+            Tab::Settings => self.settings_sel = step(self.settings_sel, 11),
             Tab::Dashboard => {
                 let count = self.data.accounts.iter().filter(|a| !a.archived).count();
                 if count > 0 {
@@ -619,6 +668,19 @@ impl App {
     }
 
     fn toggle_mark(&mut self) {
+        if self.tab == Tab::Categories {
+            if let Some(cat) = self.data.categories.get(self.category_sel) {
+                let has_children = self.data.categories.iter().any(|c| c.parent == Some(cat.id));
+                if has_children {
+                    if self.collapsed_categories.contains(&cat.id) {
+                        self.collapsed_categories.remove(&cat.id);
+                    } else {
+                        self.collapsed_categories.insert(cat.id);
+                    }
+                }
+            }
+            return;
+        }
         if self.tab != Tab::Transactions {
             return;
         }
@@ -669,6 +731,37 @@ impl App {
                 let now = options.iter().position(|opt| opt.as_deref() == self.config.general.default_category.as_deref()).unwrap_or(0);
                 let next = options[cycle(options.len(), now)].clone();
                 self.config.general.default_category = next;
+                let _ = self.config.save(None);
+                return;
+            }
+            6 => {
+                let flows = ["expense", "income", "investment", "transfer"];
+                let now = flows.iter().position(|f| *f == self.config.general.default_flow.as_deref().unwrap_or("expense")).unwrap_or(0);
+                self.config.general.default_flow = Some(flows[cycle(flows.len(), now)].to_string());
+                let _ = self.config.save(None);
+                return;
+            }
+            7 => {
+                let formats = ["YYYY-MM-DD", "DD/MM/YYYY", "MM/DD/YYYY"];
+                let now = formats.iter().position(|f| *f == self.config.formatting.date_format).unwrap_or(0);
+                self.config.formatting.date_format = formats[cycle(formats.len(), now)].to_string();
+                let _ = self.config.save(None);
+                return;
+            }
+            8 => {
+                self.config.ui.privacy_mode = !self.config.ui.privacy_mode;
+                let _ = self.config.save(None);
+                return;
+            }
+            9 => {
+                self.config.ui.show_archived_accounts = !self.config.ui.show_archived_accounts;
+                let _ = self.config.save(None);
+                return;
+            }
+            10 => {
+                let cur = self.config.general.fiscal_year_start.unwrap_or(1);
+                let next = ((cur as i32 - 1 + delta).rem_euclid(12) + 1) as u8;
+                self.config.general.fiscal_year_start = Some(next);
                 let _ = self.config.save(None);
                 return;
             }

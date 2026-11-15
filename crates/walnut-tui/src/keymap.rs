@@ -36,11 +36,14 @@ pub enum Action {
     Undo,
     Yank,
     OpenEditor,
+    TogglePrivacy,
+    ToggleArchived,
+    CycleSort,
 }
 
 impl Action {
     /// Stable names used in the config file (`[keys]` table).
-    pub const NAMED: [(&'static str, Action); 27] = [
+    pub const NAMED: [(&'static str, Action); 30] = [
         ("quit", Action::Quit), ("next_tab", Action::NextTab), ("prev_tab", Action::PrevTab),
         ("up", Action::Up), ("down", Action::Down), ("left", Action::Left), ("right", Action::Right),
         ("top", Action::Top), ("bottom", Action::Bottom), ("page_up", Action::PageUp), ("page_down", Action::PageDown),
@@ -50,6 +53,8 @@ impl Action {
         ("toggle_icons", Action::ToggleIcons), ("refresh_rates", Action::RefreshRates),
         ("mark_paid", Action::MarkPaid), ("undo", Action::Undo),
         ("yank", Action::Yank), ("open_editor", Action::OpenEditor),
+        ("toggle_privacy", Action::TogglePrivacy), ("toggle_archived", Action::ToggleArchived),
+        ("cycle_sort", Action::CycleSort),
     ];
 
     pub fn from_name(name: &str) -> Option<Action> {
@@ -88,6 +93,9 @@ impl Action {
             Action::Undo => "Undo last change",
             Action::Yank => "Yank / copy transaction details to clipboard",
             Action::OpenEditor => "Open external $EDITOR for note",
+            Action::TogglePrivacy => "Toggle privacy mode (mask amounts)",
+            Action::ToggleArchived => "Toggle showing archived accounts",
+            Action::CycleSort => "Cycle sorting order",
         }
     }
 }
@@ -202,6 +210,8 @@ impl Default for Keymap {
             ("f", Action::CycleFilter), ("t", Action::CycleTheme), ("i", Action::ToggleIcons),
             ("r", Action::RefreshRates), ("p", Action::MarkPaid), ("u", Action::Undo),
             ("y", Action::Yank), ("ctrl-e", Action::OpenEditor),
+            ("f2", Action::TogglePrivacy), ("P", Action::TogglePrivacy),
+            ("v", Action::ToggleArchived), ("s", Action::CycleSort),
         ];
         for (key, action) in table {
             km.bindings.push((KeyBinding::parse(key).expect("built-in key names are valid"), *action));

@@ -81,6 +81,9 @@ pub enum Commands {
 
     /// Manage savings and financial goals (list, add, edit, delete)
     Goal(GoalArgs),
+
+    /// Transfer funds between two accounts
+    Transfer(TransferArgs),
 }
 
 #[derive(Debug, Args)]
@@ -323,6 +326,10 @@ pub struct AccountDeleteArgs {
     /// Account ID or Name to delete
     #[arg(value_name = "ID_OR_NAME")]
     pub id_or_name: String,
+
+    /// Force deletion without confirmation prompt
+    #[arg(short, long)]
+    pub force: bool,
 }
 
 #[derive(Debug, Args)]
@@ -413,6 +420,10 @@ pub struct CategoryDeleteArgs {
     /// Category ID or Name to delete
     #[arg(value_name = "ID_OR_NAME")]
     pub id_or_name: String,
+
+    /// Force deletion without confirmation prompt
+    #[arg(short, long)]
+    pub force: bool,
 }
 
 #[derive(Debug, Args)]
@@ -586,6 +597,37 @@ pub struct SearchArgs {
     /// Maximum number of matching transactions to return
     #[arg(short, long, default_value_t = 10)]
     pub limit: usize,
+
+    /// Filter by flow: expense, income, investment, transfer
+    #[arg(short, long, value_enum)]
+    pub flow: Option<CliFlow>,
+
+    /// Filter by account name or ID
+    #[arg(short, long, value_name = "ACCOUNT")]
+    pub account: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct TransferArgs {
+    /// Source account (name or ID)
+    #[arg(short, long, value_name = "FROM_ACCOUNT")]
+    pub from: String,
+
+    /// Destination account (name or ID)
+    #[arg(short, long, value_name = "TO_ACCOUNT")]
+    pub to: String,
+
+    /// Amount to transfer (e.g. 250.00)
+    #[arg(short, long, value_name = "AMOUNT")]
+    pub amount: String,
+
+    /// Date in YYYY-MM-DD format (defaults to today)
+    #[arg(short, long, value_name = "YYYY-MM-DD")]
+    pub date: Option<String>,
+
+    /// Optional note or description
+    #[arg(short, long)]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Args)]

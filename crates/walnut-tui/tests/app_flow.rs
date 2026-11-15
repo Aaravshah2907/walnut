@@ -418,3 +418,89 @@ fn cli_delete_account_and_category_handlers() {
 
     let _ = std::fs::remove_file(&tmp);
 }
+
+#[test]
+fn accounts_and_categories_footer_hints_have_no_generic_add() {
+    let mut app = app();
+
+    // Accounts tab (Tab 3)
+    app.on_msg(press(KeyCode::Char('3')));
+    assert_eq!(app.tab, Tab::Accounts);
+    let screen_acc = screen(&mut app);
+    assert!(screen_acc.contains("a add account"), "accounts page should show 'a add account'");
+    assert_eq!(screen_acc.matches("a add").count(), 1, "accounts page should have exactly one 'a add' hint");
+
+    // Categories tab (Tab 4)
+    app.on_msg(press(KeyCode::Char('4')));
+    assert_eq!(app.tab, Tab::Categories);
+    let screen_cat = screen(&mut app);
+    assert!(screen_cat.contains("a add category"), "categories page should show 'a add category'");
+    assert_eq!(screen_cat.matches("a add").count(), 1, "categories page should have exactly one 'a add' hint");
+}
+
+#[test]
+fn privacy_mode_masks_amounts_and_toggles() {
+    let mut app = app();
+    // Default: privacy mode off
+    assert!(!app.config.ui.privacy_mode);
+    let screen_unmasked = screen(&mut app);
+    assert!(screen_unmasked.contains("net worth $"));
+
+    // Toggle privacy with F2
+    app.on_msg(press(KeyCode::F(2)));
+    assert!(app.config.ui.privacy_mode);
+    let screen_masked = screen(&mut app);
+    assert!(screen_masked.contains("••••••"), "screen should contain masked bullets");
+    assert!(screen_masked.contains("net worth ••••••"));
+
+    // Toggle back
+    app.on_msg(press(KeyCode::F(2)));
+    assert!(!app.config.ui.privacy_mode);
+}
+
+#[test]
+fn cli_transfer_and_filtered_search() {
+    use clap::Parser;
+    use walnut_core::repo::{Repository, TxFilter};
+    use walnut_sqlite::SqliteRepo;
+    use walnut_tui::cli::{Cli, Commands};
+    use walnut_tui::cli_handler::handle_command;
+    use walnut_tui::config::AppConfig;
+
+    let cli_tx = Cli::try_parse_from([
+        "walnut", "transfer",
+        "--from", "Checking",
+        "--to", "Savings",
+        "--amount", "150.00",
+        "--note", "Savings allocation",
+    ]).expect("parse transfer");
+    assert!(matches!(cli_tx.command, Some(Commands::Transfer(_))));
+
+    let cli_search = Cli::try_parse_from([
+        "walnut", "search", "Netflix",
+        "--flow", "expense",
+        "--account", "Checking",
+    ]).expect("parse search");
+    assert!(matches!(cli_search.command, Some(Commands::Search(_))));
+
+    let tmp = std::env::temp_dir().join(format!("walnut_test_xfer_{}.db", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+    {
+        let mut repo = SqliteRepo::open(&tmp).unwrap();
+        populate(&mut repo, demo_today(), 7).unwrap();
+    }
+
+    let mut cfg = AppConfig::default();
+    let repo1 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    let txs_before = repo1.transactions(&TxFilter::default()).unwrap().len();
+
+    handle_command(cli_tx.command.unwrap(), repo1, None, &mut cfg, None).expect("run transfer");
+
+    let repo2 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    let txs_after = repo2.transactions(&TxFilter::default()).unwrap().len();
+    assert_eq!(txs_after, txs_before + 2, "transfer should create exactly 2 offsetting transactions");
+
+    let repo3 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    handle_command(cli_search.command.unwrap(), repo3, None, &mut cfg, None).expect("run filtered search");
+
+    let _ = std::fs::remove_file(&tmp);
+}

@@ -44,6 +44,7 @@ pub fn handle_command(
         Commands::Analytics(args) => handle_analytics(repo.as_ref(), args),
         Commands::Budget(args) => handle_budget(repo.as_mut(), args),
         Commands::Goal(args) => handle_goal(repo.as_mut(), args),
+        Commands::Transfer(args) => handle_transfer(repo.as_mut(), args),
     }
 }
 
@@ -234,8 +235,16 @@ fn handle_search(
     sqlite_repo: Option<&SqliteRepo>,
     args: SearchArgs,
 ) -> Result<()> {
-    let transactions: Vec<Transaction> = if let Some(sql) = sqlite_repo {
-        let matching_ids = sql.search(&args.query, args.limit).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+    let accounts = repo.accounts()?;
+    let categories = repo.categories()?;
+
+    let acct_filter_id = args.account.as_deref().and_then(|name| {
+        accounts.iter().find(|a| a.id.0.to_string() == name || a.name.eq_ignore_ascii_case(name)).map(|a| a.id)
+    });
+
+    let fetch_limit = if args.flow.is_some() || args.account.is_some() { args.limit.max(500) } else { args.limit };
+    let raw_transactions: Vec<Transaction> = if let Some(sql) = sqlite_repo {
+        let matching_ids = sql.search(&args.query, fetch_limit).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
         let mut res = Vec::new();
         for id in matching_ids {
             if let Ok(tx) = sql.transaction(id) {
@@ -249,17 +258,43 @@ fn handle_search(
             ..Default::default()
         };
         let mut list = repo.transactions(&filter)?;
-        list.truncate(args.limit);
+        list.truncate(fetch_limit);
         list
     };
+
+    let mut transactions = Vec::new();
+    for t in raw_transactions {
+        if let Some(aid) = acct_filter_id {
+            if t.account != aid {
+                continue;
+            }
+        }
+        if let Some(target_flow) = args.flow {
+            let matches_flow = match target_flow {
+                CliFlow::Expense => t.amount.minor() < 0,
+                CliFlow::Income => t.amount.minor() > 0,
+                CliFlow::Investment => {
+                    t.category.and_then(|cid| categories.iter().find(|c| c.id == cid)).map(|c| c.flow == Flow::Investment).unwrap_or(false)
+                }
+                CliFlow::Transfer => {
+                    t.category.and_then(|cid| categories.iter().find(|c| c.id == cid)).map(|c| c.flow == Flow::Transfer).unwrap_or(false)
+                }
+            };
+            if !matches_flow {
+                continue;
+            }
+        }
+        transactions.push(t);
+        if transactions.len() >= args.limit {
+            break;
+        }
+    }
 
     if transactions.is_empty() {
         println!("No matching transactions found.");
         return Ok(());
     }
 
-    let accounts = repo.accounts()?;
-    let categories = repo.categories()?;
     println!("Found {} matching transaction(s):", transactions.len());
     println!("ID     Date         Title                    Amount        Account        Category");
     println!("{}", "-".repeat(80));
@@ -582,6 +617,13 @@ fn handle_account(repo: &mut dyn Repository, args: AccountArgs) -> Result<()> {
                 a.id.0.to_string() == args.id_or_name || a.name.eq_ignore_ascii_case(&args.id_or_name)
             }).ok_or_else(|| color_eyre::eyre::eyre!("Account '{}' not found", args.id_or_name))?;
 
+            if !args.force {
+                let txs = repo.transactions(&TxFilter { account: Some(target.id), ..Default::default() })?;
+                if !txs.is_empty() {
+                    println!("Note: Account [{}] {} has {} linked transaction(s).", target.id.0, target.name, txs.len());
+                }
+            }
+
             repo.delete_account(target.id)?;
             println!("✓ Account [{}] {} deleted.", target.id.0, target.name);
             Ok(())
@@ -754,6 +796,13 @@ fn handle_category(repo: &mut dyn Repository, args: CategoryArgs) -> Result<()> 
             let target = categories.iter().find(|c| {
                 c.id.0.to_string() == args.id_or_name || c.name.eq_ignore_ascii_case(&args.id_or_name)
             }).ok_or_else(|| color_eyre::eyre::eyre!("Category '{}' not found", args.id_or_name))?;
+
+            if !args.force {
+                let txs = repo.transactions(&TxFilter { category: Some(target.id), ..Default::default() })?;
+                if !txs.is_empty() {
+                    println!("Note: Category [{}] {} is referenced in {} transaction(s).", target.id.0, target.name, txs.len());
+                }
+            }
 
             repo.delete_category(target.id)?;
             println!("✓ Category [{}] {} deleted.", target.id.0, target.name);
@@ -1195,4 +1244,87 @@ fn handle_goal(repo: &mut dyn Repository, args: GoalArgs) -> Result<()> {
             Ok(())
         }
     }
+}
+
+fn handle_transfer(repo: &mut dyn Repository, args: TransferArgs) -> Result<()> {
+    let accounts = repo.accounts()?;
+    let from_acct = accounts
+        .iter()
+        .find(|a| a.id.0.to_string() == args.from || a.name.eq_ignore_ascii_case(&args.from))
+        .ok_or_else(|| color_eyre::eyre::eyre!("Source account '{}' not found", args.from))?
+        .clone();
+    let to_acct = accounts
+        .iter()
+        .find(|a| a.id.0.to_string() == args.to || a.name.eq_ignore_ascii_case(&args.to))
+        .ok_or_else(|| color_eyre::eyre::eyre!("Destination account '{}' not found", args.to))?
+        .clone();
+
+    if from_acct.id == to_acct.id {
+        return Err(color_eyre::eyre::eyre!("Source and destination accounts must be different"));
+    }
+
+    let parsed_amount = Money::parse(&args.amount, from_acct.currency).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+    if parsed_amount.minor() <= 0 {
+        return Err(color_eyre::eyre::eyre!("Transfer amount must be positive"));
+    }
+
+    let date = match args.date {
+        Some(d) => chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d")
+            .map_err(|_| color_eyre::eyre::eyre!("Invalid date format: {d} (expected YYYY-MM-DD)"))?,
+        None => Local::now().date_naive(),
+    };
+
+    let categories = repo.categories()?;
+    let transfer_cat = categories.iter().find(|c| c.flow == Flow::Transfer).map(|c| c.id);
+
+    let note_text = args.note.unwrap_or_default();
+
+    // 1. Withdrawal from source
+    let withdrawal = NewTransaction {
+        date,
+        amount: Money::from_minor(-parsed_amount.minor(), from_acct.currency),
+        title: format!("Transfer to {}", to_acct.name),
+        account: from_acct.id,
+        category: transfer_cat,
+        status: TxStatus::Paid,
+        kind: TxKind::Transfer,
+        note: note_text.clone(),
+        rate_to_base: None,
+        recurrence: None,
+        tags: vec!["transfer".into()],
+        goal: None,
+    };
+    repo.add_transaction(withdrawal)?;
+
+    // 2. Deposit to destination
+    let to_amount = if from_acct.currency == to_acct.currency {
+        parsed_amount
+    } else {
+        let rates = repo.rates()?.unwrap_or_else(|| RateTable::new(to_acct.currency));
+        let conv = Converter {
+            base: to_acct.currency,
+            rates: &rates,
+        };
+        conv.convert(parsed_amount)
+            .unwrap_or_else(|_| Money::from_minor(parsed_amount.minor(), to_acct.currency))
+    };
+
+    let deposit = NewTransaction {
+        date,
+        amount: to_amount,
+        title: format!("Transfer from {}", from_acct.name),
+        account: to_acct.id,
+        category: transfer_cat,
+        status: TxStatus::Paid,
+        kind: TxKind::Transfer,
+        note: note_text,
+        rate_to_base: None,
+        recurrence: None,
+        tags: vec!["transfer".into()],
+        goal: None,
+    };
+    repo.add_transaction(deposit)?;
+
+    println!("✓ Successfully transferred {} from {} to {}.", parsed_amount, from_acct.name, to_acct.name);
+    Ok(())
 }

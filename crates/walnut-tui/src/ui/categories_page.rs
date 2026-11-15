@@ -44,9 +44,25 @@ fn draw_categories_list(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    // Category tree with depth levels
+    // Filtered category tree with collapse tracking
+    let mut visible: Vec<(&walnut_core::model::Category, usize)> = Vec::new();
     let tree = data.category_tree();
-    for (i, (cat, depth)) in tree.iter().enumerate() {
+    for (cat, depth) in &tree {
+        let mut cur = cat.parent;
+        let mut hidden = false;
+        while let Some(pid) = cur {
+            if app.collapsed_categories.contains(&pid) {
+                hidden = true;
+                break;
+            }
+            cur = data.categories.iter().find(|c| c.id == pid).and_then(|c| c.parent);
+        }
+        if !hidden {
+            visible.push((*cat, *depth));
+        }
+    }
+
+    for (i, (cat, depth)) in visible.iter().enumerate() {
         let y = inner.y + i as u16 * 2;
         if y + 1 > inner.bottom() {
             break;
@@ -57,17 +73,24 @@ fn draw_categories_list(frame: &mut Frame, area: Rect, app: &App) {
             frame.render_widget(Block::new().style(theme.selected()), item);
         }
 
+        let has_children = data.categories.iter().any(|c| c.parent == Some(cat.id));
+        let fold = if has_children {
+            if app.collapsed_categories.contains(&cat.id) { "▶ " } else { "▼ " }
+        } else {
+            "  "
+        };
+
         let indent = if *depth == 0 {
             "".to_string()
         } else {
-            format!("{}└─ ", "  ".repeat(*depth - 1))
+            format!("{}└─", "  ".repeat(*depth - 1))
         };
 
         let (badge_text, badge_style) = flow_badge(cat.flow, theme);
         let count = data.transactions.iter().filter(|t| t.category == Some(cat.id)).count();
 
         let left = vec![
-            Span::styled(indent, theme.muted()),
+            Span::styled(format!("{indent}{fold}"), theme.muted()),
             Span::raw(format!("{} ", cat.icon.emoji)),
             Span::styled(cat.name.clone(), Style::new().add_modifier(Modifier::BOLD)),
         ];
@@ -113,6 +136,20 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
     };
 
     let (badge_text, badge_style) = flow_badge(cat.flow, theme);
+    let tracking_budget = data.budgets.iter().find(|b| match &b.scope {
+        walnut_core::model::BudgetScope::AllSpending => true,
+        walnut_core::model::BudgetScope::Categories(cats) => cats.contains(&cat.id),
+        walnut_core::model::BudgetScope::Added(_) => false,
+    });
+    let budget_span = match tracking_budget {
+        Some(b) => {
+            let prog = b.progress(&data.transactions, &data.categories, &conv, data.today);
+            let pct = (prog.fraction * 100.0) as u32;
+            Span::styled(format!("{} ({}%)", b.name, pct), if pct > 100 { Style::new().fg(theme.warn) } else { Style::new().fg(theme.good) })
+        }
+        None => Span::styled("none", theme.muted()),
+    };
+
     let head_line = Line::from(vec![
         Span::raw(format!("{} ", cat.icon.emoji)),
         Span::styled(format!("{}   ", cat.name), Style::new().add_modifier(Modifier::BOLD)),
@@ -120,8 +157,8 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
         Span::styled(format!("{badge_text:?}   "), badge_style.add_modifier(Modifier::BOLD)),
         Span::styled("Parent: ", theme.muted()),
         Span::styled(format!("{parent_name}   "), Style::new().add_modifier(Modifier::BOLD)),
-        Span::styled("Color: ", theme.muted()),
-        Span::styled(cat.color.to_hex(), Style::new().fg(ratatui::style::Color::Rgb(cat.color.0, cat.color.1, cat.color.2))),
+        Span::styled("Budget: ", theme.muted()),
+        budget_span,
     ]);
     frame.render_widget(Paragraph::new(head_line), head);
 
@@ -144,6 +181,7 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
 
     let total_money = Money::from_minor(total_minor, conv.base);
     let month_money = Money::from_minor(this_month_minor, conv.base);
+    let is_private = app.config.ui.privacy_mode;
 
     let stat_cells = Layout::horizontal([
         Constraint::Percentage(33),
@@ -152,8 +190,8 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
     ]).split(stats_area);
 
     let cards = [
-        ("Current Month", month_money.to_string(), Style::new().fg(theme.accent)),
-        ("All-Time Total", total_money.to_string(), theme.muted()),
+        ("Current Month", if is_private { "••••••".into() } else { month_money.to_string() }, Style::new().fg(theme.accent)),
+        ("All-Time Total", if is_private { "••••••".into() } else { total_money.to_string() }, theme.muted()),
         ("Recorded Transactions", cat_txs.len().to_string(), Style::new().fg(theme.text)),
     ];
 
@@ -187,9 +225,10 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
             Span::styled(format!("{acc_name}  "), theme.muted()),
             Span::raw(ellipsize(&t.title, 24)),
         ];
+        let amt_str = if is_private { "••••••".into() } else { t.amount.to_string() };
         lines.push(split_line(
             left,
-            vec![Span::styled(t.amount.to_string(), theme.amount(t.amount.minor()))],
+            vec![Span::styled(amt_str, theme.amount(t.amount.minor()))],
             tx_inner.width as usize,
         ));
     }

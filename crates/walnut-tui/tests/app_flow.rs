@@ -850,6 +850,118 @@ fn executing_transfer_creates_both_withdrawal_and_deposit() {
     assert!(deposit.tags.iter().any(|t| t == "transfer"));
 }
 
+#[test]
+fn transfer_validation_fails_when_source_and_dest_account_are_same() {
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('T')));
+    let Overlay::Form(ref mut form) = app.overlay else { panic!("expected form") };
+    // Force transfer_account to match account
+    form.transfer_account = form.account;
+    type_text(&mut app, "100.00");
+    app.on_msg(press(KeyCode::Enter));
+
+    let Overlay::Form(ref form) = app.overlay else { panic!("form should stay open on validation failure") };
+    assert_eq!(form.field, walnut_tui::form::Field::TransferTo);
+    assert!(form.errors.0.iter().any(|e| e.field == "transfer_to"));
+}
+
+#[test]
+fn recurring_filter_and_palette_commands() {
+    let mut app = app();
+
+    // Palette filter command
+    app.on_msg(press(KeyCode::Char(':')));
+    assert!(matches!(app.overlay, Overlay::Palette(_)));
+    type_text(&mut app, "Recurring schedules");
+    app.on_msg(press(KeyCode::Enter));
+
+    assert_eq!(app.tx.filter, walnut_tui::app::FlowFilter::Recurring);
+    assert_eq!(app.tab, Tab::Transactions);
+    let visible = app.visible_txs();
+    assert!(!visible.is_empty(), "sample data has recurring transactions");
+    for t in visible {
+        assert!(t.recurrence.is_some(), "all visible txs in recurring filter must have recurrence");
+    }
+
+    // Cycling filter loops through All -> Expense -> Income -> Upcoming -> Recurring -> All
+    app.on_msg(press(KeyCode::Char('f')));
+    assert_eq!(app.tx.filter, walnut_tui::app::FlowFilter::All);
+    app.on_msg(press(KeyCode::Char('f')));
+    assert_eq!(app.tx.filter, walnut_tui::app::FlowFilter::Expense);
+    app.on_msg(press(KeyCode::Char('f')));
+    assert_eq!(app.tx.filter, walnut_tui::app::FlowFilter::Income);
+    app.on_msg(press(KeyCode::Char('f')));
+    assert_eq!(app.tx.filter, walnut_tui::app::FlowFilter::Upcoming);
+    app.on_msg(press(KeyCode::Char('f')));
+    assert_eq!(app.tx.filter, walnut_tui::app::FlowFilter::Recurring);
+}
+
+#[test]
+fn editing_recurring_transaction_preserves_past_occurrences_with_old_amount() {
+    use walnut_core::model::{NewTransaction, TxKind, TxStatus};
+    use walnut_core::money::Money;
+    use walnut_core::recurrence::Recurrence;
+    use chrono::NaiveDate;
+
+    let mut app = app();
+    app.tab = Tab::Transactions;
+    let acct = app.data.accounts[0].id;
+    let base = app.data.settings.base_currency;
+
+    // Add a monthly recurring rent transaction starting 2026-01-01 for $1000
+    let start_date = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+    let initial_rent = NewTransaction {
+        account: acct,
+        category: None,
+        title: "Apartment Rent".into(),
+        note: "Old rent rate".into(),
+        amount: Money::from_minor(-100000, base),
+        date: start_date,
+        kind: TxKind::Normal,
+        status: TxStatus::Paid,
+        rate_to_base: None,
+        recurrence: Some(Recurrence::monthly(start_date)),
+        tags: vec![],
+        goal: None,
+    };
+    let rent_tx = app.repo.add_transaction(initial_rent).expect("add rent tx");
+    app.reload();
+
+    // Select this recurring transaction
+    let idx = app.visible_txs().iter().position(|t| t.id == rent_tx.id).expect("find rent tx");
+    app.tx.table.select(Some(idx));
+
+    // Open edit form
+    app.on_msg(press(KeyCode::Char('e')));
+    let Overlay::Form(ref mut form) = app.overlay else { panic!("expected form") };
+    assert_eq!(form.recurrence, walnut_tui::form::RecurrenceFreq::Monthly);
+
+    // Change amount to 1200.00 and effective date to 2026-06-01
+    form.amount = walnut_tui::widgets::input::InputState::new("1200.00");
+    form.date = walnut_tui::widgets::input::InputState::new("2026-06-01");
+    app.on_msg(press(KeyCode::Enter));
+
+    assert!(matches!(app.overlay, Overlay::None), "form should close on save");
+
+    // All previous months (Jan, Feb, Mar, Apr, May 2026) must now exist in transactions at $1000 with recurrence: None
+    let all_rent_txs: Vec<_> = app.data.transactions.iter().filter(|t| t.title == "Apartment Rent").collect();
+    // 5 historical months + 1 updated schedule starting in June = 6 transactions
+    assert_eq!(all_rent_txs.len(), 6);
+
+    let jan = all_rent_txs.iter().find(|t| t.date == NaiveDate::from_ymd_opt(2026, 1, 1).unwrap()).unwrap();
+    assert_eq!(jan.amount.minor(), -100000, "January rent should stay $1000");
+    assert!(jan.recurrence.is_none(), "January rent should be a frozen one-off");
+
+    let may = all_rent_txs.iter().find(|t| t.date == NaiveDate::from_ymd_opt(2026, 5, 1).unwrap()).unwrap();
+    assert_eq!(may.amount.minor(), -100000, "May rent should stay $1000");
+    assert!(may.recurrence.is_none(), "May rent should be a frozen one-off");
+
+    let june = all_rent_txs.iter().find(|t| t.date == NaiveDate::from_ymd_opt(2026, 6, 1).unwrap()).unwrap();
+    assert_eq!(june.amount.minor(), -120000, "June rent should be increased to $1200");
+    assert!(june.recurrence.is_some(), "June rent should be the active recurring schedule");
+    assert_eq!(june.id, rent_tx.id, "The original recurring transaction continues from the new date");
+}
+
 
 
 

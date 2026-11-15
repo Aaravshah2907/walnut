@@ -23,6 +23,7 @@ pub enum Field {
     Date,
     Title,
     Category,
+    Recurrence,
     Note,
     Rate,
 }
@@ -37,6 +38,7 @@ impl Field {
             Field::Date => "Date",
             Field::Title => "Title",
             Field::Category => "Category",
+            Field::Recurrence => "Repeat",
             Field::Note => "Note",
             Field::Rate => "Rate to base",
         }
@@ -52,8 +54,72 @@ impl Field {
             Field::Date => "date",
             Field::Title => "title",
             Field::Category => "category",
+            Field::Recurrence => "recurrence",
             Field::Note => "note",
             Field::Rate => "rate",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RecurrenceFreq {
+    #[default]
+    None,
+    Monthly,
+    BiWeekly,
+    Weekly,
+    Quarterly,
+    Yearly,
+    Daily,
+}
+
+impl RecurrenceFreq {
+    pub const ALL: [RecurrenceFreq; 7] = [
+        RecurrenceFreq::None,
+        RecurrenceFreq::Monthly,
+        RecurrenceFreq::BiWeekly,
+        RecurrenceFreq::Weekly,
+        RecurrenceFreq::Quarterly,
+        RecurrenceFreq::Yearly,
+        RecurrenceFreq::Daily,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            RecurrenceFreq::None => "One-off",
+            RecurrenceFreq::Monthly => "Monthly",
+            RecurrenceFreq::BiWeekly => "Bi-weekly",
+            RecurrenceFreq::Weekly => "Weekly",
+            RecurrenceFreq::Quarterly => "Quarterly",
+            RecurrenceFreq::Yearly => "Yearly",
+            RecurrenceFreq::Daily => "Daily",
+        }
+    }
+
+    pub fn to_recurrence(self, start: chrono::NaiveDate) -> Option<walnut_core::recurrence::Recurrence> {
+        use walnut_core::recurrence::{Recurrence, Unit};
+        match self {
+            RecurrenceFreq::None => None,
+            RecurrenceFreq::Monthly => Some(Recurrence { every: 1, unit: Unit::Month, start, end: None }),
+            RecurrenceFreq::BiWeekly => Some(Recurrence { every: 2, unit: Unit::Week, start, end: None }),
+            RecurrenceFreq::Weekly => Some(Recurrence { every: 1, unit: Unit::Week, start, end: None }),
+            RecurrenceFreq::Quarterly => Some(Recurrence { every: 3, unit: Unit::Month, start, end: None }),
+            RecurrenceFreq::Yearly => Some(Recurrence { every: 1, unit: Unit::Year, start, end: None }),
+            RecurrenceFreq::Daily => Some(Recurrence { every: 1, unit: Unit::Day, start, end: None }),
+        }
+    }
+
+    pub fn from_recurrence(rec: Option<&walnut_core::recurrence::Recurrence>) -> Self {
+        use walnut_core::recurrence::Unit;
+        let Some(r) = rec else { return RecurrenceFreq::None };
+        match (r.every, r.unit) {
+            (1, Unit::Month) => RecurrenceFreq::Monthly,
+            (2, Unit::Week) => RecurrenceFreq::BiWeekly,
+            (1, Unit::Week) => RecurrenceFreq::Weekly,
+            (3, Unit::Month) => RecurrenceFreq::Quarterly,
+            (1, Unit::Year) => RecurrenceFreq::Yearly,
+            (1, Unit::Day) => RecurrenceFreq::Daily,
+            _ => RecurrenceFreq::Monthly,
         }
     }
 }
@@ -70,6 +136,7 @@ pub struct Form {
     pub category: Option<CategoryId>,
     /// true while the category was filled in by the title rules (shown as "auto")
     pub category_auto: bool,
+    pub recurrence: RecurrenceFreq,
     pub amount: InputState,
     pub date: InputState,
     pub title: InputState,
@@ -136,6 +203,7 @@ impl Form {
             transfer_account: transfer_idx,
             category: cat_id,
             category_auto: false,
+            recurrence: RecurrenceFreq::None,
             amount: InputState::default(),
             date: InputState::new(&data.today.format("%Y-%m-%d").to_string()),
             title: InputState::new(&title_text),
@@ -158,15 +226,22 @@ impl Form {
         } else {
             FormKind::Income
         };
+        let acc_idx = accounts.iter().position(|a| a.id == tx.account).unwrap_or(0);
+        let transfer_idx = if accounts.len() > 1 {
+            if acc_idx == 0 { 1 } else { 0 }
+        } else {
+            0
+        };
         Form {
             editing: Some(tx.clone()),
             field: Field::Title,
             kind,
             expense: tx.amount.is_negative(),
-            account: accounts.iter().position(|a| a.id == tx.account).unwrap_or(0),
-            transfer_account: 0,
+            account: acc_idx,
+            transfer_account: transfer_idx,
             category: tx.category,
             category_auto: false,
+            recurrence: RecurrenceFreq::from_recurrence(tx.recurrence.as_ref()),
             amount: InputState::new(&amount),
             date: InputState::new(&tx.date.format("%Y-%m-%d").to_string()),
             title: InputState::new(&tx.title),
@@ -211,9 +286,18 @@ impl Form {
                 self.title = InputState::default();
             }
         }
+        if self.is_transfer(data) {
+            self.recurrence = RecurrenceFreq::None;
+        }
         if !self.fields(data).contains(&self.field) {
             self.field = Field::Kind;
         }
+    }
+
+    pub fn cycle_recurrence(&mut self, delta: i32) {
+        let all = RecurrenceFreq::ALL;
+        let at = all.iter().position(|r| *r == self.recurrence).unwrap_or(0) as i32;
+        self.recurrence = all[(at + delta).rem_euclid(all.len() as i32) as usize];
     }
 
     pub fn selected_transfer_account<'a>(&self, data: &'a Dataset) -> Option<&'a Account> {
@@ -221,11 +305,7 @@ impl Form {
         if open.is_empty() {
             return None;
         }
-        let target_idx = if self.transfer_account == self.account && open.len() > 1 {
-            (self.account + 1) % open.len()
-        } else {
-            self.transfer_account % open.len()
-        };
+        let target_idx = self.transfer_account % open.len();
         open.get(target_idx).copied()
     }
 
@@ -263,15 +343,32 @@ impl Form {
     }
 
     pub fn fields(&self, data: &Dataset) -> Vec<Field> {
-        let mut f = vec![Field::Kind, Field::Account];
-        if self.is_transfer(data) && open_accounts(data).len() > 1 {
-            f.push(Field::TransferTo);
+        if self.is_transfer(data) {
+            vec![
+                Field::Kind,
+                Field::Account,
+                Field::TransferTo,
+                Field::Amount,
+                Field::Date,
+                Field::Title,
+                Field::Note,
+            ]
+        } else {
+            let mut f = vec![
+                Field::Kind,
+                Field::Account,
+                Field::Amount,
+                Field::Date,
+                Field::Title,
+                Field::Category,
+                Field::Recurrence,
+                Field::Note,
+            ];
+            if self.needs_rate(data) {
+                f.push(Field::Rate);
+            }
+            f
         }
-        f.extend([Field::Amount, Field::Date, Field::Title, Field::Category, Field::Note]);
-        if self.needs_rate(data) {
-            f.push(Field::Rate);
-        }
-        f
     }
 
     pub fn move_focus(&mut self, data: &Dataset, delta: i32) {
@@ -807,5 +904,61 @@ mod tests {
         assert!(!form.is_transfer(&data));
         assert_eq!(form.category, None);
         assert_eq!(form.title.value(), "");
+    }
+
+    #[test]
+    fn transfer_fields_only_contain_accounts_amount_date_title_note() {
+        let data = sample_dataset();
+        let form = Form::new_transfer(&data);
+        let fields = form.fields(&data);
+        assert_eq!(
+            fields,
+            vec![
+                Field::Kind,
+                Field::Account,
+                Field::TransferTo,
+                Field::Amount,
+                Field::Date,
+                Field::Title,
+                Field::Note
+            ]
+        );
+        assert!(!fields.contains(&Field::Category));
+        assert!(!fields.contains(&Field::Recurrence));
+        assert!(!fields.contains(&Field::Rate));
+    }
+
+    #[test]
+    fn standard_fields_include_category_and_recurrence() {
+        let data = sample_dataset();
+        let mut form = Form::new(&data);
+        let fields = form.fields(&data);
+        assert!(fields.contains(&Field::Category));
+        assert!(fields.contains(&Field::Recurrence));
+        assert!(!fields.contains(&Field::TransferTo));
+
+        assert_eq!(form.recurrence, RecurrenceFreq::None);
+        form.cycle_recurrence(1);
+        assert_eq!(form.recurrence, RecurrenceFreq::Monthly);
+        form.cycle_recurrence(1);
+        assert_eq!(form.recurrence, RecurrenceFreq::BiWeekly);
+        form.cycle_recurrence(-2);
+        assert_eq!(form.recurrence, RecurrenceFreq::None);
+    }
+
+    #[test]
+    fn recurrence_freq_converts_round_trip() {
+        let date = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        let monthly = RecurrenceFreq::Monthly.to_recurrence(date).unwrap();
+        assert_eq!(monthly.every, 1);
+        assert_eq!(monthly.unit, walnut_core::recurrence::Unit::Month);
+        assert_eq!(RecurrenceFreq::from_recurrence(Some(&monthly)), RecurrenceFreq::Monthly);
+
+        let biweekly = RecurrenceFreq::BiWeekly.to_recurrence(date).unwrap();
+        assert_eq!(biweekly.every, 2);
+        assert_eq!(biweekly.unit, walnut_core::recurrence::Unit::Week);
+        assert_eq!(RecurrenceFreq::from_recurrence(Some(&biweekly)), RecurrenceFreq::BiWeekly);
+
+        assert_eq!(RecurrenceFreq::from_recurrence(None), RecurrenceFreq::None);
     }
 }

@@ -193,7 +193,12 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
         let y = inner.y + 1 + i as u16 * 2;
         let focused = *field == form.field;
         let label_style = if focused { Style::new().fg(theme.accent).add_modifier(Modifier::BOLD) } else { theme.muted() };
-        frame.render_widget(Paragraph::new(Span::styled(field.label(), label_style)), Rect::new(inner.x + 1, y, 14, 1));
+        let label_text = match field {
+            Field::Account if form.is_transfer(data) => "From account",
+            Field::TransferTo => "To account",
+            f => f.label(),
+        };
+        frame.render_widget(Paragraph::new(Span::styled(label_text, label_style)), Rect::new(inner.x + 1, y, 14, 1));
         let slot = Rect::new(value_x, y, value_w, 1);
 
         let mut text_input = |state: &crate::widgets::input::InputState, suffix: Span<'static>| {
@@ -258,6 +263,17 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
                 }
                 frame.render_widget(Paragraph::new(Line::from(spans)), slot);
             }
+            Field::Recurrence => {
+                let rec_label = form.recurrence.label();
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![
+                        Span::styled("◀ ", theme.muted()),
+                        Span::styled(rec_label, Style::new().add_modifier(Modifier::BOLD)),
+                        Span::styled(" ▶", theme.muted()),
+                    ])),
+                    slot,
+                );
+            }
         }
         // error (red) or a hint (muted) under the field
         let under = Rect::new(value_x, y + 1, inner.width.saturating_sub(16), 1);
@@ -265,7 +281,7 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
             frame.render_widget(Paragraph::new(Span::styled(format!("✗ {message}"), Style::new().fg(theme.bad))), under);
         } else if focused {
             let hint = match field {
-                Field::Kind | Field::Account | Field::TransferTo | Field::Category => "← → to change",
+                Field::Kind | Field::Account | Field::TransferTo | Field::Category | Field::Recurrence => "← → to change",
                 Field::Amount => "e.g. 12.50 (no sign needed)",
                 Field::Date => "YYYY-MM-DD; a future date makes it an upcoming item",
                 Field::Title => "known titles pick a category for you",

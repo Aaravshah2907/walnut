@@ -97,6 +97,7 @@ pub enum FlowFilter {
     Expense,
     Income,
     Upcoming,
+    Recurring,
 }
 
 impl FlowFilter {
@@ -105,7 +106,8 @@ impl FlowFilter {
             FlowFilter::All => FlowFilter::Expense,
             FlowFilter::Expense => FlowFilter::Income,
             FlowFilter::Income => FlowFilter::Upcoming,
-            FlowFilter::Upcoming => FlowFilter::All,
+            FlowFilter::Upcoming => FlowFilter::Recurring,
+            FlowFilter::Recurring => FlowFilter::All,
         }
     }
 
@@ -115,6 +117,7 @@ impl FlowFilter {
             FlowFilter::Expense => "expenses",
             FlowFilter::Income => "income",
             FlowFilter::Upcoming => "upcoming",
+            FlowFilter::Recurring => "recurring",
         }
     }
 
@@ -124,6 +127,7 @@ impl FlowFilter {
             FlowFilter::Expense => tx.amount.is_negative() && tx.status == TxStatus::Paid,
             FlowFilter::Income => !tx.amount.is_negative() && tx.status == TxStatus::Paid,
             FlowFilter::Upcoming => tx.status == TxStatus::Upcoming,
+            FlowFilter::Recurring => tx.recurrence.is_some(),
         }
     }
 }
@@ -201,6 +205,7 @@ pub struct CategoryPicker {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Do(Action),
+    Filter(FlowFilter),
     BulkCategory,
     BrowseImportCsv,
     BrowseImportJson,
@@ -1042,6 +1047,7 @@ impl App {
                     Field::Account => form.cycle_account(&self.data, delta),
                     Field::TransferTo => form.cycle_transfer_account(&self.data, delta),
                     Field::Category => form.cycle_category(&self.data, delta),
+                    Field::Recurrence => form.cycle_recurrence(delta),
                     _ => {
                         if let Some(input) = form.input_mut() {
                             if delta < 0 { input.left() } else { input.right() }
@@ -1050,6 +1056,7 @@ impl App {
                 }
             }
             KeyCode::Char(' ') if field == Field::Kind => form.cycle_kind(&self.data, 1),
+            KeyCode::Char(' ') if field == Field::Recurrence => form.cycle_recurrence(1),
             KeyCode::Char('e') if ctrl => {
                 self.overlay = Overlay::Form(form);
                 self.open_editor_for_note();
@@ -1117,22 +1124,83 @@ impl App {
         let source_account = form.selected_account(&self.data).cloned();
         let dest_account = form.selected_transfer_account(&self.data).cloned();
         if is_transfer {
+            let same_account = match (&source_account, &dest_account) {
+                (Some(s), Some(d)) => s.id == d.id,
+                _ => true,
+            };
+            if same_account {
+                form.field = Field::TransferTo;
+                form.errors.0.push(walnut_core::validate::FieldError {
+                    field: "transfer_to",
+                    code: walnut_core::validate::Code::Required,
+                    message: "Destination account must be different from source account".into(),
+                });
+                return Some(form);
+            }
             new.kind = walnut_core::model::TxKind::Transfer;
+            new.recurrence = None;
             if !new.tags.iter().any(|t| t == "transfer") {
                 new.tags.push("transfer".into());
             }
             if new.category.is_none() {
                 new.category = self.data.categories.iter().find(|c| c.flow == walnut_core::model::Flow::Transfer).map(|c| c.id);
             }
+        } else {
+            new.recurrence = form.recurrence.to_recurrence(new.date);
         }
         let title = new.title.clone();
         let category = new.category;
         let result = match &form.editing {
             Some(old) => {
-                new.kind = old.kind;
-                new.recurrence = old.recurrence;
+                new.kind = if is_transfer { walnut_core::model::TxKind::Transfer } else { old.kind };
                 new.tags = old.tags.clone();
                 new.goal = old.goal;
+
+                // When editing a recurring transaction, preserve/materialize prior occurrences
+                // up to `new.date - 1` as frozen one-offs with the old amount so past history is unaffected.
+                if let Some(old_rec) = old.recurrence {
+                    let end_prev = new.date.pred_opt().unwrap_or(new.date);
+                    if end_prev >= old_rec.start {
+                        let prev_dates = old_rec.between(old_rec.start, end_prev);
+                        let existing = self.repo.transactions(&walnut_core::repo::TxFilter {
+                            account: Some(old.account),
+                            ..Default::default()
+                        }).unwrap_or_default();
+
+                        for occ_date in prev_dates {
+                            let other_exists = existing.iter().find(|e| e.id != old.id && e.date == occ_date && e.title == old.title);
+                            if let Some(other) = other_exists {
+                                if other.recurrence.is_some() {
+                                    let mut frozen = other.clone();
+                                    frozen.recurrence = None;
+                                    let _ = self.repo.update_transaction(&frozen);
+                                }
+                            } else {
+                                let status = if occ_date <= self.data.today {
+                                    TxStatus::Paid
+                                } else {
+                                    TxStatus::Upcoming
+                                };
+                                let hist = NewTransaction {
+                                    account: old.account,
+                                    category: old.category,
+                                    title: old.title.clone(),
+                                    note: old.note.clone(),
+                                    amount: old.amount,
+                                    date: occ_date,
+                                    kind: old.kind,
+                                    status,
+                                    rate_to_base: old.rate_to_base,
+                                    recurrence: None,
+                                    tags: old.tags.clone(),
+                                    goal: old.goal,
+                                };
+                                let _ = self.repo.add_transaction(hist);
+                            }
+                        }
+                    }
+                }
+
                 let updated = new.clone().with_id(old.id);
                 let id = updated.id;
                 self.repo.update_transaction(&updated).map(|()| {
@@ -1635,9 +1703,14 @@ impl App {
             .enumerate()
             .map(|(i, t)| (format!("Go to {}", t.title()), Command::Do(Action::GotoTab(i))))
             .collect();
-        let others: [(&str, Command); 8] = [
+        let others: [(&str, Command); 13] = [
             ("Add transaction", Command::Do(Action::Add)),
             ("Transfer between accounts", Command::Do(Action::NewTransfer)),
+            ("Filter: Recurring schedules", Command::Filter(FlowFilter::Recurring)),
+            ("Filter: All transactions", Command::Filter(FlowFilter::All)),
+            ("Filter: Upcoming items", Command::Filter(FlowFilter::Upcoming)),
+            ("Filter: Expenses", Command::Filter(FlowFilter::Expense)),
+            ("Filter: Income", Command::Filter(FlowFilter::Income)),
             ("Add account", Command::AddAccount),
             ("Add category", Command::AddCategory),
             ("Add budget", Command::AddBudget),
@@ -1683,6 +1756,11 @@ impl App {
                 if let Some((_, command)) = matches.get(p.selected) {
                     match *command {
                         Command::Do(action) => self.dispatch(action),
+                        Command::Filter(f) => {
+                            self.tab = Tab::Transactions;
+                            self.tx.filter = f;
+                            self.toast(format!("Filter: {}", f.label()));
+                        }
                         Command::BulkCategory => self.open_picker(),
                         Command::BrowseImportCsv => {
                             let fp = crate::widgets::file_picker::FilePickerState::new(

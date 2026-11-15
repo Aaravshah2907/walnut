@@ -62,6 +62,8 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         .map(|t| {
             let marker = if app.tx.marked.contains(&t.id) {
                 Span::styled("●", Style::new().fg(theme.accent))
+            } else if t.recurrence.is_some() {
+                Span::styled("↻", Style::new().fg(theme.accent))
             } else if t.status == TxStatus::Upcoming {
                 Span::styled("◷", theme.muted())
             } else {
@@ -163,8 +165,8 @@ fn draw_details(frame: &mut Frame, area: Rect, app: &App) {
     cat.extend(category_spans(theme, data.category(tx.category), data.settings.icon_style));
     lines.push(Line::from(cat));
     let kind = match (tx.kind, &tx.recurrence) {
-        (TxKind::Normal, _) => "One-off".to_string(),
-        (k, Some(r)) => format!("{k:?}, {}", describe_recurrence(r)),
+        (_, Some(r)) => format!("Recurring ({})", describe_recurrence(r)),
+        (TxKind::Normal, None) => "One-off".to_string(),
         (k, None) => format!("{k:?}"),
     };
     lines.push(Line::from(vec![label("Kind"), Span::raw(kind)]));

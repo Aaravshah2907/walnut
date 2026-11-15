@@ -39,6 +39,8 @@ fn main() -> Result<()> {
 
     let mut cfg = AppConfig::load_or_default(cli.config.as_deref());
     let is_clean = cli.clean;
+    // Do not seed demo content into an import target.
+    let initialize = !matches!(cli.command, Some(Commands::Import(_)));
     let base_cur = cfg.parsed_base_currency().unwrap_or(Currency::USD);
 
     // Resolve storage backend
@@ -46,17 +48,17 @@ fn main() -> Result<()> {
     let mut repo: Box<dyn Repository> = if let Some(diesel_opt) = cli.diesel {
         let db_path = diesel_opt.unwrap_or_else(|| PathBuf::from("walnut.db"));
         let mut diesel_repo = DieselRepo::open(&db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
-        initialize_repo(&mut diesel_repo, is_clean, base_cur)?;
+        if initialize { initialize_repo(&mut diesel_repo, is_clean, base_cur)?; }
         Box::new(diesel_repo)
     } else if let Some(ref db_path) = cli.db {
         let mut sqlite_repo = SqliteRepo::open(db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
-        initialize_repo(&mut sqlite_repo, is_clean, base_cur)?;
+        if initialize { initialize_repo(&mut sqlite_repo, is_clean, base_cur)?; }
         sqlite_storage = Some(SqliteRepo::open(db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?);
         Box::new(sqlite_repo)
     } else if let Some(ref db_path) = cfg.general.database_path {
         let path = Path::new(db_path);
         let mut sqlite_repo = SqliteRepo::open(path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
-        initialize_repo(&mut sqlite_repo, is_clean, base_cur)?;
+        if initialize { initialize_repo(&mut sqlite_repo, is_clean, base_cur)?; }
         sqlite_storage = Some(SqliteRepo::open(path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?);
         Box::new(sqlite_repo)
     } else {
@@ -64,12 +66,12 @@ fn main() -> Result<()> {
         let default_db = PathBuf::from("walnut.db");
         if default_db.exists() || matches!(cli.command, Some(Commands::Doctor(_)) | Some(Commands::Vacuum)) {
             let mut sqlite_repo = SqliteRepo::open(&default_db).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
-            initialize_repo(&mut sqlite_repo, is_clean, base_cur)?;
+            if initialize { initialize_repo(&mut sqlite_repo, is_clean, base_cur)?; }
             sqlite_storage = Some(SqliteRepo::open(&default_db).map_err(|e| color_eyre::eyre::eyre!("{e}"))?);
             Box::new(sqlite_repo)
         } else {
             let mut mem = MemoryRepo::new();
-            initialize_repo(&mut mem, is_clean, base_cur)?;
+            if initialize { initialize_repo(&mut mem, is_clean, base_cur)?; }
             Box::new(mem)
         }
     };

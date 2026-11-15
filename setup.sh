@@ -113,7 +113,8 @@ echo -e "${BOLD}[4/6] Setup database mode:${RESET}"
 echo "  1) Clean Starter Template (Ready to use: 5 standard accounts [Checking, Savings, Credit Card, Cash, Investments], expense/income/transfer categories, starter Emergency Fund goal & budget, zero dummy transactions)"
 echo "  2) Demo Data (Exploration: 1 year of plausible transactions, accounts, budgets and goals)"
 echo "  3) Test in-memory only (no file created)"
-read -rp "Select mode [1/2/3, default: 1]: " MODE_CHOICE
+echo "  4) Import from Cashew (merge into walnut.db; imports wallets, categories, goals, budgets and transactions)"
+read -rp "Select mode [1/2/3/4, default: 1]: " MODE_CHOICE
 MODE_CHOICE="${MODE_CHOICE:-1}"
 
 DB_FILE="walnut.db"
@@ -147,6 +148,18 @@ case "$MODE_CHOICE" in
     3)
         LAUNCH_ARGS=""
         echo -e "${GREEN}Configured in-memory session.${RESET}"
+        ;;
+    4)
+        read -rp "Path to Cashew SQLite backup: " CASHEW_FILE
+        if [ ! -f "$CASHEW_FILE" ]; then
+            echo -e "${RED}Cashew database not found: $CASHEW_FILE${RESET}"
+            exit 1
+        fi
+        DB_FILE="walnut.db"
+        RUN_CMD="cargo run -p walnut-tui --"
+        cargo run -p walnut-tui --quiet -- --db "$DB_FILE" import "$CASHEW_FILE"
+        LAUNCH_ARGS="--db $DB_FILE"
+        echo -e "${GREEN}Imported Cashew data into $DB_FILE. Existing data was preserved and matching wallets/categories reused.${RESET}"
         ;;
     *)
         echo -e "${RED}Invalid option selected. Defaulting to clean database.${RESET}"

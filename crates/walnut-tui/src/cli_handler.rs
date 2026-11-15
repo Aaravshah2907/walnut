@@ -239,8 +239,16 @@ fn handle_export(repo: &dyn Repository, args: ExportArgs) -> Result<()> {
 }
 
 fn handle_import(repo: &mut dyn Repository, args: ImportArgs) -> Result<()> {
-    let content = fs::read_to_string(&args.file)?;
-    let count = if args.file.extension().and_then(|e| e.to_str()) == Some("json") {
+    let bytes = fs::read(&args.file)?;
+    if bytes.starts_with(b"SQLite format 3\0") {
+        let summary = walnut_sqlite::cashew::import_cashew(repo, &args.file)
+            .map_err(|e| color_eyre::eyre::eyre!("Cashew import failed: {e}"))?;
+        println!("Cashew import complete: {} account(s) added, {} reused; {} categor(ies) added, {} reused; {} goal(s) added, {} reused; {} transaction(s) added; {} budget(s) added, {} reused.", summary.accounts_added, summary.accounts_reused, summary.categories_added, summary.categories_reused, summary.goals_added, summary.goals_reused, summary.transactions_added, summary.budgets_added, summary.budgets_reused);
+        for warning in summary.warnings { eprintln!("Warning: {warning}"); }
+        return Ok(());
+    }
+    let content = String::from_utf8(bytes).map_err(|e| color_eyre::eyre::eyre!("Import file is neither a SQLite database nor valid UTF-8 text: {e}"))?;
+    let count = if args.file.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("json")) {
         import_json(repo, &content).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
     } else {
         import_csv(repo, &content).map_err(|e| color_eyre::eyre::eyre!("{e}"))?

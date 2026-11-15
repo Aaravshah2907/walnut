@@ -12,6 +12,7 @@ use walnut_core::repo::{RepoError, RepoResult, Repository, TxFilter};
 use walnut_core::{Currency, Money};
 
 pub mod migrations;
+pub mod cashew;
 
 // ANCHOR: errors
 /// Map rusqlite errors into the repository's error type. A broken constraint (a foreign key,

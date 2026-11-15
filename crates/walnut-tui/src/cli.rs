@@ -40,7 +40,7 @@ pub enum Commands {
     /// Export transactions matching optional filters to CSV or JSON
     Export(ExportArgs),
 
-    /// Import transactions from a CSV or JSON file
+    /// Import transactions from CSV/JSON or core data from a Cashew SQLite backup
     Import(ImportArgs),
 
     /// Create an atomic live backup of the SQLite database
@@ -606,7 +606,7 @@ pub enum ExportFormat {
 
 #[derive(Debug, Args)]
 pub struct ImportArgs {
-    /// Source file path (.csv or .json)
+    /// Source file path (.csv, .json, or Cashew SQLite database)
     #[arg(value_name = "INPUT_FILE")]
     pub file: PathBuf,
 }

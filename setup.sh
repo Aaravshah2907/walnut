@@ -100,13 +100,17 @@ if [[ "$CONFIGURE_PREFS" =~ ^[Yy]$ ]]; then
     cargo run -p walnut-tui --quiet -- config set secondary_currency "$SEC_CURR_CHOICE" > /dev/null
     cargo run -p walnut-tui --quiet -- config set number_format "$NUM_FMT" > /dev/null
     cargo run -p walnut-tui --quiet -- config set date_format "$DATE_FMT" > /dev/null
+    cargo run -p walnut-tui --quiet -- config set default_account "Checking" > /dev/null
+    cargo run -p walnut-tui --quiet -- config set default_category "Groceries" > /dev/null
+    cargo run -p walnut-tui --quiet -- config set default_flow "expense" > /dev/null
+    cargo run -p walnut-tui --quiet -- config set fiscal_year_start "1" > /dev/null
     echo -e "${GREEN}✓ Applied customizations to ~/.config/walnut/config.toml${RESET}"
 fi
 
 # 4. Mode selection
 echo ""
 echo -e "${BOLD}[4/6] Setup database mode:${RESET}"
-echo "  1) Clean / Fresh (Real Personal Data: Starts with standard categories, zero accounts/transactions)"
+echo "  1) Clean Starter Template (Ready to use: 5 standard accounts [Checking, Savings, Credit Card, Cash, Investments], expense/income/transfer categories, starter Emergency Fund goal & budget, zero dummy transactions)"
 echo "  2) Demo Data (Exploration: 1 year of plausible transactions, accounts, budgets and goals)"
 echo "  3) Test in-memory only (no file created)"
 read -rp "Select mode [1/2/3, default: 1]: " MODE_CHOICE
@@ -127,7 +131,7 @@ case "$MODE_CHOICE" in
             fi
         fi
         LAUNCH_ARGS="--db $DB_FILE --clean"
-        echo -e "${GREEN}Configured clean personal database: $DB_FILE${RESET}"
+        echo -e "${GREEN}Configured clean starter template database: $DB_FILE${RESET}"
         ;;
     2)
         if [ -f "$DB_FILE" ]; then

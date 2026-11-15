@@ -122,8 +122,8 @@ fn d(y: i32, m: u32, day: u32) -> NaiveDate {
 }
 
 // ANCHOR: populate
-/// Seed standard initial categories, settings, and base exchange rates into a clean database.
-pub fn seed_starter_categories<R: Repository>(repo: &mut R) -> RepoResult<()> {
+/// Seed standard initial categories, starter accounts, budget/goal templates, settings, and base exchange rates into a clean database.
+pub fn seed_starter_template<R: Repository>(repo: &mut R, base_currency: Currency, today: NaiveDate) -> RepoResult<()> {
     let c = |hex: &str| Rgb::from_hex(hex).unwrap();
     let ic = |e: &str, n: u32, s: char| Icon::new(e, char::from_u32(n).unwrap(), s);
     let (e, i) = (Flow::Expense, Flow::Income);
@@ -153,9 +153,75 @@ pub fn seed_starter_categories<R: Repository>(repo: &mut R) -> RepoResult<()> {
     let _salary = cat(repo, "Salary", Some(income), i, ic("💼", 0xF0B1, '$'), c("#48b07d"))?;
     let _freelance = cat(repo, "Freelance", Some(income), i, ic("💻", 0xF0B1, '$'), c("#7ad3a4"))?;
 
-    repo.save_settings(&Settings::default())?;
+    let _transfers = cat(repo, "Transfer", None, Flow::Transfer, ic("⇄", 0xF0EC, '⇄'), c("#7a889b"))?;
+    let _investments = cat(repo, "Investment", None, Flow::Investment, ic("📈", 0xF201, '📈'), c("#3b82f6"))?;
+
+    // Default starter accounts in the chosen base currency
+    let zero = Money::zero(base_currency);
+    repo.add_account(NewAccount {
+        name: "Checking".into(),
+        kind: AccountKind::Checking,
+        currency: base_currency,
+        opening_balance: zero,
+        archived: false,
+    })?;
+    repo.add_account(NewAccount {
+        name: "Savings".into(),
+        kind: AccountKind::Savings,
+        currency: base_currency,
+        opening_balance: zero,
+        archived: false,
+    })?;
+    repo.add_account(NewAccount {
+        name: "Credit Card".into(),
+        kind: AccountKind::CreditCard,
+        currency: base_currency,
+        opening_balance: zero,
+        archived: false,
+    })?;
+    repo.add_account(NewAccount {
+        name: "Cash".into(),
+        kind: AccountKind::Cash,
+        currency: base_currency,
+        opening_balance: zero,
+        archived: false,
+    })?;
+    repo.add_account(NewAccount {
+        name: "Investments".into(),
+        kind: AccountKind::Investment,
+        currency: base_currency,
+        opening_balance: zero,
+        archived: false,
+    })?;
+
+    // Starter budget and savings goal templates
+    let budget_amount = Money::from_minor(100_000, base_currency);
+    repo.add_budget(NewBudget {
+        name: "Monthly Spending".into(),
+        limit: budget_amount,
+        period: Period::Monthly,
+        scope: BudgetScope::AllSpending,
+    })?;
+
+    let goal_target = Money::from_minor(500_000, base_currency);
+    repo.add_goal(NewGoal {
+        name: "Emergency Fund".into(),
+        kind: GoalKind::Saving,
+        target: goal_target,
+        deadline: Some(today + chrono::Duration::days(365)),
+    })?;
+
+    let settings = Settings {
+        base_currency,
+        ..Default::default()
+    };
+    repo.save_settings(&settings)?;
     repo.save_rates(&demo_rates())?;
     Ok(())
+}
+
+pub fn seed_starter_categories<R: Repository>(repo: &mut R) -> RepoResult<()> {
+    seed_starter_template(repo, Currency::USD, demo_today())
 }
 
 /// Fill an (empty) repository with demo data ending at `today`.

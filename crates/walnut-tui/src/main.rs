@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use clap::Parser;
 use color_eyre::Result;
 use walnut_core::repo::{MemoryRepo, Repository};
-use walnut_core::sample::{demo_today, populate, seed_starter_categories};
+use walnut_core::sample::{demo_today, populate, seed_starter_template};
+use walnut_core::Currency;
 use walnut_core::scheduler::materialize_recurring;
 use walnut_diesel::DieselRepo;
 use walnut_sqlite::SqliteRepo;
@@ -27,6 +28,7 @@ fn main() -> Result<()> {
 
     let mut cfg = AppConfig::load_or_default(cli.config.as_deref());
     let is_clean = cli.clean;
+    let base_cur = cfg.parsed_base_currency().unwrap_or(Currency::USD);
 
     // Resolve storage backend
     let mut sqlite_storage: Option<SqliteRepo> = None;
@@ -35,7 +37,7 @@ fn main() -> Result<()> {
         let mut diesel_repo = DieselRepo::open(&db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
         if is_clean {
             if diesel_repo.categories().map(|c| c.is_empty()).unwrap_or(true) {
-                seed_starter_categories(&mut diesel_repo).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+                seed_starter_template(&mut diesel_repo, base_cur, demo_today()).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
             }
         } else if diesel_repo.accounts().map(|a| a.is_empty()).unwrap_or(true) {
             populate(&mut diesel_repo, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
@@ -45,7 +47,7 @@ fn main() -> Result<()> {
         let mut sqlite_repo = SqliteRepo::open(db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
         if is_clean {
             if sqlite_repo.categories().map(|c| c.is_empty()).unwrap_or(true) {
-                seed_starter_categories(&mut sqlite_repo).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+                seed_starter_template(&mut sqlite_repo, base_cur, demo_today()).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
             }
         } else if sqlite_repo.accounts().map(|a| a.is_empty()).unwrap_or(true) {
             populate(&mut sqlite_repo, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
@@ -57,7 +59,7 @@ fn main() -> Result<()> {
         let mut sqlite_repo = SqliteRepo::open(path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
         if is_clean {
             if sqlite_repo.categories().map(|c| c.is_empty()).unwrap_or(true) {
-                seed_starter_categories(&mut sqlite_repo).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+                seed_starter_template(&mut sqlite_repo, base_cur, demo_today()).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
             }
         } else if sqlite_repo.accounts().map(|a| a.is_empty()).unwrap_or(true) {
             populate(&mut sqlite_repo, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
@@ -71,7 +73,7 @@ fn main() -> Result<()> {
             let mut sqlite_repo = SqliteRepo::open(&default_db).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
             if is_clean {
                 if sqlite_repo.categories().map(|c| c.is_empty()).unwrap_or(true) {
-                    seed_starter_categories(&mut sqlite_repo).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+                    seed_starter_template(&mut sqlite_repo, base_cur, demo_today()).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
                 }
             } else if sqlite_repo.accounts().map(|a| a.is_empty()).unwrap_or(true) {
                 populate(&mut sqlite_repo, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
@@ -81,7 +83,7 @@ fn main() -> Result<()> {
         } else {
             let mut mem = MemoryRepo::new();
             if is_clean {
-                seed_starter_categories(&mut mem).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+                seed_starter_template(&mut mem, base_cur, demo_today()).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
             } else {
                 populate(&mut mem, demo_today(), 7).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
             }

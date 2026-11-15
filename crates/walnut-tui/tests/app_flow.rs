@@ -715,5 +715,53 @@ fn settings_tab_interactive_row_cycling_all_rows() {
     assert!(s.contains("Exchange rates"), "screen should contain Exchange rates");
 }
 
+#[test]
+fn starter_template_seeds_clean_accounts_and_categories_without_transactions() {
+    use walnut_core::Currency;
+    use walnut_core::repo::{MemoryRepo, Repository, TxFilter};
+    use walnut_core::sample::{demo_today, seed_starter_template};
+
+    let mut repo = MemoryRepo::new();
+    seed_starter_template(&mut repo, Currency::EUR, demo_today()).expect("seed starter template");
+
+    // Zero transactions
+    let txs = repo.transactions(&TxFilter::default()).expect("get txs");
+    assert_eq!(txs.len(), 0, "starter template must have zero transactions");
+
+    // Accounts seeded in EUR
+    let accounts = repo.accounts().expect("get accounts");
+    assert_eq!(accounts.len(), 5, "starter template should have 5 accounts");
+    for acc in &accounts {
+        assert_eq!(acc.currency, Currency::EUR);
+        assert_eq!(acc.opening_balance.minor(), 0);
+    }
+    let names: Vec<&str> = accounts.iter().map(|a| a.name.as_str()).collect();
+    assert!(names.contains(&"Checking"));
+    assert!(names.contains(&"Savings"));
+    assert!(names.contains(&"Credit Card"));
+    assert!(names.contains(&"Cash"));
+    assert!(names.contains(&"Investments"));
+
+    // Categories seeded (including transfer and investment)
+    let categories = repo.categories().expect("get categories");
+    assert!(categories.len() >= 15);
+    assert!(categories.iter().any(|c| c.flow == walnut_core::model::Flow::Transfer));
+    assert!(categories.iter().any(|c| c.flow == walnut_core::model::Flow::Investment));
+
+    // Starter budget & goal
+    let budgets = repo.budgets().expect("get budgets");
+    assert_eq!(budgets.len(), 1);
+    assert_eq!(budgets[0].name, "Monthly Spending");
+
+    let goals = repo.goals().expect("get goals");
+    assert_eq!(goals.len(), 1);
+    assert_eq!(goals[0].name, "Emergency Fund");
+
+    // Base currency saved
+    let settings = repo.settings().expect("get settings");
+    assert_eq!(settings.base_currency, Currency::EUR);
+}
+
+
 
 

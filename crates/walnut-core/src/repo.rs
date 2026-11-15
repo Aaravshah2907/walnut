@@ -58,6 +58,7 @@ pub trait Repository {
 
     fn categories(&self) -> RepoResult<Vec<Category>>;
     fn add_category(&mut self, new: NewCategory) -> RepoResult<Category>;
+    fn update_category(&mut self, category: &Category) -> RepoResult<()>;
 
     /// Newest first (by date, then id).
     fn transactions(&self, filter: &TxFilter) -> RepoResult<Vec<Transaction>>;
@@ -155,6 +156,9 @@ impl Repository for MemoryRepo {
         let category = new.with_id(CategoryId(self.take_id(1)));
         self.categories.push(category.clone());
         Ok(category)
+    }
+    fn update_category(&mut self, category: &Category) -> RepoResult<()> {
+        replace_by(&mut self.categories, category, |c| c.id, "category")
     }
 
     fn transactions(&self, filter: &TxFilter) -> RepoResult<Vec<Transaction>> {
@@ -266,6 +270,7 @@ pub mod testing {
 
     pub fn run_all<R: Repository>(repo: &mut R) {
         accounts_round_trip(repo);
+        categories_round_trip(repo);
         transactions_crud_and_filters(repo);
         rejects_unknown_account(repo);
         settings_and_rates_round_trip(repo);
@@ -285,6 +290,24 @@ pub mod testing {
         let all = repo.accounts().unwrap();
         assert_eq!(all.len(), 2);
         assert!(all.iter().any(|x| x.name == "Yen" && x.archived && x.currency == Currency::JPY));
+    }
+
+    fn categories_round_trip<R: Repository>(repo: &mut R) {
+        let cat = repo
+            .add_category(NewCategory {
+                name: "Groceries".into(),
+                parent: None,
+                flow: Flow::Expense,
+                icon: Icon::new("🛒", '🛒', 'G'),
+                color: Rgb(50, 150, 200),
+            })
+            .unwrap();
+        let mut updated = cat.clone();
+        updated.name = "Supermarket".into();
+        updated.color = Rgb(10, 20, 30);
+        repo.update_category(&updated).unwrap();
+        let all = repo.categories().unwrap();
+        assert!(all.iter().any(|c| c.id == cat.id && c.name == "Supermarket" && c.color == Rgb(10, 20, 30)));
     }
 
     fn transactions_crud_and_filters<R: Repository>(repo: &mut R) {

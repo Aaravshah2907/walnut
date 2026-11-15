@@ -57,6 +57,18 @@ pub struct NewCategoryRow<'a> {
     pub color: &'a str,
 }
 
+#[derive(Debug, Clone, AsChangeset)]
+#[diesel(table_name = categories)]
+pub struct UpdateCategoryRow<'a> {
+    pub name: &'a str,
+    pub parent_id: Option<i64>,
+    pub flow: &'a str,
+    pub icon_emoji: &'a str,
+    pub icon_nerd: i64,
+    pub icon_symbol: &'a str,
+    pub color: &'a str,
+}
+
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = transactions)]
 pub struct TransactionRow {

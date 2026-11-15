@@ -304,6 +304,26 @@ impl Repository for SqliteRepo {
         Ok(new.with_id(CategoryId(self.conn.last_insert_rowid())))
     }
 
+    fn update_category(&mut self, c: &Category) -> RepoResult<()> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE categories SET name = ?1, parent_id = ?2, flow = ?3, icon_emoji = ?4, icon_nerd = ?5, icon_symbol = ?6, color = ?7 WHERE id = ?8",
+                params![
+                    c.name,
+                    opt_i64(c.parent, |p| p.0),
+                    enum_to_text(&c.flow),
+                    c.icon.emoji,
+                    c.icon.nerd as i64,
+                    c.icon.symbol.to_string(),
+                    c.color.to_hex(),
+                    c.id.0
+                ],
+            )
+            .storage()?;
+        self.expect_changed(changed, "category")
+    }
+
     // ANCHOR: filter_sql
     /// Turn a `TxFilter` into SQL. Values always go through `?` placeholders, never into the SQL
     /// text, so no input can change the meaning of the query (no SQL injection).

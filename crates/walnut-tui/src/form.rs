@@ -183,3 +183,203 @@ impl Form {
     }
 }
 // ANCHOR_END: form
+
+// -------------------------------------------------------------------------------------------------
+// Account Form
+// -------------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountField {
+    Name,
+    Kind,
+    Currency,
+    Opening,
+    Archived,
+}
+
+impl AccountField {
+    pub fn label(self) -> &'static str {
+        match self {
+            AccountField::Name => "Name",
+            AccountField::Kind => "Kind",
+            AccountField::Currency => "Currency",
+            AccountField::Opening => "Opening balance",
+            AccountField::Archived => "Archived",
+        }
+    }
+}
+
+pub struct AccountForm {
+    pub editing: Option<Account>,
+    pub field: AccountField,
+    pub name: InputState,
+    pub kind_idx: usize,
+    pub currency_idx: usize,
+    pub opening: InputState,
+    pub archived: bool,
+    pub error: Option<String>,
+}
+
+impl AccountForm {
+    pub const KINDS: [walnut_core::model::AccountKind; 5] = [
+        walnut_core::model::AccountKind::Checking,
+        walnut_core::model::AccountKind::Savings,
+        walnut_core::model::AccountKind::Cash,
+        walnut_core::model::AccountKind::CreditCard,
+        walnut_core::model::AccountKind::Investment,
+    ];
+
+    pub fn new_create(base_currency: walnut_core::Currency) -> Self {
+        let currencies: Vec<walnut_core::Currency> = walnut_core::Currency::all().collect();
+        let curr_idx = currencies.iter().position(|c| *c == base_currency).unwrap_or(0);
+        AccountForm {
+            editing: None,
+            field: AccountField::Name,
+            name: InputState::new(""),
+            kind_idx: 0,
+            currency_idx: curr_idx,
+            opening: InputState::new("0.00"),
+            archived: false,
+            error: None,
+        }
+    }
+
+    pub fn new_edit(account: Account) -> Self {
+        let currencies: Vec<walnut_core::Currency> = walnut_core::Currency::all().collect();
+        let curr_idx = currencies.iter().position(|c| *c == account.currency).unwrap_or(0);
+        let kind_idx = Self::KINDS.iter().position(|k| *k == account.kind).unwrap_or(0);
+        AccountForm {
+            editing: Some(account.clone()),
+            field: AccountField::Name,
+            name: InputState::new(&account.name),
+            kind_idx,
+            currency_idx: curr_idx,
+            opening: InputState::new(&account.opening_balance.to_string()),
+            archived: account.archived,
+            error: None,
+        }
+    }
+
+    pub fn fields(&self) -> Vec<AccountField> {
+        if self.editing.is_some() {
+            vec![AccountField::Name, AccountField::Kind, AccountField::Archived]
+        } else {
+            vec![AccountField::Name, AccountField::Kind, AccountField::Currency, AccountField::Opening]
+        }
+    }
+
+    pub fn move_focus(&mut self, delta: i32) {
+        let fields = self.fields();
+        let at = fields.iter().position(|f| *f == self.field).unwrap_or(0) as i32;
+        self.field = fields[(at + delta).rem_euclid(fields.len() as i32) as usize];
+    }
+
+    pub fn selected_kind(&self) -> walnut_core::model::AccountKind {
+        Self::KINDS[self.kind_idx]
+    }
+
+    pub fn selected_currency(&self) -> walnut_core::Currency {
+        walnut_core::Currency::all().nth(self.currency_idx).unwrap_or(walnut_core::Currency::USD)
+    }
+
+    pub fn cycle_kind(&mut self, delta: i32) {
+        let n = Self::KINDS.len() as i32;
+        self.kind_idx = (self.kind_idx as i32 + delta).rem_euclid(n) as usize;
+    }
+
+    pub fn cycle_currency(&mut self, delta: i32) {
+        let n = walnut_core::Currency::all().count() as i32;
+        self.currency_idx = (self.currency_idx as i32 + delta).rem_euclid(n) as usize;
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// Category Form
+// -------------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CategoryField {
+    Name,
+    Flow,
+    Icon,
+    Color,
+    Parent,
+}
+
+impl CategoryField {
+    pub fn label(self) -> &'static str {
+        match self {
+            CategoryField::Name => "Name",
+            CategoryField::Flow => "Flow",
+            CategoryField::Icon => "Emoji Icon",
+            CategoryField::Color => "Hex Color",
+            CategoryField::Parent => "Parent Category",
+        }
+    }
+}
+
+pub struct CategoryForm {
+    pub editing: Option<walnut_core::model::Category>,
+    pub field: CategoryField,
+    pub name: InputState,
+    pub flow: walnut_core::model::Flow,
+    pub icon: InputState,
+    pub color: InputState,
+    pub parent_idx: usize, // 0 is (None), 1.. are data.categories
+    pub error: Option<String>,
+}
+
+impl CategoryForm {
+    pub fn new_create() -> Self {
+        CategoryForm {
+            editing: None,
+            field: CategoryField::Name,
+            name: InputState::new(""),
+            flow: walnut_core::model::Flow::Expense,
+            icon: InputState::new("🏷️"),
+            color: InputState::new("#64748b"),
+            parent_idx: 0,
+            error: None,
+        }
+    }
+
+    pub fn new_edit(category: walnut_core::model::Category, data: &Dataset) -> Self {
+        let parent_idx = match category.parent {
+            Some(p) => data.categories.iter().position(|c| c.id == p).map(|i| i + 1).unwrap_or(0),
+            None => 0,
+        };
+        CategoryForm {
+            editing: Some(category.clone()),
+            field: CategoryField::Name,
+            name: InputState::new(&category.name),
+            flow: category.flow,
+            icon: InputState::new(&category.icon.emoji),
+            color: InputState::new(&category.color.to_hex()),
+            parent_idx,
+            error: None,
+        }
+    }
+
+    pub fn fields(&self) -> Vec<CategoryField> {
+        vec![CategoryField::Name, CategoryField::Flow, CategoryField::Icon, CategoryField::Color, CategoryField::Parent]
+    }
+
+    pub fn move_focus(&mut self, delta: i32) {
+        let fields = self.fields();
+        let at = fields.iter().position(|f| *f == self.field).unwrap_or(0) as i32;
+        self.field = fields[(at + delta).rem_euclid(fields.len() as i32) as usize];
+    }
+
+    pub fn cycle_parent(&mut self, data: &Dataset, delta: i32) {
+        let total = data.categories.len() + 1; // 0 is None
+        self.parent_idx = (self.parent_idx as i32 + delta).rem_euclid(total as i32) as usize;
+    }
+
+    pub fn selected_parent(&self, data: &Dataset) -> Option<walnut_core::model::CategoryId> {
+        if self.parent_idx == 0 {
+            None
+        } else {
+            data.categories.get(self.parent_idx - 1).map(|c| c.id)
+        }
+    }
+}

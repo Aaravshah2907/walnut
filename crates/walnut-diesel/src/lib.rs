@@ -281,6 +281,34 @@ impl Repository for DieselRepo {
         })
     }
 
+    fn update_category(&mut self, cat: &Category) -> RepoResult<()> {
+        use schema::categories::dsl::*;
+        self.with_conn(|conn| {
+            let flow_str = enum_to_text(&cat.flow);
+            let hex = cat.color.to_hex();
+            let nerd_val = cat.icon.nerd as i64;
+            let symbol_str = cat.icon.symbol.to_string();
+            let patch = models::UpdateCategoryRow {
+                name: &cat.name,
+                parent_id: cat.parent.map(|p| p.0),
+                flow: &flow_str,
+                icon_emoji: &cat.icon.emoji,
+                icon_nerd: nerd_val,
+                icon_symbol: &symbol_str,
+                color: &hex,
+            };
+            let count = diesel::update(categories.filter(id.eq(cat.id.0)))
+                .set(&patch)
+                .execute(conn)
+                .storage()?;
+            if count == 0 {
+                Err(RepoError::NotFound("category"))
+            } else {
+                Ok(())
+            }
+        })
+    }
+
     fn transactions(&self, filter: &TxFilter) -> RepoResult<Vec<Transaction>> {
         use schema::transactions::dsl::*;
         self.with_conn(|conn| {

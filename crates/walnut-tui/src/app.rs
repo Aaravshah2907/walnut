@@ -119,6 +119,8 @@ pub enum Overlay {
     Palette(PaletteState),
     Confirm(Confirm),
     Form(Box<Form>),
+    AccountForm(Box<crate::form::AccountForm>),
+    CategoryForm(Box<crate::form::CategoryForm>),
     CategoryPicker(CategoryPicker),
     FilePicker(crate::widgets::file_picker::FilePickerState, FilePickerAction),
 }
@@ -154,6 +156,10 @@ pub enum Command {
     BrowseImportJson,
     BrowseExportCsv,
     BrowseExportJson,
+    AddAccount,
+    EditAccount,
+    AddCategory,
+    EditCategory,
 }
 // ANCHOR_END: overlay
 
@@ -366,6 +372,8 @@ impl App {
     fn on_key(&mut self, key: KeyEvent) {
         match &self.overlay {
             Overlay::Form(_) => return self.form_key(key),
+            Overlay::AccountForm(_) => return self.account_form_key(key),
+            Overlay::CategoryForm(_) => return self.category_form_key(key),
             Overlay::Palette(_) => return self.palette_key(key),
             Overlay::Confirm(_) => return self.confirm_key(key),
             Overlay::CategoryPicker(_) => return self.picker_key(key),
@@ -835,6 +843,221 @@ impl App {
     }
     // ANCHOR_END: form_key
 
+    fn account_form_key(&mut self, key: KeyEvent) {
+        let Overlay::AccountForm(mut form) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
+        let field = form.field;
+        match key.code {
+            KeyCode::Esc => return,
+            KeyCode::Enter => {
+                let name = form.name.value().trim().to_string();
+                if name.is_empty() {
+                    form.error = Some("Account name cannot be empty".into());
+                    self.overlay = Overlay::AccountForm(form);
+                    return;
+                }
+                match &form.editing {
+                    Some(old) => {
+                        let mut updated = old.clone();
+                        updated.name = name;
+                        updated.kind = form.selected_kind();
+                        updated.archived = form.archived;
+                        match self.repo.update_account(&updated) {
+                            Ok(()) => {
+                                self.reload();
+                                self.toast(format!("Account '{}' updated", updated.name));
+                            }
+                            Err(e) => {
+                                form.error = Some(e.to_string());
+                                self.overlay = Overlay::AccountForm(form);
+                            }
+                        }
+                    }
+                    None => {
+                        let currency = form.selected_currency();
+                        let opening = match walnut_core::Money::parse(form.opening.value(), currency) {
+                            Ok(m) => m,
+                            Err(e) => {
+                                form.error = Some(format!("Invalid opening balance: {e}"));
+                                self.overlay = Overlay::AccountForm(form);
+                                return;
+                            }
+                        };
+                        let new_acc = NewAccount {
+                            name: name.clone(),
+                            kind: form.selected_kind(),
+                            currency,
+                            opening_balance: opening,
+                            archived: false,
+                        };
+                        match self.repo.add_account(new_acc) {
+                            Ok(_) => {
+                                self.reload();
+                                self.toast(format!("Account '{name}' added"));
+                            }
+                            Err(e) => {
+                                form.error = Some(e.to_string());
+                                self.overlay = Overlay::AccountForm(form);
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+            KeyCode::Tab | KeyCode::Down => form.move_focus(1),
+            KeyCode::BackTab | KeyCode::Up => form.move_focus(-1),
+            KeyCode::Left | KeyCode::Right => {
+                let delta = if key.code == KeyCode::Left { -1 } else { 1 };
+                match field {
+                    crate::form::AccountField::Kind => form.cycle_kind(delta),
+                    crate::form::AccountField::Currency => form.cycle_currency(delta),
+                    crate::form::AccountField::Archived => form.archived = !form.archived,
+                    crate::form::AccountField::Name => {
+                        if delta < 0 { form.name.left(); } else { form.name.right(); }
+                    }
+                    crate::form::AccountField::Opening => {
+                        if delta < 0 { form.opening.left(); } else { form.opening.right(); }
+                    }
+                }
+            }
+            KeyCode::Char(' ') if field == crate::form::AccountField::Archived => {
+                form.archived = !form.archived;
+            }
+            KeyCode::Backspace => {
+                match field {
+                    crate::form::AccountField::Name => form.name.backspace(),
+                    crate::form::AccountField::Opening => form.opening.backspace(),
+                    _ => {}
+                }
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                match field {
+                    crate::form::AccountField::Name => form.name.insert(c),
+                    crate::form::AccountField::Opening if c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+') => {
+                        form.opening.insert(c);
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        self.overlay = Overlay::AccountForm(form);
+    }
+
+    fn category_form_key(&mut self, key: KeyEvent) {
+        let Overlay::CategoryForm(mut form) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
+        let field = form.field;
+        match key.code {
+            KeyCode::Esc => return,
+            KeyCode::Enter => {
+                let name = form.name.value().trim().to_string();
+                if name.is_empty() {
+                    form.error = Some("Category name cannot be empty".into());
+                    self.overlay = Overlay::CategoryForm(form);
+                    return;
+                }
+                let color = match walnut_core::model::Rgb::from_hex(form.color.value()) {
+                    Some(c) => c,
+                    None => {
+                        form.error = Some("Invalid hex color code (e.g. #3b82f6)".into());
+                        self.overlay = Overlay::CategoryForm(form);
+                        return;
+                    }
+                };
+                let icon_str = form.icon.value().trim();
+                let icon_char = icon_str.chars().next().unwrap_or('•');
+                let icon = Icon::new(if icon_str.is_empty() { "🏷️" } else { icon_str }, icon_char, icon_char);
+                let parent = form.selected_parent(&self.data);
+
+                match &form.editing {
+                    Some(old) => {
+                        if parent == Some(old.id) {
+                            form.error = Some("Category cannot be its own parent".into());
+                            self.overlay = Overlay::CategoryForm(form);
+                            return;
+                        }
+                        let mut updated = old.clone();
+                        updated.name = name;
+                        updated.flow = form.flow;
+                        updated.icon = icon;
+                        updated.color = color;
+                        updated.parent = parent;
+                        match self.repo.update_category(&updated) {
+                            Ok(()) => {
+                                self.reload();
+                                self.toast(format!("Category '{}' updated", updated.name));
+                            }
+                            Err(e) => {
+                                form.error = Some(e.to_string());
+                                self.overlay = Overlay::CategoryForm(form);
+                            }
+                        }
+                    }
+                    None => {
+                        let new_cat = NewCategory {
+                            name: name.clone(),
+                            parent,
+                            flow: form.flow,
+                            icon,
+                            color,
+                        };
+                        match self.repo.add_category(new_cat) {
+                            Ok(_) => {
+                                self.reload();
+                                self.toast(format!("Category '{name}' added"));
+                            }
+                            Err(e) => {
+                                form.error = Some(e.to_string());
+                                self.overlay = Overlay::CategoryForm(form);
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+            KeyCode::Tab | KeyCode::Down => form.move_focus(1),
+            KeyCode::BackTab | KeyCode::Up => form.move_focus(-1),
+            KeyCode::Left | KeyCode::Right => {
+                let delta = if key.code == KeyCode::Left { -1 } else { 1 };
+                match field {
+                    crate::form::CategoryField::Flow => {
+                        form.flow = if form.flow == Flow::Expense { Flow::Income } else { Flow::Expense };
+                    }
+                    crate::form::CategoryField::Parent => form.cycle_parent(&self.data, delta),
+                    crate::form::CategoryField::Name => {
+                        if delta < 0 { form.name.left(); } else { form.name.right(); }
+                    }
+                    crate::form::CategoryField::Icon => {
+                        if delta < 0 { form.icon.left(); } else { form.icon.right(); }
+                    }
+                    crate::form::CategoryField::Color => {
+                        if delta < 0 { form.color.left(); } else { form.color.right(); }
+                    }
+                }
+            }
+            KeyCode::Char(' ') if field == crate::form::CategoryField::Flow => {
+                form.flow = if form.flow == Flow::Expense { Flow::Income } else { Flow::Expense };
+            }
+            KeyCode::Backspace => {
+                match field {
+                    crate::form::CategoryField::Name => form.name.backspace(),
+                    crate::form::CategoryField::Icon => form.icon.backspace(),
+                    crate::form::CategoryField::Color => form.color.backspace(),
+                    _ => {}
+                }
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                match field {
+                    crate::form::CategoryField::Name => form.name.insert(c),
+                    crate::form::CategoryField::Icon => form.icon.insert(c),
+                    crate::form::CategoryField::Color => form.color.insert(c),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        self.overlay = Overlay::CategoryForm(form);
+    }
+
     // ---- palette and picker ---------------------------------------------------------------------
 
     /// All commands, ranked against the query by the fuzzy matcher.
@@ -844,8 +1067,12 @@ impl App {
             .enumerate()
             .map(|(i, t)| (format!("Go to {}", t.title()), Command::Do(Action::GotoTab(i))))
             .collect();
-        let others: [(&str, Command); 13] = [
+        let others: [(&str, Command); 17] = [
             ("Add transaction", Command::Do(Action::Add)),
+            ("Add account", Command::AddAccount),
+            ("Edit account", Command::EditAccount),
+            ("Add category", Command::AddCategory),
+            ("Edit category", Command::EditCategory),
             ("Search transactions", Command::Do(Action::Search)),
             ("Import CSV (browse files...)", Command::BrowseImportCsv),
             ("Import JSON (browse files...)", Command::BrowseImportJson),
@@ -904,6 +1131,30 @@ impl App {
                                 crate::widgets::file_picker::FilePickerMode::Save,
                             );
                             self.overlay = Overlay::FilePicker(fp, FilePickerAction::ExportJson);
+                        }
+                        Command::AddAccount => {
+                            let form = crate::form::AccountForm::new_create(self.data.settings.base_currency);
+                            self.overlay = Overlay::AccountForm(Box::new(form));
+                        }
+                        Command::EditAccount => {
+                            if let Some(acct) = self.data.accounts.first() {
+                                let form = crate::form::AccountForm::new_edit(acct.clone());
+                                self.overlay = Overlay::AccountForm(Box::new(form));
+                            } else {
+                                self.error("No accounts exist to edit");
+                            }
+                        }
+                        Command::AddCategory => {
+                            let form = crate::form::CategoryForm::new_create();
+                            self.overlay = Overlay::CategoryForm(Box::new(form));
+                        }
+                        Command::EditCategory => {
+                            if let Some(cat) = self.data.categories.first() {
+                                let form = crate::form::CategoryForm::new_edit(cat.clone(), &self.data);
+                                self.overlay = Overlay::CategoryForm(Box::new(form));
+                            } else {
+                                self.error("No categories exist to edit");
+                            }
                         }
                     }
                 }

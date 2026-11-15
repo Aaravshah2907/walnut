@@ -66,6 +66,164 @@ pub enum Commands {
 
     /// Optimize SQLite storage, shrink file size, and defragment database
     Vacuum,
+
+    /// Manage financial accounts (list, add, edit)
+    Account(AccountArgs),
+
+    /// Manage expense and income categories (list, add, edit)
+    Category(CategoryArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct AccountArgs {
+    #[command(subcommand)]
+    pub command: AccountCommands,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AccountCommands {
+    /// List all financial accounts with their balances and details
+    List,
+    /// Add a new account (interactive prompt if flags omitted)
+    Add(AccountAddArgs),
+    /// Edit an existing account by ID or name
+    Edit(AccountEditArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct AccountAddArgs {
+    /// Account name
+    #[arg(short, long)]
+    pub name: Option<String>,
+
+    /// Account kind: cash, checking, savings, credit_card, investment
+    #[arg(short, long, value_enum)]
+    pub kind: Option<CliAccountKind>,
+
+    /// 3-letter currency code (e.g. USD, EUR, INR)
+    #[arg(short, long)]
+    pub currency: Option<String>,
+
+    /// Opening balance (e.g. 1000.00)
+    #[arg(short, long)]
+    pub opening: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum CliAccountKind {
+    Cash,
+    Checking,
+    Savings,
+    CreditCard,
+    Investment,
+}
+
+impl From<CliAccountKind> for walnut_core::model::AccountKind {
+    fn from(k: CliAccountKind) -> Self {
+        match k {
+            CliAccountKind::Cash => walnut_core::model::AccountKind::Cash,
+            CliAccountKind::Checking => walnut_core::model::AccountKind::Checking,
+            CliAccountKind::Savings => walnut_core::model::AccountKind::Savings,
+            CliAccountKind::CreditCard => walnut_core::model::AccountKind::CreditCard,
+            CliAccountKind::Investment => walnut_core::model::AccountKind::Investment,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct AccountEditArgs {
+    /// Account ID or Name to edit
+    #[arg(value_name = "ID_OR_NAME")]
+    pub id_or_name: String,
+
+    /// New name for the account
+    #[arg(short, long)]
+    pub name: Option<String>,
+
+    /// Change account kind
+    #[arg(short, long, value_enum)]
+    pub kind: Option<CliAccountKind>,
+
+    /// Set archived status (true or false)
+    #[arg(short, long)]
+    pub archived: Option<bool>,
+}
+
+#[derive(Debug, Args)]
+pub struct CategoryArgs {
+    #[command(subcommand)]
+    pub command: CategoryCommands,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CategoryCommands {
+    /// List all categories with their flow, icon, and hierarchy
+    List,
+    /// Add a new category (interactive prompt if flags omitted)
+    Add(CategoryAddArgs),
+    /// Edit an existing category by ID or name
+    Edit(CategoryEditArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct CategoryAddArgs {
+    /// Category name
+    #[arg(short, long)]
+    pub name: Option<String>,
+
+    /// Flow: expense or income
+    #[arg(short, long, value_enum)]
+    pub flow: Option<CliFlow>,
+
+    /// Icon emoji (e.g. 🍔, 🏠, 💼)
+    #[arg(short, long)]
+    pub icon: Option<String>,
+
+    /// Hex color code (e.g. #3b82f6)
+    #[arg(short, long)]
+    pub color: Option<String>,
+
+    /// Parent category ID or name (optional)
+    #[arg(short, long)]
+    pub parent: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum CliFlow {
+    Expense,
+    Income,
+}
+
+impl From<CliFlow> for walnut_core::model::Flow {
+    fn from(f: CliFlow) -> Self {
+        match f {
+            CliFlow::Expense => walnut_core::model::Flow::Expense,
+            CliFlow::Income => walnut_core::model::Flow::Income,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct CategoryEditArgs {
+    /// Category ID or Name to edit
+    #[arg(value_name = "ID_OR_NAME")]
+    pub id_or_name: String,
+
+    /// New name for the category
+    #[arg(short, long)]
+    pub name: Option<String>,
+
+    /// New icon emoji
+    #[arg(short, long)]
+    pub icon: Option<String>,
+
+    /// New hex color code
+    #[arg(short, long)]
+    pub color: Option<String>,
+
+    /// Change parent category ID or name ("none" to clear)
+    #[arg(short, long)]
+    pub parent: Option<String>,
 }
 
 #[derive(Debug, Args)]

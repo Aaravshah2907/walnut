@@ -276,3 +276,253 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
     let _ = Block::new();
 }
 // ANCHOR_END: form_draw
+
+pub fn account_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form::AccountForm) {
+    let theme = &app.theme;
+    let fields = form.fields();
+    let rect = centered(area, 64, (fields.len() as u16 * 2 + 5).min(area.height));
+    frame.render_widget(Clear, rect);
+    let title = if form.editing.is_some() { "Edit account" } else { "New account" };
+    let block = panel(theme, title);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let value_x = inner.x + 18;
+    let value_w = inner.width.saturating_sub(20).min(38);
+    let mut cursor = None;
+
+    for (i, field) in fields.iter().enumerate() {
+        let y = inner.y + 1 + i as u16 * 2;
+        let focused = *field == form.field;
+        let label_style = if focused {
+            Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)
+        } else {
+            theme.muted()
+        };
+        frame.render_widget(Paragraph::new(Span::styled(field.label(), label_style)), Rect::new(inner.x + 1, y, 16, 1));
+        let slot = Rect::new(value_x, y, value_w, 1);
+
+        match field {
+            crate::form::AccountField::Name => {
+                let (shown, col) = form.name.view(value_w.saturating_sub(4) as usize);
+                let bg = if focused { theme.selection_bg } else { theme.bg };
+                let pad = " ".repeat((value_w as usize).saturating_sub(shown.chars().count() + 1));
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![Span::raw(format!(" {shown}{pad}"))])).style(Style::new().bg(bg)),
+                    slot,
+                );
+                if focused {
+                    cursor = Some((slot.x + 1 + col as u16, y));
+                }
+            }
+            crate::form::AccountField::Kind => {
+                let kind = form.selected_kind();
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![
+                        Span::styled("◀ ", theme.muted()),
+                        Span::styled(format!("{kind:?}"), Style::new().add_modifier(Modifier::BOLD)),
+                        Span::styled(" ▶", theme.muted()),
+                    ])),
+                    slot,
+                );
+            }
+            crate::form::AccountField::Currency => {
+                let curr = form.selected_currency();
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![
+                        Span::styled("◀ ", theme.muted()),
+                        Span::styled(format!("{} · {}", curr.code(), curr.info().name), Style::new().add_modifier(Modifier::BOLD)),
+                        Span::styled(" ▶", theme.muted()),
+                    ])),
+                    slot,
+                );
+            }
+            crate::form::AccountField::Opening => {
+                let (shown, col) = form.opening.view(value_w.saturating_sub(8) as usize);
+                let bg = if focused { theme.selection_bg } else { theme.bg };
+                let pad = " ".repeat((value_w as usize).saturating_sub(shown.chars().count() + 1));
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![Span::raw(format!(" {shown}{pad}"))])).style(Style::new().bg(bg)),
+                    slot,
+                );
+                frame.render_widget(Paragraph::new(Span::styled(form.selected_currency().code(), theme.muted())), Rect::new(slot.right() + 1, y, 6, 1));
+                if focused {
+                    cursor = Some((slot.x + 1 + col as u16, y));
+                }
+            }
+            crate::form::AccountField::Archived => {
+                let (a, b) = if form.archived { ("(●)", "( )") } else { ("( )", "(●)") };
+                let on = Style::new().add_modifier(Modifier::BOLD);
+                let line = Line::from(vec![
+                    Span::styled(format!("{b} Active"), if !form.archived { on } else { theme.muted() }),
+                    Span::raw("    "),
+                    Span::styled(format!("{a} Archived"), if form.archived { on } else { theme.muted() }),
+                ]);
+                frame.render_widget(Paragraph::new(line), slot);
+            }
+        }
+
+        let under = Rect::new(value_x, y + 1, inner.width.saturating_sub(18), 1);
+        if focused {
+            let hint = match field {
+                crate::form::AccountField::Name => "Account name (e.g. Main Checking)",
+                crate::form::AccountField::Kind => "← → to cycle account type",
+                crate::form::AccountField::Currency => "← → to cycle currency",
+                crate::form::AccountField::Opening => "Initial starting balance",
+                crate::form::AccountField::Archived => "← → or Space to toggle",
+            };
+            frame.render_widget(Paragraph::new(Span::styled(hint, theme.muted())), under);
+        }
+    }
+
+    if let Some(err) = &form.error {
+        let err_rect = Rect::new(inner.x + 1, inner.bottom() - 2, inner.width.saturating_sub(2), 1);
+        frame.render_widget(Paragraph::new(Span::styled(format!("✗ {err}"), Style::new().fg(theme.bad))), err_rect);
+    }
+
+    let help = split_line(
+        vec![
+            Span::styled(" Tab", Style::new().fg(theme.accent)),
+            Span::styled(" next  ", theme.muted()),
+            Span::styled("Enter", Style::new().fg(theme.accent)),
+            Span::styled(" save  ", theme.muted()),
+            Span::styled("Esc", Style::new().fg(theme.accent)),
+            Span::styled(" cancel", theme.muted()),
+        ],
+        vec![],
+        inner.width as usize,
+    );
+    frame.render_widget(Paragraph::new(help), Rect::new(inner.x, inner.bottom() - 1, inner.width, 1));
+    if let Some(pos) = cursor {
+        frame.set_cursor_position(pos);
+    }
+}
+
+pub fn category_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form::CategoryForm) {
+    let (theme, data) = (&app.theme, &app.data);
+    let fields = form.fields();
+    let rect = centered(area, 64, (fields.len() as u16 * 2 + 5).min(area.height));
+    frame.render_widget(Clear, rect);
+    let title = if form.editing.is_some() { "Edit category" } else { "New category" };
+    let block = panel(theme, title);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let value_x = inner.x + 18;
+    let value_w = inner.width.saturating_sub(20).min(38);
+    let mut cursor = None;
+
+    for (i, field) in fields.iter().enumerate() {
+        let y = inner.y + 1 + i as u16 * 2;
+        let focused = *field == form.field;
+        let label_style = if focused {
+            Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)
+        } else {
+            theme.muted()
+        };
+        frame.render_widget(Paragraph::new(Span::styled(field.label(), label_style)), Rect::new(inner.x + 1, y, 16, 1));
+        let slot = Rect::new(value_x, y, value_w, 1);
+
+        match field {
+            crate::form::CategoryField::Name => {
+                let (shown, col) = form.name.view(value_w.saturating_sub(4) as usize);
+                let bg = if focused { theme.selection_bg } else { theme.bg };
+                let pad = " ".repeat((value_w as usize).saturating_sub(shown.chars().count() + 1));
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![Span::raw(format!(" {shown}{pad}"))])).style(Style::new().bg(bg)),
+                    slot,
+                );
+                if focused {
+                    cursor = Some((slot.x + 1 + col as u16, y));
+                }
+            }
+            crate::form::CategoryField::Flow => {
+                let is_exp = form.flow == walnut_core::model::Flow::Expense;
+                let (a, b) = if is_exp { ("(●)", "( )") } else { ("( )", "(●)") };
+                let on = Style::new().add_modifier(Modifier::BOLD);
+                let line = Line::from(vec![
+                    Span::styled(format!("{a} Expense"), if is_exp { on } else { theme.muted() }),
+                    Span::raw("    "),
+                    Span::styled(format!("{b} Income"), if !is_exp { on } else { theme.muted() }),
+                ]);
+                frame.render_widget(Paragraph::new(line), slot);
+            }
+            crate::form::CategoryField::Icon => {
+                let (shown, col) = form.icon.view(value_w.saturating_sub(4) as usize);
+                let bg = if focused { theme.selection_bg } else { theme.bg };
+                let pad = " ".repeat((value_w as usize).saturating_sub(shown.chars().count() + 1));
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![Span::raw(format!(" {shown}{pad}"))])).style(Style::new().bg(bg)),
+                    slot,
+                );
+                if focused {
+                    cursor = Some((slot.x + 1 + col as u16, y));
+                }
+            }
+            crate::form::CategoryField::Color => {
+                let (shown, col) = form.color.view(value_w.saturating_sub(8) as usize);
+                let bg = if focused { theme.selection_bg } else { theme.bg };
+                let pad = " ".repeat((value_w as usize).saturating_sub(shown.chars().count() + 1));
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![Span::raw(format!(" {shown}{pad}"))])).style(Style::new().bg(bg)),
+                    slot,
+                );
+                if let Some(rgb) = walnut_core::model::Rgb::from_hex(form.color.value()) {
+                    let swatch = Span::styled(" ■■ ", Style::new().fg(ratatui::style::Color::Rgb(rgb.0, rgb.1, rgb.2)));
+                    frame.render_widget(Paragraph::new(Line::from(swatch)), Rect::new(slot.right() + 1, y, 6, 1));
+                }
+                if focused {
+                    cursor = Some((slot.x + 1 + col as u16, y));
+                }
+            }
+            crate::form::CategoryField::Parent => {
+                let parent_text = match form.selected_parent(data) {
+                    Some(pid) => data.category(Some(pid)).map(|c| c.name.clone()).unwrap_or_else(|| "(none)".into()),
+                    None => "(none - root category)".to_string(),
+                };
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![
+                        Span::styled("◀ ", theme.muted()),
+                        Span::styled(parent_text, Style::new().add_modifier(Modifier::BOLD)),
+                        Span::styled(" ▶", theme.muted()),
+                    ])),
+                    slot,
+                );
+            }
+        }
+
+        let under = Rect::new(value_x, y + 1, inner.width.saturating_sub(18), 1);
+        if focused {
+            let hint = match field {
+                crate::form::CategoryField::Name => "Category name (e.g. Groceries)",
+                crate::form::CategoryField::Flow => "← → or Space to toggle Expense/Income",
+                crate::form::CategoryField::Icon => "Emoji icon character (e.g. 🛒)",
+                crate::form::CategoryField::Color => "Hex code (e.g. #3b82f6)",
+                crate::form::CategoryField::Parent => "← → to cycle parent category",
+            };
+            frame.render_widget(Paragraph::new(Span::styled(hint, theme.muted())), under);
+        }
+    }
+
+    if let Some(err) = &form.error {
+        let err_rect = Rect::new(inner.x + 1, inner.bottom() - 2, inner.width.saturating_sub(2), 1);
+        frame.render_widget(Paragraph::new(Span::styled(format!("✗ {err}"), Style::new().fg(theme.bad))), err_rect);
+    }
+
+    let help = split_line(
+        vec![
+            Span::styled(" Tab", Style::new().fg(theme.accent)),
+            Span::styled(" next  ", theme.muted()),
+            Span::styled("Enter", Style::new().fg(theme.accent)),
+            Span::styled(" save  ", theme.muted()),
+            Span::styled("Esc", Style::new().fg(theme.accent)),
+            Span::styled(" cancel", theme.muted()),
+        ],
+        vec![],
+        inner.width as usize,
+    );
+    frame.render_widget(Paragraph::new(help), Rect::new(inner.x, inner.bottom() - 1, inner.width, 1));
+    if let Some(pos) = cursor {
+        frame.set_cursor_position(pos);
+    }
+}

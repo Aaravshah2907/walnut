@@ -116,3 +116,47 @@ fn palette_runs_commands_by_fuzzy_name() {
     app.on_msg(press(KeyCode::Enter));
     assert_eq!(app.tab, Tab::Budgets);
 }
+
+#[test]
+fn adding_account_and_category_via_forms() {
+    let mut app = app();
+    let initial_accounts = app.data.accounts.len();
+    let initial_categories = app.data.categories.len();
+
+    // 1. Open Add Account form from palette
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, "add acc");
+    app.on_msg(press(KeyCode::Enter));
+    if let Overlay::AccountForm(ref f) = app.overlay {
+        assert!(f.error.is_none());
+    } else {
+        panic!("expected AccountForm");
+    }
+
+    type_text(&mut app, "Emergency Fund");
+    app.on_msg(press(KeyCode::Tab)); // Kind
+    app.on_msg(press(KeyCode::Tab)); // Currency
+    app.on_msg(press(KeyCode::Tab)); // Opening
+    app.on_msg(press(KeyCode::Enter));
+    if let Overlay::AccountForm(ref f) = app.overlay {
+        panic!("form still open with error: {:?}", f.error);
+    }
+    assert!(matches!(app.overlay, Overlay::None));
+    assert_eq!(app.data.accounts.len(), initial_accounts + 1);
+    assert!(app.data.accounts.iter().any(|a| a.name == "Emergency Fund"));
+
+    // 2. Open Add Category form from palette
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, "add cat");
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::CategoryForm(_)));
+
+    type_text(&mut app, "Gaming");
+    app.on_msg(press(KeyCode::Tab)); // Flow
+    app.on_msg(press(KeyCode::Tab)); // Icon
+    app.on_msg(press(KeyCode::Tab)); // Color
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+    assert_eq!(app.data.categories.len(), initial_categories + 1);
+    assert!(app.data.categories.iter().any(|c| c.name == "Gaming"));
+}

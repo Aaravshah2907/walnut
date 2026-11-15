@@ -39,6 +39,8 @@ pub fn handle_command(
         Commands::Setup => handle_setup(),
         Commands::Doctor(args) => handle_doctor(sqlite_repo, args),
         Commands::Vacuum => handle_vacuum(sqlite_repo),
+        Commands::Account(args) => handle_account(repo.as_mut(), args),
+        Commands::Category(args) => handle_category(repo.as_mut(), args),
     }
 }
 
@@ -433,4 +435,303 @@ fn handle_vacuum(sqlite: Option<&SqliteRepo>,) -> Result<()> {
     sqlite.vacuum().map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
     println!("✓ Database vacuumed and defragmented successfully.");
     Ok(())
+}
+
+fn handle_account(repo: &mut dyn Repository, args: AccountArgs) -> Result<()> {
+    match args.command {
+        AccountCommands::List => {
+            let accounts = repo.accounts()?;
+            let txs = repo.transactions(&TxFilter::default())?;
+            println!("\n=== Walnut Accounts ===");
+            if accounts.is_empty() {
+                println!("No accounts configured. Run 'walnut account add' to create one.");
+                return Ok(());
+            }
+            println!(
+                "{:<5} {:<24} {:<14} {:<8} {:>14} {:<10}",
+                "ID", "Name", "Kind", "Currency", "Balance", "Archived"
+            );
+            println!("{:-<77}", "");
+            for a in &accounts {
+                let bal = account_balance(a, &txs);
+                let kind_str = format!("{:?}", a.kind);
+                let archived_str = if a.archived { "YES" } else { "No" };
+                println!(
+                    "{:<5} {:<24} {:<14} {:<8} {:>14} {:<10}",
+                    a.id.0, a.name, kind_str, a.currency.code(), bal.to_string(), archived_str
+                );
+            }
+            println!();
+            Ok(())
+        }
+        AccountCommands::Add(args) => {
+            let name = if let Some(n) = args.name {
+                n.trim().to_string()
+            } else {
+                print!("Account name: ");
+                io::Write::flush(&mut io::stdout())?;
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                line.trim().to_string()
+            };
+            if name.is_empty() {
+                return Err(color_eyre::eyre::eyre!("Account name cannot be empty"));
+            }
+
+            let kind: AccountKind = if let Some(k) = args.kind {
+                k.into()
+            } else {
+                println!("Account Kind options: 1) Checking  2) Savings  3) Cash  4) CreditCard  5) Investment");
+                print!("Choose kind [default: 1]: ");
+                io::Write::flush(&mut io::stdout())?;
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                match line.trim() {
+                    "2" => AccountKind::Savings,
+                    "3" => AccountKind::Cash,
+                    "4" => AccountKind::CreditCard,
+                    "5" => AccountKind::Investment,
+                    _ => AccountKind::Checking,
+                }
+            };
+
+            let currency: Currency = if let Some(c) = args.currency {
+                Currency::from_str(&c).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+            } else {
+                let settings = repo.settings()?;
+                print!("Currency code [default: {}]: ", settings.base_currency.code());
+                io::Write::flush(&mut io::stdout())?;
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                let c_str = line.trim();
+                if c_str.is_empty() {
+                    settings.base_currency
+                } else {
+                    Currency::from_str(c_str).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+                }
+            };
+
+            let opening = if let Some(o) = args.opening {
+                Money::parse(&o, currency).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+            } else {
+                print!("Opening balance [default: 0.00]: ");
+                io::Write::flush(&mut io::stdout())?;
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    Money::zero(currency)
+                } else {
+                    Money::parse(trimmed, currency).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+                }
+            };
+
+            let new_acct = NewAccount {
+                name,
+                kind,
+                currency,
+                opening_balance: opening,
+                archived: false,
+            };
+            let created = repo.add_account(new_acct)?;
+            println!("✓ Account created: [{}] {} ({:?}, {})", created.id.0, created.name, created.kind, created.currency.code());
+            Ok(())
+        }
+        AccountCommands::Edit(args) => {
+            let accounts = repo.accounts()?;
+            let target = accounts.iter().find(|a| {
+                a.id.0.to_string() == args.id_or_name || a.name.eq_ignore_ascii_case(&args.id_or_name)
+            }).ok_or_else(|| color_eyre::eyre::eyre!("Account '{}' not found", args.id_or_name))?;
+
+            let mut updated = target.clone();
+            let mut changed = false;
+
+            if let Some(new_name) = args.name {
+                let n = new_name.trim();
+                if !n.is_empty() {
+                    updated.name = n.to_string();
+                    changed = true;
+                }
+            }
+
+            if let Some(new_kind) = args.kind {
+                updated.kind = new_kind.into();
+                changed = true;
+            }
+
+            if let Some(arch) = args.archived {
+                updated.archived = arch;
+                changed = true;
+            }
+
+            if !changed {
+                println!("No changes specified for account [{}] {}", target.id.0, target.name);
+                return Ok(());
+            }
+
+            repo.update_account(&updated)?;
+            println!("✓ Account [{}] {} updated successfully.", updated.id.0, updated.name);
+            Ok(())
+        }
+    }
+}
+
+fn handle_category(repo: &mut dyn Repository, args: CategoryArgs) -> Result<()> {
+    match args.command {
+        CategoryCommands::List => {
+            let categories = repo.categories()?;
+            println!("\n=== Walnut Categories ===");
+            if categories.is_empty() {
+                println!("No categories configured. Run 'walnut category add' to create one.");
+                return Ok(());
+            }
+            println!("{:<5} {:<24} {:<10} {:<6} {:<10} {:<6}", "ID", "Name", "Flow", "Icon", "Color", "Parent");
+            println!("{:-<65}", "");
+            for c in &categories {
+                let flow_str = match c.flow {
+                    Flow::Expense => "Expense",
+                    Flow::Income => "Income",
+                };
+                let parent_str = c.parent.map(|p| p.0.to_string()).unwrap_or_else(|| "-".into());
+                println!(
+                    "{:<5} {:<24} {:<10} {:<6} {:<10} {:<6}",
+                    c.id.0, c.name, flow_str, c.icon.emoji, c.color.to_hex(), parent_str
+                );
+            }
+            println!();
+            Ok(())
+        }
+        CategoryCommands::Add(args) => {
+            let name = if let Some(n) = args.name {
+                n.trim().to_string()
+            } else {
+                print!("Category name: ");
+                io::Write::flush(&mut io::stdout())?;
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                line.trim().to_string()
+            };
+            if name.is_empty() {
+                return Err(color_eyre::eyre::eyre!("Category name cannot be empty"));
+            }
+
+            let flow: Flow = if let Some(f) = args.flow {
+                f.into()
+            } else {
+                print!("Flow (1 for Expense, 2 for Income) [default: 1]: ");
+                io::Write::flush(&mut io::stdout())?;
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                if line.trim() == "2" {
+                    Flow::Income
+                } else {
+                    Flow::Expense
+                }
+            };
+
+            let icon_str = if let Some(i) = args.icon {
+                i.trim().to_string()
+            } else {
+                print!("Emoji icon [default: 🏷️]: ");
+                io::Write::flush(&mut io::stdout())?;
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                let trimmed = line.trim();
+                if trimmed.is_empty() { "🏷️".to_string() } else { trimmed.to_string() }
+            };
+
+            let color = if let Some(c) = args.color {
+                Rgb::from_hex(&c).ok_or_else(|| color_eyre::eyre::eyre!("Invalid hex color code: {}", c))?
+            } else {
+                print!("Hex color [default: #64748b]: ");
+                io::Write::flush(&mut io::stdout())?;
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    Rgb(100, 116, 139)
+                } else {
+                    Rgb::from_hex(trimmed).ok_or_else(|| color_eyre::eyre::eyre!("Invalid hex color code: {}", trimmed))?
+                }
+            };
+
+            let parent = if let Some(p) = args.parent {
+                let cats = repo.categories()?;
+                let matched = cats.iter().find(|c| c.id.0.to_string() == p || c.name.eq_ignore_ascii_case(&p))
+                    .ok_or_else(|| color_eyre::eyre::eyre!("Parent category '{}' not found", p))?;
+                Some(matched.id)
+            } else {
+                None
+            };
+
+            let new_cat = NewCategory {
+                name,
+                parent,
+                flow,
+                icon: Icon::new(&icon_str, '•', '•'),
+                color,
+            };
+            let created = repo.add_category(new_cat)?;
+            println!("✓ Category created: [{}] {} ({})", created.id.0, created.name, created.icon.emoji);
+            Ok(())
+        }
+        CategoryCommands::Edit(args) => {
+            let categories = repo.categories()?;
+            let target = categories.iter().find(|c| {
+                c.id.0.to_string() == args.id_or_name || c.name.eq_ignore_ascii_case(&args.id_or_name)
+            }).ok_or_else(|| color_eyre::eyre::eyre!("Category '{}' not found", args.id_or_name))?;
+
+            let mut updated = target.clone();
+            let mut changed = false;
+
+            if let Some(new_name) = args.name {
+                let n = new_name.trim();
+                if !n.is_empty() {
+                    updated.name = n.to_string();
+                    changed = true;
+                }
+            }
+
+            if let Some(icon) = args.icon {
+                let i = icon.trim();
+                if !i.is_empty() {
+                    updated.icon = Icon::new(i, '•', '•');
+                    changed = true;
+                }
+            }
+
+            if let Some(color) = args.color {
+                let hex = color.trim();
+                if !hex.is_empty() {
+                    updated.color = Rgb::from_hex(hex).ok_or_else(|| color_eyre::eyre::eyre!("Invalid hex color: {hex}"))?;
+                    changed = true;
+                }
+            }
+
+            if let Some(parent_str) = args.parent {
+                let p = parent_str.trim();
+                if p.eq_ignore_ascii_case("none") || p == "0" || p.is_empty() {
+                    updated.parent = None;
+                    changed = true;
+                } else {
+                    let matched = categories.iter().find(|c| c.id.0.to_string() == p || c.name.eq_ignore_ascii_case(p))
+                        .ok_or_else(|| color_eyre::eyre::eyre!("Parent category '{p}' not found"))?;
+                    if matched.id == updated.id {
+                        return Err(color_eyre::eyre::eyre!("Category cannot be its own parent"));
+                    }
+                    updated.parent = Some(matched.id);
+                    changed = true;
+                }
+            }
+
+            if !changed {
+                println!("No changes specified for category [{}] {}", target.id.0, target.name);
+                return Ok(());
+            }
+
+            repo.update_category(&updated)?;
+            println!("✓ Category [{}] {} updated successfully.", updated.id.0, updated.name);
+            Ok(())
+        }
+    }
 }

@@ -736,8 +736,10 @@ pub enum RecurringCommands {
     Edit(RecurringEditArgs),
     /// Materialize due recurring transactions up to a given date
     Materialize(RecurringMaterializeArgs),
-    /// Skip one scheduled date or move that occurrence to a new date
-    Occurrence(RecurringOccurrenceArgs),
+    /// Skip one scheduled date without shifting the recurrence anchor
+    Skip(RecurringOccurrenceArgs),
+    /// Postpone one scheduled date while keeping the recurrence anchor unchanged
+    Postpone(RecurringPostponeArgs),
 }
 
 #[derive(Debug, Args)]
@@ -748,9 +750,19 @@ pub struct RecurringOccurrenceArgs {
     /// Scheduled date to skip (YYYY-MM-DD)
     #[arg(short, long, value_name = "YYYY-MM-DD")]
     pub date: String,
-    /// New date for this occurrence; when supplied, postpones instead of only skipping
+}
+
+#[derive(Debug, Args)]
+pub struct RecurringPostponeArgs {
+    /// Recurring transaction ID or title
+    #[arg(value_name = "ID_OR_TITLE")]
+    pub id_or_title: String,
+    /// Scheduled date to move (YYYY-MM-DD)
+    #[arg(short, long, value_name = "YYYY-MM-DD")]
+    pub date: String,
+    /// New date for this occurrence (YYYY-MM-DD)
     #[arg(long, value_name = "YYYY-MM-DD")]
-    pub postpone_to: Option<String>,
+    pub to: String,
 }
 
 #[derive(Debug, Args)]

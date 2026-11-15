@@ -407,6 +407,10 @@ impl Repository for SqliteRepo {
         Ok(new.with_id(TransactionId(self.conn.last_insert_rowid())))
     }
 
+    fn add_transactions_atomic(&mut self, batch: Vec<NewTransaction>) -> RepoResult<Vec<Transaction>> {
+        self.in_transaction(|repo| batch.into_iter().map(|tx| repo.add_transaction(tx)).collect())
+    }
+
     fn update_transaction(&mut self, t: &Transaction) -> RepoResult<()> {
         let changed = self
             .conn
@@ -584,6 +588,16 @@ mod tests {
     #[test]
     fn passes_the_shared_conformance_suite() {
         testing::run_all(&mut SqliteRepo::open_in_memory().unwrap());
+    }
+
+    #[test]
+    fn atomic_transaction_batch_rolls_back_on_constraint_failure() {
+        let mut repo = SqliteRepo::open_in_memory().unwrap();
+        let account = repo.add_account(testing::sample_account("Checking", Currency::USD)).unwrap();
+        let valid = testing::sample_tx(account.id, "Valid", -100, "2026-01-01");
+        let invalid = testing::sample_tx(AccountId(999), "Invalid", -200, "2026-01-01");
+        assert!(repo.add_transactions_atomic(vec![valid, invalid]).is_err());
+        assert!(repo.transactions(&TxFilter::default()).unwrap().is_empty());
     }
 
     #[test]

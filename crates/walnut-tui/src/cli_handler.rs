@@ -1362,8 +1362,9 @@ fn handle_transfer(repo: &mut dyn Repository, args: TransferArgs) -> Result<()> 
     }).transpose()?;
     let categories = repo.categories()?;
     let fee_category = if let Some(query) = args.fee_category.as_deref() {
-        Some(categories.iter().find(|c| c.name.eq_ignore_ascii_case(query) || c.id.0.to_string() == query)
-            .ok_or_else(|| color_eyre::eyre::eyre!("Fee category '{query}' not found"))?.id)
+        Some(categories.iter().find(|c| c.flow == Flow::Expense &&
+            (c.name.eq_ignore_ascii_case(query) || c.id.0.to_string() == query))
+            .ok_or_else(|| color_eyre::eyre::eyre!("Expense fee category '{query}' not found"))?.id)
     } else {
         categories.iter().find(|c| c.flow == Flow::Expense).map(|c| c.id)
     };
@@ -1393,7 +1394,6 @@ fn handle_transfer(repo: &mut dyn Repository, args: TransferArgs) -> Result<()> 
         tags: vec!["transfer".into()],
         goal: None,
     };
-    repo.add_transaction(withdrawal)?;
 
     // 2. Deposit to destination
     let to_amount = if from_acct.currency == to_acct.currency {
@@ -1422,18 +1422,18 @@ fn handle_transfer(repo: &mut dyn Repository, args: TransferArgs) -> Result<()> 
         tags: vec!["transfer".into()],
         goal: None,
     };
-    repo.add_transaction(deposit)?;
-
+    let mut batch = vec![withdrawal, deposit];
     if let Some(fee) = fee {
-        repo.add_transaction(NewTransaction {
+        batch.push(NewTransaction {
             account: from_acct.id,
             category: fee_category,
             title: format!("Transfer fee: {}", to_acct.name),
             note: format!("Fee for transfer to {}", to_acct.name),
             amount: fee.neg(), date, kind: TxKind::Normal, status: TxStatus::Paid,
             rate_to_base: None, recurrence: None, tags: vec!["transfer-fee".into()], goal: None,
-        })?;
+        });
     }
+    repo.add_transactions_atomic(batch)?;
 
     println!("✓ Successfully transferred {} from {} to {}.", parsed_amount, from_acct.name, to_acct.name);
     Ok(())
@@ -1763,13 +1763,19 @@ fn handle_recurring(repo: &mut dyn Repository, args: RecurringArgs) -> Result<()
                 .map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
             println!("✓ Materialized {count} recurring transaction occurrence(s) up to {}.", until_date);
         }
-        RecurringCommands::Occurrence(args) => {
-            let scheduled = chrono::NaiveDate::parse_from_str(&args.date, "%Y-%m-%d")
+        RecurringCommands::Skip(args) => handle_recurring_occurrence(repo, args.id_or_title, args.date, None)?,
+        RecurringCommands::Postpone(args) => handle_recurring_occurrence(repo, args.id_or_title, args.date, Some(args.to))?,
+    }
+    Ok(())
+}
+
+fn handle_recurring_occurrence(repo: &mut dyn Repository, id_or_title: String, date: String, postpone_to: Option<String>) -> Result<()> {
+            let scheduled = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d")
                 .map_err(|_| color_eyre::eyre::eyre!("Invalid scheduled date (expected YYYY-MM-DD)"))?;
             let all = repo.transactions(&TxFilter::default())?;
             let template = all.iter().find(|t| t.recurrence.is_some() &&
-                (t.id.0.to_string() == args.id_or_title || t.title.eq_ignore_ascii_case(&args.id_or_title)))
-                .ok_or_else(|| color_eyre::eyre::eyre!("Recurring schedule '{}' not found", args.id_or_title))?.clone();
+                (t.id.0.to_string() == id_or_title || t.title.eq_ignore_ascii_case(&id_or_title)))
+                .ok_or_else(|| color_eyre::eyre::eyre!("Recurring schedule '{}' not found", id_or_title))?.clone();
             if template.recurrence.unwrap().nth(0).is_none() {
                 return Err(color_eyre::eyre::eyre!("Invalid recurrence schedule"));
             }
@@ -1777,7 +1783,7 @@ fn handle_recurring(repo: &mut dyn Repository, args: RecurringArgs) -> Result<()
             if !rec.between(scheduled, scheduled).contains(&scheduled) {
                 return Err(color_eyre::eyre::eyre!("{scheduled} is not a scheduled date for '{}'", template.title));
             }
-            let postpone_date = args.postpone_to.as_deref().map(|d| {
+            let postpone_date = postpone_to.as_deref().map(|d| {
                 let parsed = chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d")
                     .map_err(|_| color_eyre::eyre::eyre!("Invalid postpone date (expected YYYY-MM-DD)"))?;
                 if parsed <= scheduled { return Err(color_eyre::eyre::eyre!("Postpone date must be after scheduled date")); }
@@ -1798,11 +1804,7 @@ fn handle_recurring(repo: &mut dyn Repository, args: RecurringArgs) -> Result<()
                 moved.status = if new_date > Local::now().date_naive() { TxStatus::Upcoming } else { TxStatus::Paid };
                 repo.add_transaction(moved)?;
                 println!("✓ Occurrence on {scheduled} postponed to {new_date}.");
-            } else {
-                println!("✓ Occurrence on {scheduled} skipped; the recurrence schedule is unchanged.");
-            }
-        }
-    }
+            } else { println!("✓ Occurrence on {scheduled} skipped; the recurrence schedule is unchanged."); }
     Ok(())
 }
 

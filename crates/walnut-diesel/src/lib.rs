@@ -415,6 +415,29 @@ impl Repository for DieselRepo {
         })
     }
 
+    fn add_transactions_atomic(&mut self, batch: Vec<NewTransaction>) -> RepoResult<Vec<Transaction>> {
+        self.in_transaction(|conn| {
+            batch.into_iter().map(|new| {
+                use schema::transactions::dsl::*;
+                let kind_str = enum_to_text(&new.kind);
+                let status_str = enum_to_text(&new.status);
+                let date_str = date_to_text(new.date);
+                let curr_str = new.amount.currency().code();
+                let rate_str = new.rate_to_base.map(|r| r.to_string());
+                let rec_str = new.recurrence.as_ref().map(json_to_text);
+                let tags_str = json_to_text(&new.tags);
+                let row = models::NewTransactionRow {
+                    account_id: new.account.0, category_id: new.category.map(|c| c.0), goal_id: new.goal.map(|g| g.0),
+                    title: &new.title, note: &new.note, amount_minor: new.amount.minor(), currency: curr_str,
+                    date: &date_str, kind: &kind_str, status: &status_str, rate_to_base: rate_str.as_deref(),
+                    recurrence: rec_str.as_deref(), tags: &tags_str,
+                };
+                diesel::insert_into(transactions).values(&row).returning(TransactionRow::as_select())
+                    .get_result::<models::TransactionRow>(conn).storage().and_then(to_transaction)
+            }).collect()
+        })
+    }
+
     fn update_transaction(&mut self, tx: &Transaction) -> RepoResult<()> {
         use schema::transactions::dsl::*;
         self.with_conn(|conn| {
@@ -727,6 +750,16 @@ mod tests {
     #[test]
     fn passes_the_shared_conformance_suite() {
         testing::run_all(&mut DieselRepo::open_in_memory().unwrap());
+    }
+
+    #[test]
+    fn atomic_transaction_batch_rolls_back_on_constraint_failure() {
+        let mut repo = DieselRepo::open_in_memory().unwrap();
+        let account = repo.add_account(testing::sample_account("Checking", Currency::USD)).unwrap();
+        let valid = testing::sample_tx(account.id, "Valid", -100, "2026-01-01");
+        let invalid = testing::sample_tx(walnut_core::model::AccountId(999), "Invalid", -200, "2026-01-01");
+        assert!(repo.add_transactions_atomic(vec![valid, invalid]).is_err());
+        assert!(repo.transactions(&TxFilter::default()).unwrap().is_empty());
     }
 
     #[test]

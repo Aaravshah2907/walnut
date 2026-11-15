@@ -58,7 +58,8 @@ pub fn materialize_recurring(repo: &mut dyn Repository, until_date: NaiveDate) -
                     kind: t.kind,
                     status,
                     rate_to_base: t.rate_to_base,
-                    recurrence: Some(rec),
+                    // The source row is the schedule template; generated rows are occurrences.
+                    recurrence: None,
                     tags: t.tags.iter().filter(|tag| !tag.starts_with("__walnut_skip:")).cloned().collect(),
                     goal: t.goal,
                 })?;
@@ -105,5 +106,27 @@ mod tests {
 
         let all = repo.transactions(&TxFilter::default()).unwrap();
         assert_eq!(all.len(), 3);
+    }
+
+    #[test]
+    fn skipped_dates_do_not_shift_or_materialize_the_schedule() {
+        let mut repo = MemoryRepo::new();
+        let acct = repo.add_account(testing::sample_account("Checking", Currency::USD)).unwrap();
+        let start = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+        let skip = NaiveDate::from_ymd_opt(2026, 2, 1).unwrap();
+        let until = NaiveDate::from_ymd_opt(2026, 3, 2).unwrap();
+        let mut tx = testing::sample_tx(acct.id, "Rent", -145_000, "2026-01-01");
+        tx.recurrence = Some(crate::recurrence::Recurrence::monthly(start));
+        tx.kind = TxKind::Repeating;
+        tx.tags.push(format!("__walnut_skip:{skip}"));
+        repo.add_transaction(tx).unwrap();
+
+        assert_eq!(materialize_recurring(&mut repo, until).unwrap(), 1);
+        let all = repo.transactions(&TxFilter::default()).unwrap();
+        assert!(!all.iter().any(|entry| entry.date == skip));
+        let march = all.iter().find(|entry| entry.date == NaiveDate::from_ymd_opt(2026, 3, 1).unwrap()).unwrap();
+        assert!(!march.tags.iter().any(|tag| tag.starts_with("__walnut_skip:")));
+        assert!(march.recurrence.is_none(), "materialized rows are occurrences, not schedule templates");
+        assert_eq!(materialize_recurring(&mut repo, until).unwrap(), 0);
     }
 }

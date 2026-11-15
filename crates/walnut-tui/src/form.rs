@@ -20,6 +20,7 @@ pub enum Field {
     Account,
     TransferTo,
     TransferFee,
+    TransferFeeCategory,
     Amount,
     Date,
     Title,
@@ -37,6 +38,7 @@ impl Field {
             Field::Account => "Account",
             Field::TransferTo => "Transfer to",
             Field::TransferFee => "Transfer fee",
+            Field::TransferFeeCategory => "Fee category",
             Field::Amount => "Amount",
             Field::Date => "Date",
             Field::Title => "Title",
@@ -55,6 +57,7 @@ impl Field {
             Field::Account => "account",
             Field::TransferTo => "transfer_to",
             Field::TransferFee => "transfer_fee",
+            Field::TransferFeeCategory => "fee_category",
             Field::Amount => "amount",
             Field::Date => "date",
             Field::Title => "title",
@@ -160,6 +163,7 @@ pub struct Form {
     pub account: usize,
     pub transfer_account: usize,
     pub transfer_fee: InputState,
+    pub transfer_fee_category: usize,
     pub category: Option<CategoryId>,
     /// true while the category was filled in by the title rules (shown as "auto")
     pub category_auto: bool,
@@ -230,6 +234,7 @@ impl Form {
             account: account_idx,
             transfer_account: transfer_idx,
             transfer_fee: InputState::default(),
+            transfer_fee_category: data.categories.iter().position(|c| c.flow == walnut_core::model::Flow::Expense).unwrap_or(0),
             category: cat_id,
             category_auto: false,
             recurrence: RecurrenceFreq::None,
@@ -271,6 +276,7 @@ impl Form {
             account: acc_idx,
             transfer_account: transfer_idx,
             transfer_fee: InputState::default(),
+            transfer_fee_category: data.categories.iter().position(|c| c.flow == walnut_core::model::Flow::Expense).unwrap_or(0),
             category: tx.category,
             category_auto: false,
             recurrence: RecurrenceFreq::from_recurrence(tx.recurrence.as_ref()),
@@ -387,6 +393,7 @@ impl Form {
                 Field::TransferTo,
                 Field::Amount,
                 Field::TransferFee,
+                Field::TransferFeeCategory,
                 Field::Date,
                 Field::Title,
                 Field::Note,
@@ -430,6 +437,17 @@ impl Form {
             Field::Rate => Some(&mut self.rate),
             _ => None,
         }
+    }
+
+    pub fn cycle_transfer_fee_category(&mut self, data: &Dataset, delta: i32) {
+        let categories: Vec<_> = data.categories.iter().filter(|c| c.flow == walnut_core::model::Flow::Expense).collect();
+        if !categories.is_empty() {
+            self.transfer_fee_category = (self.transfer_fee_category as i32 + delta).rem_euclid(categories.len() as i32) as usize;
+        }
+    }
+
+    pub fn selected_transfer_fee_category<'a>(&self, data: &'a Dataset) -> Option<&'a walnut_core::model::Category> {
+        data.categories.iter().filter(|c| c.flow == walnut_core::model::Flow::Expense).nth(self.transfer_fee_category)
     }
 
     /// Characters a field accepts: amounts and dates are filtered while typing.
@@ -996,6 +1014,8 @@ mod tests {
                 Field::Account,
                 Field::TransferTo,
                 Field::Amount,
+                Field::TransferFee,
+                Field::TransferFeeCategory,
                 Field::Date,
                 Field::Title,
                 Field::Note

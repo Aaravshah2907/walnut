@@ -248,6 +248,10 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
                 let code = form.selected_account(data).map_or(String::new(), |a| a.currency.to_string());
                 text_input(&form.transfer_fee, Span::styled(format!("{code} · optional"), theme.muted()));
             }
+            Field::TransferFeeCategory => {
+                let text = form.selected_transfer_fee_category(data).map_or("(no expense category)".to_string(), |c| c.name.clone());
+                frame.render_widget(Paragraph::new(Line::from(vec![Span::styled("◀ ", theme.muted()), Span::styled(text, Style::new().add_modifier(Modifier::BOLD)), Span::styled(" ▶", theme.muted())])), slot);
+            }
             Field::Date => {
                 let hint = chrono::NaiveDate::parse_from_str(form.date.value(), "%Y-%m-%d").map(|d| d.format("%A").to_string()).unwrap_or_default();
                 text_input(&form.date, Span::styled(hint, theme.muted()));
@@ -293,7 +297,7 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
             frame.render_widget(Paragraph::new(Span::styled(format!("✗ {message}"), Style::new().fg(theme.bad))), under);
         } else if focused {
             let hint = match field {
-                Field::Kind | Field::Account | Field::TransferTo | Field::Category | Field::Recurrence => "← → to change",
+                Field::Kind | Field::Account | Field::TransferTo | Field::TransferFeeCategory | Field::Category | Field::Recurrence => "← → to change",
                 Field::RecurrenceEnd => "optional end date (YYYY-MM-DD) or count (e.g. 24x); empty for ongoing",
                 Field::Amount => "e.g. 12.50 (no sign needed)",
                 Field::TransferFee => "optional positive fee, logged as an expense",

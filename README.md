@@ -160,10 +160,10 @@ walnut budget list
 walnut goal list
 
 # Skip a scheduled occurrence without shifting its recurring schedule
-walnut recurring occurrence "Cloud Hosting" --date 2026-12-01
+walnut recurring skip "Cloud Hosting" --date 2026-12-01
 
 # Postpone that scheduled occurrence to a new date
-walnut recurring occurrence "Cloud Hosting" --date 2026-12-01 --postpone-to 2026-12-08
+walnut recurring postpone "Cloud Hosting" --date 2026-12-01 --to 2026-12-08
 ```
 
 ### 7. Financial Summary

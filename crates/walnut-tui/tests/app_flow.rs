@@ -518,6 +518,8 @@ fn cli_transfer_and_filtered_search() {
         "--to", "Savings",
         "--amount", "150.00",
         "--note", "Savings allocation",
+        "--fee", "2.50",
+        "--fee-category", "Bank Fees",
     ]).expect("parse transfer");
     assert!(matches!(cli_tx.command, Some(Commands::Transfer(_))));
 
@@ -532,6 +534,10 @@ fn cli_transfer_and_filtered_search() {
     {
         let mut repo = SqliteRepo::open(&tmp).unwrap();
         populate(&mut repo, demo_today(), 7).unwrap();
+        repo.add_category(walnut_core::model::NewCategory {
+            name: "Bank Fees".into(), parent: None, flow: walnut_core::model::Flow::Expense,
+            icon: walnut_core::model::Icon::new("$", '$', '$'), color: walnut_core::model::Rgb(10, 20, 30),
+        }).unwrap();
     }
 
     let mut cfg = AppConfig::default();
@@ -542,7 +548,19 @@ fn cli_transfer_and_filtered_search() {
 
     let repo2 = Box::new(SqliteRepo::open(&tmp).unwrap());
     let txs_after = repo2.transactions(&TxFilter::default()).unwrap().len();
-    assert_eq!(txs_after, txs_before + 2, "transfer should create exactly 2 offsetting transactions");
+    assert_eq!(txs_after, txs_before + 3, "transfer should create two legs plus fee expense");
+    let fee = repo2.transactions(&TxFilter::default()).unwrap().into_iter().find(|t| t.tags.iter().any(|tag| tag == "transfer-fee")).unwrap();
+    assert_eq!(fee.amount.minor(), -250);
+    assert_eq!(fee.category.and_then(|id| repo2.categories().unwrap().into_iter().find(|c| c.id == id).map(|c| c.name)), Some("Bank Fees".into()));
+
+    let before_invalid = txs_after;
+    let invalid_transfer = Cli::try_parse_from([
+        "walnut", "transfer", "--from", "Checking", "--to", "Savings", "--amount", "50.00", "--fee", "not-money",
+    ]).unwrap();
+    let invalid_result = handle_command(invalid_transfer.command.unwrap(), Box::new(SqliteRepo::open(&tmp).unwrap()), None, &mut cfg, None);
+    assert!(invalid_result.is_err());
+    let after_rejection = SqliteRepo::open(&tmp).unwrap().transactions(&TxFilter::default()).unwrap().len();
+    assert_eq!(after_rejection, before_invalid, "invalid fee input must not create partial transfer entries");
 
     let repo3 = Box::new(SqliteRepo::open(&tmp).unwrap());
     handle_command(cli_search.command.unwrap(), repo3, None, &mut cfg, None).expect("run filtered search");
@@ -557,6 +575,51 @@ fn cli_transfer_and_filtered_search() {
 }
 
 #[test]
+fn cli_can_skip_and_postpone_recurring_occurrences() {
+    use clap::Parser;
+    use walnut_core::model::{NewTransaction, TxKind, TxStatus};
+    use walnut_core::recurrence::Recurrence;
+    use walnut_core::repo::{Repository, TxFilter};
+    use walnut_sqlite::SqliteRepo;
+    use walnut_tui::cli::Cli;
+    use walnut_tui::cli_handler::handle_command;
+    use walnut_tui::config::AppConfig;
+
+    let tmp = std::env::temp_dir().join(format!("walnut_occurrence_{}.db", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+    let start = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+    {
+        let mut repo = SqliteRepo::open(&tmp).unwrap();
+        let account = repo.add_account(walnut_core::repo::testing::sample_account("Checking", walnut_core::Currency::USD)).unwrap();
+        repo.add_transaction(NewTransaction {
+            account: account.id, category: None, title: "Monthly rent".into(), note: String::new(),
+            amount: walnut_core::Money::from_minor(-100_00, walnut_core::Currency::USD), date: start,
+            kind: TxKind::Repeating, status: TxStatus::Paid, rate_to_base: None,
+            recurrence: Some(Recurrence::monthly(start)), tags: vec![], goal: None,
+        }).unwrap();
+    }
+    let mut cfg = AppConfig::default();
+    let skip = Cli::try_parse_from(["walnut", "recurring", "skip", "Monthly rent", "--date", "2026-02-01"]).unwrap();
+    handle_command(skip.command.unwrap(), Box::new(SqliteRepo::open(&tmp).unwrap()), None, &mut cfg, None).unwrap();
+    let postpone = Cli::try_parse_from(["walnut", "recurring", "postpone", "Monthly rent", "--date", "2026-03-01", "--to", "2026-03-08"]).unwrap();
+    handle_command(postpone.command.unwrap(), Box::new(SqliteRepo::open(&tmp).unwrap()), None, &mut cfg, None).unwrap();
+
+    let mut repo = SqliteRepo::open(&tmp).unwrap();
+    assert_eq!(walnut_core::scheduler::materialize_recurring(&mut repo, chrono::NaiveDate::from_ymd_opt(2026, 3, 2).unwrap()).unwrap(), 0);
+    let entries = repo.transactions(&TxFilter::default()).unwrap();
+    assert!(!entries.iter().any(|tx| tx.date == chrono::NaiveDate::from_ymd_opt(2026, 2, 1).unwrap()));
+    assert!(entries.iter().any(|tx| tx.date == chrono::NaiveDate::from_ymd_opt(2026, 3, 8).unwrap() && tx.recurrence.is_none()));
+    assert_eq!(entries.iter().filter(|tx| tx.recurrence.is_some()).count(), 1);
+
+    let mut repo = SqliteRepo::open(&tmp).unwrap();
+    assert_eq!(walnut_core::scheduler::materialize_recurring(&mut repo, chrono::NaiveDate::from_ymd_opt(2026, 4, 1).unwrap()).unwrap(), 1);
+    let already_materialized = Cli::try_parse_from(["walnut", "recurring", "skip", "Monthly rent", "--date", "2026-04-01"]).unwrap();
+    assert!(handle_command(already_materialized.command.unwrap(), Box::new(SqliteRepo::open(&tmp).unwrap()), None, &mut cfg, None).is_err());
+    let count_after_rejection = SqliteRepo::open(&tmp).unwrap().transactions(&TxFilter::default()).unwrap().len();
+    assert_eq!(count_after_rejection, 3, "rejecting an existing occurrence must not alter the schedule");
+    let _ = std::fs::remove_file(&tmp);
+}
+
+#[test]
 fn tui_transfer_form_creates_paired_transactions() {
     let mut app = app();
     let xfer_cat = app.repo.add_category(walnut_core::model::NewCategory {
@@ -566,6 +629,10 @@ fn tui_transfer_form_creates_paired_transactions() {
         icon: walnut_core::model::Icon::new("⇄", '⇄', '⇄'),
         color: walnut_core::model::Rgb::from_hex("#7a889b").unwrap(),
     }).expect("add transfer category").id;
+    let fee_cat = app.repo.add_category(walnut_core::model::NewCategory {
+        name: "Selected Fees".into(), parent: None, flow: walnut_core::model::Flow::Expense,
+        icon: walnut_core::model::Icon::new("$", '$', '$'), color: walnut_core::model::Rgb(20, 30, 40),
+    }).expect("add fee category").id;
     app.reload();
 
     let before = app.data.transactions.len();
@@ -574,12 +641,19 @@ fn tui_transfer_form_creates_paired_transactions() {
     form.category = Some(xfer_cat);
     form.category_auto = false;
     form.amount.set("250.00");
+    form.transfer_fee.set("3.00");
+    form.transfer_fee_category = app.data.categories.iter().filter(|c| c.flow == walnut_core::model::Flow::Expense).position(|c| c.id == fee_cat).unwrap();
     form.title.set("Savings Deposit");
     assert_ne!(form.account, form.transfer_account);
 
     app.on_msg(press(KeyCode::Enter));
     assert!(matches!(app.overlay, Overlay::None), "form should close on save");
-    assert_eq!(app.data.transactions.len(), before + 2, "saving transfer form should create withdrawal and deposit");
+    assert_eq!(app.data.transactions.len(), before + 3, "saving transfer form should create both legs and fee expense");
+    let fee = app.data.transactions.iter().find(|t| t.tags.iter().any(|tag| tag == "transfer-fee")).unwrap();
+    assert_eq!(fee.amount.minor(), -300);
+    assert_eq!(fee.category, Some(fee_cat));
+    app.on_msg(press(KeyCode::Char('u')));
+    assert_eq!(app.data.transactions.len(), before, "undo should remove all three entries in the transfer batch");
 }
 
 #[test]

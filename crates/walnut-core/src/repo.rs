@@ -66,6 +66,8 @@ pub trait Repository {
     fn transactions(&self, filter: &TxFilter) -> RepoResult<Vec<Transaction>>;
     fn transaction(&self, id: TransactionId) -> RepoResult<Transaction>;
     fn add_transaction(&mut self, new: NewTransaction) -> RepoResult<Transaction>;
+    /// Insert related transaction rows atomically; an error must leave the repository unchanged.
+    fn add_transactions_atomic(&mut self, batch: Vec<NewTransaction>) -> RepoResult<Vec<Transaction>>;
     fn update_transaction(&mut self, tx: &Transaction) -> RepoResult<()>;
     fn delete_transaction(&mut self, id: TransactionId) -> RepoResult<()>;
 
@@ -105,7 +107,7 @@ pub trait Repository {
 
 // ANCHOR: memory
 /// Everything in `Vec`s. Used by tests, the demo data and the TUI's `--demo` mode.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct MemoryRepo {
     accounts: Vec<Account>,
     categories: Vec<Category>,
@@ -201,6 +203,17 @@ impl Repository for MemoryRepo {
         let tx = new.with_id(TransactionId(self.take_id(2)));
         self.transactions.push(tx.clone());
         Ok(tx)
+    }
+    fn add_transactions_atomic(&mut self, batch: Vec<NewTransaction>) -> RepoResult<Vec<Transaction>> {
+        let before = self.clone();
+        let mut inserted = Vec::with_capacity(batch.len());
+        for tx in batch {
+            match self.add_transaction(tx) {
+                Ok(tx) => inserted.push(tx),
+                Err(err) => { *self = before; return Err(err); }
+            }
+        }
+        Ok(inserted)
     }
     fn update_transaction(&mut self, tx: &Transaction) -> RepoResult<()> {
         replace_by(&mut self.transactions, tx, |t| t.id, "transaction")
@@ -407,5 +420,15 @@ mod tests {
         let mut repo = MemoryRepo::new();
         let err = repo.add_transaction(testing::sample_tx(AccountId(42), "x", -1, "2026-01-01")).unwrap_err();
         assert!(matches!(err, RepoError::Invalid(_)));
+    }
+
+    #[test]
+    fn atomic_transaction_batch_rolls_back_when_a_later_row_fails() {
+        let mut repo = MemoryRepo::new();
+        let account = repo.add_account(testing::sample_account("Checking", crate::currency::Currency::USD)).unwrap();
+        let valid = testing::sample_tx(account.id, "Valid", -100, "2026-01-01");
+        let invalid = testing::sample_tx(AccountId(999), "Invalid", -200, "2026-01-01");
+        assert!(repo.add_transactions_atomic(vec![valid, invalid]).is_err());
+        assert!(repo.transactions(&TxFilter::default()).unwrap().is_empty());
     }
 }

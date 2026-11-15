@@ -18,13 +18,13 @@ Regenerate the book's screenshots: `cargo run -p walnut-tui --example screens --
 | Exchange rates | `walnut-core/src/rates.rs` | `RateTable`, cross rates via base currency, `RateProvider` trait, parser for open ExchangeRate-API JSON, staleness, attribution constants, blocking HTTP provider behind `http` feature | 5 |
 | Data model | `walnut-core/src/model.rs` | typed ids, `entity!` macro (New/stored pairs), accounts, categories + icons (emoji / Nerd Font / symbol), transactions (kinds: normal, subscription, repeating, borrowed, lent, transfer; status paid/upcoming), budgets, goals, settings | 2 |
 | Recurrence | `walnut-core/src/recurrence.rs` | daily/weekly/monthly/yearly schedules, month-end clamping without drift | 3 |
-| Scheduler | `walnut-core/src/scheduler.rs` | automated recurrence materializer: generates due occurrences without duplicates; explicit occurrence skip markers preserve the original anchor | 1 |
+| Scheduler | `walnut-core/src/scheduler.rs` | automated recurrence materializer: generates due occurrences without duplicates; `recurring skip` and `postpone` exclusions preserve the original anchor | 1 |
 | Import / Export | `walnut-core/src/impex.rs` | CSV and JSON transaction export and import with quoted value support | 1 |
 | Budgets and goals | `walnut-core/src/budget.rs` | periods (with custom fiscal year start months 1..12), progress, pace, daily allowance, projection, status; goal progress and monthly target calculations | 3 |
 | Reports | `walnut-core/src/report.rs` | base-currency conversion with stored rates, spending by category (with roll-up), monthly totals, daily spending, balances, net worth, balance series | via examples |
 | Auto-category rules | `walnut-core/src/rules.rs` | learn from titles, suggest, autocomplete, CLI title rules retraining | 2 |
 | Validation | `walnut-core/src/validate.rs` | raw form input to trusted `NewTransaction`, structured error codes | 4 |
-| Repository trait | `walnut-core/src/repo.rs` | `Repository`, `TxFilter`, `MemoryRepo`, reusable conformance suite (`repo::testing::run_all`) | 2 |
+| Repository trait | `walnut-core/src/repo.rs` | `Repository`, `TxFilter`, `MemoryRepo`, atomic transaction batch insert, reusable conformance suite (`repo::testing::run_all`) | 2 |
 | Row codec | `walnut-core/src/codec.rs` | shared enum/JSON/date/decimal/money text conversions for SQL backends | 2 |
 | Demo & clean seeding | `walnut-core/src/sample.rs` | deterministic demo generator (~600 txs) and `seed_starter_categories` for clean real databases | 2 |
 | Runnable examples | `walnut-core/examples/` | `money_tour`, `recurrence_tour`, `rates_tour`, `budget_tour` (outputs in `book/gen/out/`) | n/a |
@@ -35,7 +35,7 @@ Regenerate the book's screenshots: `cargo run -p walnut-tui --example screens --
 | Theme Engine | `crates/walnut-tui/src/theme.rs`, `themes/` | 17 standalone `.toml` theme files (auto-installed to `~/.config/walnut/themes/`), including `kaladin-sylphrena`, `catppuccin-mocha`, `catppuccin-latte`, `nord`, `dracula`, `tokyo-night`, `gruvbox`, `contrast`, `mono`. Colors parsed strictly from theme files with dynamic discovery for user-added themes | 5 |
 | TUI screens & Navigation | `walnut-tui/src/ui/` | 8 dedicated tabs: Dashboard, Transactions, Budgets, Goals, Accounts (with sort `s` & archived toggle `v`), Categories (with tree branch folding `Space` and inline budget gauge), Reports, and Settings (11 editable rows + Mascot graphic + Exchange rates attribution) | 23 integration tests |
 | Privacy Mode & Formatting | `walnut-tui/src/fmt.rs`, `keymap.rs` | Global privacy mode toggle (`F2`/`P`) masking balances with `••••••`, configurable regional date formatting (`YYYY-MM-DD`, `DD/MM/YYYY`, `MM/DD/YYYY`) | 2 |
-| Transfers & Pairing | `walnut-tui/src/form.rs`, `app.rs`, `cli_handler.rs` | paired destination deposit plus optional fee expense; CLI accepts `--fee` and `--fee-category`, TUI transfer form includes an optional fee | 2 |
+| Transfers & Pairing | `walnut-tui/src/form.rs`, `app.rs`, `cli_handler.rs` | atomic paired transfer legs plus optional fee expense; CLI accepts `--fee` / `--fee-category`; TUI lets users choose an expense category for its optional fee | 2 |
 | Terminal Lifecycle & Runner | `walnut-tui/src/runner.rs`, `main.rs`, `logging.rs` | Dedicated terminal runner module with signal handling, alternate screen, mouse capture, background tick thread, and rolling file logging | verified |
 
 ## Pending Roadmap

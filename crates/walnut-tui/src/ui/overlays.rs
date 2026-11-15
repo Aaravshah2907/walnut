@@ -211,14 +211,21 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
         };
         match field {
             Field::Kind => {
-                let (a, b) = if form.expense { ("(●)", "( )") } else { ("( )", "(●)") };
                 let on = Style::new().add_modifier(Modifier::BOLD);
+                let (e_sym, i_sym, t_sym) = match form.kind {
+                    crate::form::FormKind::Expense => ("(●)", "( )", "( )"),
+                    crate::form::FormKind::Income => ("( )", "(●)", "( )"),
+                    crate::form::FormKind::Transfer => ("( )", "( )", "(●)"),
+                };
                 let line = Line::from(vec![
-                    Span::styled(format!("{a} Expense"), if form.expense { on } else { theme.muted() }),
-                    Span::raw("    "),
-                    Span::styled(format!("{b} Income"), if form.expense { theme.muted() } else { on }),
+                    Span::styled(format!("{e_sym} Expense"), if form.kind == crate::form::FormKind::Expense { on } else { theme.muted() }),
+                    Span::raw("   "),
+                    Span::styled(format!("{i_sym} Income"), if form.kind == crate::form::FormKind::Income { on } else { theme.muted() }),
+                    Span::raw("   "),
+                    Span::styled(format!("{t_sym} Transfer"), if form.kind == crate::form::FormKind::Transfer { on } else { theme.muted() }),
                 ]);
-                frame.render_widget(Paragraph::new(line), slot);
+                let line_slot = Rect::new(value_x, y, inner.width.saturating_sub(17), 1);
+                frame.render_widget(Paragraph::new(line), line_slot);
             }
             Field::Account => {
                 let text = form.selected_account(data).map_or("(none)".to_string(), |a| format!("{} ({})", a.name, a.currency));

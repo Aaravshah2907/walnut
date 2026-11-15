@@ -72,6 +72,6 @@ mod tests {
 
     #[test]
     fn marker_shows_the_pace() {
-        assert_eq!(render(0.2, Some(0.5), 11), "██░░░┃░░░░░".replace('┃', "┃").chars().collect::<String>());
+        assert_eq!(render(0.2, Some(0.5), 11), "██░░░┃░░░░░");
     }
 }

@@ -150,6 +150,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
     let mut common: Vec<(&str, &str)> = vec![("1-8", "tabs")];
     if matches!(app.tab, Tab::Dashboard | Tab::Transactions) {
         common.push(("a", "add"));
+        common.push(("T", "transfer"));
     }
     common.extend([("/", "search"), (":", "commands"), ("?", "help"), ("q", "quit")]);
 

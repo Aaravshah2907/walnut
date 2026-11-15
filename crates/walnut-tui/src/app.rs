@@ -521,6 +521,9 @@ impl App {
                     }
                 }
             }
+            Action::NewTransfer => {
+                self.overlay = Overlay::Form(Box::new(Form::new_transfer(&self.data)));
+            }
             Action::Edit | Action::Confirm => self.activate(),
             Action::Delete => self.ask_delete(),
             Action::ToggleMark => self.toggle_mark(),
@@ -1035,7 +1038,7 @@ impl App {
             KeyCode::Left | KeyCode::Right => {
                 let delta = if key.code == KeyCode::Left { -1 } else { 1 };
                 match field {
-                    Field::Kind => form.expense = !form.expense,
+                    Field::Kind => form.cycle_kind(&self.data, delta),
                     Field::Account => form.cycle_account(&self.data, delta),
                     Field::TransferTo => form.cycle_transfer_account(&self.data, delta),
                     Field::Category => form.cycle_category(&self.data, delta),
@@ -1046,7 +1049,7 @@ impl App {
                     }
                 }
             }
-            KeyCode::Char(' ') if field == Field::Kind => form.expense = !form.expense,
+            KeyCode::Char(' ') if field == Field::Kind => form.cycle_kind(&self.data, 1),
             KeyCode::Char('e') if ctrl => {
                 self.overlay = Overlay::Form(form);
                 self.open_editor_for_note();
@@ -1115,6 +1118,12 @@ impl App {
         let dest_account = form.selected_transfer_account(&self.data).cloned();
         if is_transfer {
             new.kind = walnut_core::model::TxKind::Transfer;
+            if !new.tags.iter().any(|t| t == "transfer") {
+                new.tags.push("transfer".into());
+            }
+            if new.category.is_none() {
+                new.category = self.data.categories.iter().find(|c| c.flow == walnut_core::model::Flow::Transfer).map(|c| c.id);
+            }
         }
         let title = new.title.clone();
         let category = new.category;
@@ -1626,8 +1635,9 @@ impl App {
             .enumerate()
             .map(|(i, t)| (format!("Go to {}", t.title()), Command::Do(Action::GotoTab(i))))
             .collect();
-        let others: [(&str, Command); 7] = [
+        let others: [(&str, Command); 8] = [
             ("Add transaction", Command::Do(Action::Add)),
+            ("Transfer between accounts", Command::Do(Action::NewTransfer)),
             ("Add account", Command::AddAccount),
             ("Add category", Command::AddCategory),
             ("Add budget", Command::AddBudget),

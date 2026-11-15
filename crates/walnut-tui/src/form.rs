@@ -8,6 +8,13 @@ use crate::data::Dataset;
 use crate::widgets::input::InputState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormKind {
+    Expense,
+    Income,
+    Transfer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Kind,
     Account,
@@ -56,6 +63,7 @@ impl Field {
 pub struct Form {
     pub editing: Option<Transaction>,
     pub field: Field,
+    pub kind: FormKind,
     pub expense: bool,
     pub account: usize,
     pub transfer_account: usize,
@@ -79,6 +87,12 @@ impl Form {
         Form::with_defaults(data, None, None, None)
     }
 
+    pub fn new_transfer(data: &Dataset) -> Form {
+        let mut form = Form::with_defaults(data, None, None, Some("transfer"));
+        form.field = Field::Amount;
+        form
+    }
+
     pub fn with_defaults(
         data: &Dataset,
         default_account: Option<&str>,
@@ -90,23 +104,41 @@ impl Form {
             accounts.iter().position(|a| a.name.eq_ignore_ascii_case(name) || a.id.0.to_string() == name)
         }).unwrap_or(0);
 
+        let kind = match default_flow {
+            Some(f) if f.eq_ignore_ascii_case("income") => FormKind::Income,
+            Some(f) if f.eq_ignore_ascii_case("transfer") => FormKind::Transfer,
+            _ => FormKind::Expense,
+        };
+
         let cat_id = default_category.and_then(|name| {
             data.categories.iter().find(|c| c.name.eq_ignore_ascii_case(name) || c.id.0.to_string() == name).map(|c| c.id)
+        }).or_else(|| {
+            if kind == FormKind::Transfer {
+                data.categories.iter().find(|c| c.flow == walnut_core::model::Flow::Transfer).map(|c| c.id)
+            } else {
+                None
+            }
         });
 
-        let is_expense = !matches!(default_flow, Some(f) if f.eq_ignore_ascii_case("income"));
+        let transfer_idx = if accounts.len() > 1 { if account_idx == 0 { 1 } else { 0 } } else { 0 };
+        let title_text = if kind == FormKind::Transfer && !accounts.is_empty() {
+            format!("Transfer to {}", accounts[transfer_idx].name)
+        } else {
+            String::new()
+        };
 
         Form {
             editing: None,
             field: Field::Amount,
-            expense: is_expense,
+            kind,
+            expense: kind != FormKind::Income,
             account: account_idx,
-            transfer_account: if accounts.len() > 1 { if account_idx == 0 { 1 } else { 0 } } else { 0 },
+            transfer_account: transfer_idx,
             category: cat_id,
             category_auto: false,
             amount: InputState::default(),
             date: InputState::new(&data.today.format("%Y-%m-%d").to_string()),
-            title: InputState::default(),
+            title: InputState::new(&title_text),
             note: InputState::default(),
             rate: InputState::default(),
             errors: ValidationErrors::default(),
@@ -117,9 +149,19 @@ impl Form {
         let accounts = open_accounts(data);
         let places = tx.amount.currency().minor_units() as usize;
         let amount = format!("{:.*}", places, tx.amount.abs().to_decimal());
+        let is_transfer = tx.kind == walnut_core::model::TxKind::Transfer
+            || tx.category.and_then(|cid| data.category(Some(cid))).is_some_and(|c| c.flow == walnut_core::model::Flow::Transfer);
+        let kind = if is_transfer {
+            FormKind::Transfer
+        } else if tx.amount.is_negative() {
+            FormKind::Expense
+        } else {
+            FormKind::Income
+        };
         Form {
             editing: Some(tx.clone()),
             field: Field::Title,
+            kind,
             expense: tx.amount.is_negative(),
             account: accounts.iter().position(|a| a.id == tx.account).unwrap_or(0),
             transfer_account: 0,
@@ -139,7 +181,39 @@ impl Form {
     }
 
     pub fn is_transfer(&self, data: &Dataset) -> bool {
-        self.category.and_then(|cid| data.category(Some(cid))).is_some_and(|c| c.flow == walnut_core::model::Flow::Transfer)
+        self.kind == FormKind::Transfer
+            || self.category.and_then(|cid| data.category(Some(cid))).is_some_and(|c| c.flow == walnut_core::model::Flow::Transfer)
+    }
+
+    pub fn cycle_kind(&mut self, data: &Dataset, delta: i32) {
+        self.kind = match (self.kind, delta >= 0) {
+            (FormKind::Expense, true) => FormKind::Income,
+            (FormKind::Expense, false) => FormKind::Transfer,
+            (FormKind::Income, true) => FormKind::Transfer,
+            (FormKind::Income, false) => FormKind::Expense,
+            (FormKind::Transfer, true) => FormKind::Expense,
+            (FormKind::Transfer, false) => FormKind::Income,
+        };
+        self.expense = self.kind != FormKind::Income;
+        if self.kind == FormKind::Transfer {
+            if self.category.is_none() || !data.category(self.category).is_some_and(|c| c.flow == walnut_core::model::Flow::Transfer) {
+                self.category = data.categories.iter().find(|c| c.flow == walnut_core::model::Flow::Transfer).map(|c| c.id);
+            }
+            if (self.title.value().is_empty() || self.title.value().starts_with("Transfer to "))
+                && let Some(dest) = self.selected_transfer_account(data) {
+                    self.title = InputState::new(&format!("Transfer to {}", dest.name));
+                }
+        } else {
+            if data.category(self.category).is_some_and(|c| c.flow == walnut_core::model::Flow::Transfer) {
+                self.category = None;
+            }
+            if self.title.value().starts_with("Transfer to ") {
+                self.title = InputState::default();
+            }
+        }
+        if !self.fields(data).contains(&self.field) {
+            self.field = Field::Kind;
+        }
     }
 
     pub fn selected_transfer_account<'a>(&self, data: &'a Dataset) -> Option<&'a Account> {
@@ -163,6 +237,24 @@ impl Form {
                 self.transfer_account = (self.transfer_account as i32 + delta).rem_euclid(n) as usize;
             }
         }
+        if self.is_transfer(data) && (self.title.value().is_empty() || self.title.value().starts_with("Transfer to "))
+            && let Some(dest) = self.selected_transfer_account(data) {
+                self.title = InputState::new(&format!("Transfer to {}", dest.name));
+            }
+    }
+
+    pub fn cycle_account(&mut self, data: &Dataset, delta: i32) {
+        let n = open_accounts(data).len() as i32;
+        if n > 0 {
+            self.account = (self.account as i32 + delta).rem_euclid(n) as usize;
+            if self.is_transfer(data) && n > 1 && self.transfer_account == self.account {
+                self.transfer_account = (self.transfer_account + 1) % n as usize;
+            }
+        }
+        if self.is_transfer(data) && (self.title.value().is_empty() || self.title.value().starts_with("Transfer to "))
+            && let Some(dest) = self.selected_transfer_account(data) {
+                self.title = InputState::new(&format!("Transfer to {}", dest.name));
+            }
     }
 
     /// The rate field only appears when the account's currency differs from the base currency.
@@ -217,13 +309,6 @@ impl Form {
         let at = ids.iter().position(|c| *c == self.category).unwrap_or(0) as i32;
         self.category = ids[(at + delta).rem_euclid(ids.len() as i32) as usize];
         self.category_auto = false;
-    }
-
-    pub fn cycle_account(&mut self, data: &Dataset, delta: i32) {
-        let n = open_accounts(data).len() as i32;
-        if n > 0 {
-            self.account = (self.account as i32 + delta).rem_euclid(n) as usize;
-        }
     }
 
     pub fn to_input(&self, data: &Dataset) -> TransactionInput {
@@ -669,5 +754,58 @@ impl GoalForm {
     pub fn cycle_currency(&mut self, delta: i32) {
         let n = walnut_core::Currency::all().count() as i32;
         self.currency_idx = (self.currency_idx as i32 + delta).rem_euclid(n) as usize;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+    use walnut_core::repo::MemoryRepo;
+    use walnut_core::sample::populate;
+
+    fn sample_dataset() -> Dataset {
+        let today = NaiveDate::from_ymd_opt(2026, 11, 15).unwrap();
+        let mut repo = MemoryRepo::new();
+        populate(&mut repo, today, 7).unwrap();
+        Dataset::load(&repo, today).unwrap()
+    }
+
+    #[test]
+    fn form_new_transfer_initialization() {
+        let data = sample_dataset();
+        let form = Form::new_transfer(&data);
+        assert_eq!(form.kind, FormKind::Transfer);
+        assert!(form.is_transfer(&data));
+        assert!(form.category.is_some());
+        let cat = data.category(form.category).unwrap();
+        assert_eq!(cat.flow, walnut_core::model::Flow::Transfer);
+        assert!(form.title.value().starts_with("Transfer to "));
+        assert_ne!(form.account, form.transfer_account);
+        assert!(form.fields(&data).contains(&Field::TransferTo));
+    }
+
+    #[test]
+    fn form_cycle_kind_cycles_correctly() {
+        let data = sample_dataset();
+        let mut form = Form::new(&data);
+        assert_eq!(form.kind, FormKind::Expense);
+
+        form.cycle_kind(&data, 1);
+        assert_eq!(form.kind, FormKind::Income);
+        assert!(!form.expense);
+
+        form.cycle_kind(&data, 1);
+        assert_eq!(form.kind, FormKind::Transfer);
+        assert!(form.expense);
+        assert!(form.is_transfer(&data));
+        assert!(form.category.is_some());
+        assert!(form.title.value().starts_with("Transfer to "));
+
+        form.cycle_kind(&data, 1);
+        assert_eq!(form.kind, FormKind::Expense);
+        assert!(!form.is_transfer(&data));
+        assert_eq!(form.category, None);
+        assert_eq!(form.title.value(), "");
     }
 }

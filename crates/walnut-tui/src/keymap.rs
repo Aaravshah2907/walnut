@@ -39,11 +39,12 @@ pub enum Action {
     TogglePrivacy,
     ToggleArchived,
     CycleSort,
+    NewTransfer,
 }
 
 impl Action {
     /// Stable names used in the config file (`[keys]` table).
-    pub const NAMED: [(&'static str, Action); 30] = [
+    pub const NAMED: [(&'static str, Action); 31] = [
         ("quit", Action::Quit), ("next_tab", Action::NextTab), ("prev_tab", Action::PrevTab),
         ("up", Action::Up), ("down", Action::Down), ("left", Action::Left), ("right", Action::Right),
         ("top", Action::Top), ("bottom", Action::Bottom), ("page_up", Action::PageUp), ("page_down", Action::PageDown),
@@ -54,7 +55,7 @@ impl Action {
         ("mark_paid", Action::MarkPaid), ("undo", Action::Undo),
         ("yank", Action::Yank), ("open_editor", Action::OpenEditor),
         ("toggle_privacy", Action::TogglePrivacy), ("toggle_archived", Action::ToggleArchived),
-        ("cycle_sort", Action::CycleSort),
+        ("cycle_sort", Action::CycleSort), ("new_transfer", Action::NewTransfer),
     ];
 
     pub fn from_name(name: &str) -> Option<Action> {
@@ -96,6 +97,7 @@ impl Action {
             Action::TogglePrivacy => "Toggle privacy mode (mask amounts)",
             Action::ToggleArchived => "Toggle showing archived accounts",
             Action::CycleSort => "Cycle sorting order",
+            Action::NewTransfer => "Transfer money between accounts",
         }
     }
 }
@@ -204,7 +206,7 @@ impl Default for Keymap {
             ("h", Action::Left), ("left", Action::Left), ("l", Action::Right), ("right", Action::Right),
             ("g", Action::Top), ("home", Action::Top), ("G", Action::Bottom), ("end", Action::Bottom),
             ("ctrl-u", Action::PageUp), ("pageup", Action::PageUp), ("ctrl-d", Action::PageDown),
-            ("pagedown", Action::PageDown), ("/", Action::Search), ("a", Action::Add), ("e", Action::Edit),
+            ("pagedown", Action::PageDown), ("/", Action::Search), ("a", Action::Add), ("T", Action::NewTransfer), ("e", Action::Edit),
             ("enter", Action::Confirm), ("d", Action::Delete), ("space", Action::ToggleMark), ("x", Action::ToggleMark),
             ("esc", Action::ClearMarks), ("?", Action::Help), (":", Action::Palette), ("ctrl-p", Action::Palette),
             ("f", Action::CycleFilter), ("t", Action::CycleTheme), ("i", Action::ToggleIcons),
@@ -294,7 +296,7 @@ mod tests {
     #[test]
     fn overrides_replace_bindings() {
         let mut km = Keymap::default();
-        let custom = vec![("quit".to_string(), vec!["ctrl-q".to_string()]), ("bogus".to_string(), vec![])];
+        let custom = [("quit".to_string(), vec!["ctrl-q".to_string()]), ("bogus".to_string(), vec![])];
         let problems = km.apply_overrides(custom.iter().map(|(n, k)| (n, k)));
         assert_eq!(problems.len(), 1);
         assert_eq!(km.action(&key(KeyCode::Char('q'), KeyModifiers::NONE)), None);

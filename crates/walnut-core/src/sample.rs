@@ -259,13 +259,14 @@ pub fn populate<R: Repository>(repo: &mut R, today: NaiveDate, seed: u64) -> Rep
     let salary = cat(repo, "Salary", Some(income), i, ic("💼", 0xF0B1, '$'), c("#48b07d"))?;
     let freelance = cat(repo, "Freelance", Some(income), i, ic("💻", 0xF0B1, '$'), c("#7ad3a4"))?;
     let interest = cat(repo, "Interest", Some(income), i, ic("📈", 0xF201, '$'), c("#9ae0bb"))?;
+    let transfer = cat(repo, "Transfer", None, Flow::Transfer, ic("⇄", 0xF0EC, '⇄'), c("#7a889b"))?;
     let _ = (restaurants, coffee, fuel, transit, utilities, internet, streaming, health, shopping, travel, groceries, rent);
-    let names: [(&'static str, CategoryId); 20] = [
+    let names: [(&'static str, CategoryId); 21] = [
         ("Food", food), ("Groceries", groceries), ("Restaurants", restaurants), ("Coffee", coffee),
         ("Transport", transport), ("Fuel", fuel), ("Transit", transit), ("Home", home), ("Rent", rent),
         ("Utilities", utilities), ("Internet", internet), ("Fun", fun), ("Streaming", streaming),
         ("Health", health), ("Shopping", shopping), ("Travel", travel), ("Income", income),
-        ("Salary", salary), ("Freelance", freelance), ("Interest", interest),
+        ("Salary", salary), ("Freelance", freelance), ("Interest", interest), ("Transfer", transfer),
     ];
     let mut s = Seeder { repo, rng: Rng::new(seed), today, cat: names.into_iter().collect() };
 
@@ -342,8 +343,8 @@ pub fn populate<R: Repository>(repo: &mut R, today: NaiveDate, seed: u64) -> Rep
     }
     let jpy_rate = Some(dec!(0.00669));
     let topup = today - Days::new(40);
-    s.add(Spec { account: checking, category: "Travel", title: "Top up Yen Wallet", date: topup, minor: -60_000, currency: usd, kind: TxKind::Transfer, rate: None })?;
-    s.add(Spec { account: yen, category: "Travel", title: "Top up Yen Wallet", date: topup, minor: 89_700, currency: Currency::JPY, kind: TxKind::Transfer, rate: jpy_rate })?;
+    s.add(Spec { account: checking, category: "Transfer", title: "Top up Yen Wallet", date: topup, minor: -60_000, currency: usd, kind: TxKind::Transfer, rate: None })?;
+    s.add(Spec { account: yen, category: "Transfer", title: "Top up Yen Wallet", date: topup, minor: 89_700, currency: Currency::JPY, kind: TxKind::Transfer, rate: jpy_rate })?;
     let mut trip = Vec::new();
     for (offset, title, category, minor) in [
         (0u64, "Ramen Ichiran", "Restaurants", -1280), (0, "Suica card", "Transit", -3000), (1, "Temple entry", "Fun", -600),
@@ -361,10 +362,10 @@ pub fn populate<R: Repository>(repo: &mut R, today: NaiveDate, seed: u64) -> Rep
     let loan = s.repo.add_goal(NewGoal { name: "Sam repays $200".into(), kind: GoalKind::Loan, target: Money::from_minor(20_000, usd), deadline: None })?.id;
     for k in 0..6u64 {
         let date = today - Days::new(27 * k + 3);
-        let mut tx = s.add(Spec { account: savings, category: "Income", title: "Transfer to savings", date, minor: 50_000, currency: usd, kind: TxKind::Transfer, rate: None })?;
+        let mut tx = s.add(Spec { account: savings, category: "Transfer", title: "Transfer to savings", date, minor: 50_000, currency: usd, kind: TxKind::Transfer, rate: None })?;
         tx.goal = Some(if k < 4 { emergency } else { laptop });
         s.repo.update_transaction(&tx)?;
-        s.add(Spec { account: checking, category: "Income", title: "Transfer to savings", date, minor: -50_000, currency: usd, kind: TxKind::Transfer, rate: None })?;
+        s.add(Spec { account: checking, category: "Transfer", title: "Transfer to savings", date, minor: -50_000, currency: usd, kind: TxKind::Transfer, rate: None })?;
     }
     s.add(Spec { account: cash, category: "Income", title: "Lent to Sam", date: today - Days::new(60), minor: -20_000, currency: usd, kind: TxKind::Lent, rate: None })?;
     let mut back = s.add(Spec { account: cash, category: "Income", title: "Sam paid back", date: today - Days::new(25), minor: 7_500, currency: usd, kind: TxKind::Lent, rate: None })?;

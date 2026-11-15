@@ -762,6 +762,72 @@ fn starter_template_seeds_clean_accounts_and_categories_without_transactions() {
     assert_eq!(settings.base_currency, Currency::EUR);
 }
 
+#[test]
+fn transfer_shortcut_opens_transfer_form() {
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('T')));
+    let Overlay::Form(form) = &app.overlay else { panic!("T did not open form") };
+    assert_eq!(form.kind, walnut_tui::form::FormKind::Transfer);
+    assert!(form.is_transfer(&app.data));
+    assert!(form.title.value().starts_with("Transfer to "));
+    let text = screen(&mut app);
+    assert!(text.contains("(●) Transfer"));
+    assert!(text.contains("Transfer to"));
+}
+
+#[test]
+fn cycling_form_kind_in_transaction_form() {
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('a')));
+    // Initially on Amount; move up to Kind
+    app.on_msg(press(KeyCode::BackTab)); // Account
+    app.on_msg(press(KeyCode::BackTab)); // Kind
+
+    // Cycle right: Expense -> Income
+    app.on_msg(press(KeyCode::Right));
+    let Overlay::Form(form) = &app.overlay else { panic!("expected form") };
+    assert_eq!(form.kind, walnut_tui::form::FormKind::Income);
+
+    // Cycle right: Income -> Transfer
+    app.on_msg(press(KeyCode::Right));
+    let Overlay::Form(form) = &app.overlay else { panic!("expected form") };
+    assert_eq!(form.kind, walnut_tui::form::FormKind::Transfer);
+    assert!(form.is_transfer(&app.data));
+    assert!(screen(&mut app).contains("(●) Transfer"));
+
+    // Cycle right: Transfer -> Expense
+    app.on_msg(press(KeyCode::Right));
+    let Overlay::Form(form) = &app.overlay else { panic!("expected form") };
+    assert_eq!(form.kind, walnut_tui::form::FormKind::Expense);
+    assert!(!form.is_transfer(&app.data));
+}
+
+#[test]
+fn executing_transfer_creates_both_withdrawal_and_deposit() {
+    let mut app = app();
+    let before = app.data.transactions.len();
+    app.on_msg(press(KeyCode::Char('T')));
+    assert!(matches!(app.overlay, Overlay::Form(_)));
+
+    // Form starts on Field::Amount
+    type_text(&mut app, "500.00");
+    app.on_msg(press(KeyCode::Enter));
+
+    assert!(matches!(app.overlay, Overlay::None), "valid transfer form should close on save");
+    assert_eq!(app.data.transactions.len(), before + 2, "a paired transfer should add two transactions");
+
+    // Verify the latest two transactions are the withdrawal and deposit
+    let txs = &app.data.transactions;
+    let withdrawal = txs.iter().find(|t| t.title.starts_with("Transfer to") && t.amount.minor() == -50000).expect("withdrawal tx");
+    let deposit = txs.iter().find(|t| t.title.starts_with("Transfer from") && t.amount.minor() == 50000).expect("deposit tx");
+
+    assert_eq!(withdrawal.kind, walnut_core::model::TxKind::Transfer);
+    assert_eq!(deposit.kind, walnut_core::model::TxKind::Transfer);
+    assert_ne!(withdrawal.account, deposit.account);
+    assert!(withdrawal.tags.iter().any(|t| t == "transfer"));
+    assert!(deposit.tags.iter().any(|t| t == "transfer"));
+}
+
 
 
 

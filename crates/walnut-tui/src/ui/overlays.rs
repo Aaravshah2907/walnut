@@ -244,6 +244,10 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
                 let code = form.selected_account(data).map_or(String::new(), |a| a.currency.to_string());
                 text_input(&form.amount, Span::styled(code, theme.muted()));
             }
+            Field::TransferFee => {
+                let code = form.selected_account(data).map_or(String::new(), |a| a.currency.to_string());
+                text_input(&form.transfer_fee, Span::styled(format!("{code} · optional"), theme.muted()));
+            }
             Field::Date => {
                 let hint = chrono::NaiveDate::parse_from_str(form.date.value(), "%Y-%m-%d").map(|d| d.format("%A").to_string()).unwrap_or_default();
                 text_input(&form.date, Span::styled(hint, theme.muted()));
@@ -292,6 +296,7 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
                 Field::Kind | Field::Account | Field::TransferTo | Field::Category | Field::Recurrence => "← → to change",
                 Field::RecurrenceEnd => "optional end date (YYYY-MM-DD) or count (e.g. 24x); empty for ongoing",
                 Field::Amount => "e.g. 12.50 (no sign needed)",
+                Field::TransferFee => "optional positive fee, logged as an expense",
                 Field::Date => "YYYY-MM-DD; a future date makes it an upcoming item",
                 Field::Title => "known titles pick a category for you",
                 Field::Rate => "leave empty to use today's rate",

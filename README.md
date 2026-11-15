@@ -104,6 +104,9 @@ walnut add "Salary" 3500.00 --account "Checking" --category "Income" --date "202
 ```bash
 # Transfer between accounts with automated double-entry records
 walnut transfer --from "Checking" --to "Savings" --amount 250.00 --note "Monthly savings"
+
+# Record a $15 transfer fee as an expense (optionally choose the fee category)
+walnut transfer --from "Checking" --to "Brokerage" --amount 985.00 --fee 15.00 --fee-category "Bank Fees"
 ```
 
 ### 3. Interactive Settings Popup & Configuration
@@ -155,6 +158,12 @@ walnut category learn --limit 10
 # Budgets & Goals
 walnut budget list
 walnut goal list
+
+# Skip a scheduled occurrence without shifting its recurring schedule
+walnut recurring occurrence "Cloud Hosting" --date 2026-12-01
+
+# Postpone that scheduled occurrence to a new date
+walnut recurring occurrence "Cloud Hosting" --date 2026-12-01 --postpone-to 2026-12-08
 ```
 
 ### 7. Financial Summary

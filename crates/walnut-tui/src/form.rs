@@ -19,6 +19,7 @@ pub enum Field {
     Kind,
     Account,
     TransferTo,
+    TransferFee,
     Amount,
     Date,
     Title,
@@ -35,6 +36,7 @@ impl Field {
             Field::Kind => "Type",
             Field::Account => "Account",
             Field::TransferTo => "Transfer to",
+            Field::TransferFee => "Transfer fee",
             Field::Amount => "Amount",
             Field::Date => "Date",
             Field::Title => "Title",
@@ -52,6 +54,7 @@ impl Field {
             Field::Kind => "kind",
             Field::Account => "account",
             Field::TransferTo => "transfer_to",
+            Field::TransferFee => "transfer_fee",
             Field::Amount => "amount",
             Field::Date => "date",
             Field::Title => "title",
@@ -156,6 +159,7 @@ pub struct Form {
     pub expense: bool,
     pub account: usize,
     pub transfer_account: usize,
+    pub transfer_fee: InputState,
     pub category: Option<CategoryId>,
     /// true while the category was filled in by the title rules (shown as "auto")
     pub category_auto: bool,
@@ -225,6 +229,7 @@ impl Form {
             expense: kind != FormKind::Income,
             account: account_idx,
             transfer_account: transfer_idx,
+            transfer_fee: InputState::default(),
             category: cat_id,
             category_auto: false,
             recurrence: RecurrenceFreq::None,
@@ -265,6 +270,7 @@ impl Form {
             expense: tx.amount.is_negative(),
             account: acc_idx,
             transfer_account: transfer_idx,
+            transfer_fee: InputState::default(),
             category: tx.category,
             category_auto: false,
             recurrence: RecurrenceFreq::from_recurrence(tx.recurrence.as_ref()),
@@ -380,6 +386,7 @@ impl Form {
                 Field::Account,
                 Field::TransferTo,
                 Field::Amount,
+                Field::TransferFee,
                 Field::Date,
                 Field::Title,
                 Field::Note,
@@ -415,6 +422,7 @@ impl Form {
     pub fn input_mut(&mut self) -> Option<&mut InputState> {
         match self.field {
             Field::Amount => Some(&mut self.amount),
+            Field::TransferFee => Some(&mut self.transfer_fee),
             Field::Date => Some(&mut self.date),
             Field::Title => Some(&mut self.title),
             Field::RecurrenceEnd => Some(&mut self.recurrence_end),
@@ -427,7 +435,7 @@ impl Form {
     /// Characters a field accepts: amounts and dates are filtered while typing.
     pub fn accepts(&self, c: char) -> bool {
         match self.field {
-            Field::Amount => c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+'),
+            Field::Amount | Field::TransferFee => c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+'),
             Field::Date => c.is_ascii_digit() || c == '-',
             Field::RecurrenceEnd => c.is_ascii_alphanumeric() || matches!(c, '-' | ' '),
             Field::Rate => c.is_ascii_digit() || c == '.',

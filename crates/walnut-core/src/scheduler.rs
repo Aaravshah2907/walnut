@@ -21,6 +21,10 @@ pub fn materialize_recurring(repo: &mut dyn Repository, until_date: NaiveDate) -
     for t in templates {
         let rec = t.recurrence.unwrap();
         let occurrences = rec.between(rec.start, until_date);
+        let skipped: Vec<NaiveDate> = t.tags.iter().filter_map(|tag| {
+            tag.strip_prefix("__walnut_skip:")
+                .and_then(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").ok())
+        }).collect();
 
         // Fetch existing transactions matching title, account and amount
         let filter = TxFilter {
@@ -31,6 +35,7 @@ pub fn materialize_recurring(repo: &mut dyn Repository, until_date: NaiveDate) -
         let existing = repo.transactions(&filter)?;
 
         for occ_date in occurrences {
+            if skipped.contains(&occ_date) { continue; }
             // Check if already created
             let already_exists = existing.iter().any(|e| {
                 e.title == t.title && e.date == occ_date && e.amount == t.amount
@@ -54,7 +59,7 @@ pub fn materialize_recurring(repo: &mut dyn Repository, until_date: NaiveDate) -
                     status,
                     rate_to_base: t.rate_to_base,
                     recurrence: Some(rec),
-                    tags: t.tags.clone(),
+                    tags: t.tags.iter().filter(|tag| !tag.starts_with("__walnut_skip:")).cloned().collect(),
                     goal: t.goal,
                 })?;
                 materialized += 1;

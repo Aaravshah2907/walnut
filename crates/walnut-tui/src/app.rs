@@ -1176,6 +1176,28 @@ impl App {
         let is_transfer = form.is_transfer(&self.data);
         let source_account = form.selected_account(&self.data).cloned();
         let dest_account = form.selected_transfer_account(&self.data).cloned();
+        let transfer_fee = if is_transfer && !form.transfer_fee.value().trim().is_empty() {
+            let Some(source) = source_account.as_ref() else { return Some(form) };
+            match Money::parse(form.transfer_fee.value(), source.currency) {
+                Ok(fee) if fee.minor() > 0 => Some(fee),
+                Ok(_) => {
+                    form.field = Field::TransferFee;
+                    form.errors.0.push(walnut_core::validate::FieldError {
+                        field: "transfer_fee", code: walnut_core::validate::Code::InvalidAmount,
+                        message: "Transfer fee must be positive".into(),
+                    });
+                    return Some(form);
+                }
+                Err(e) => {
+                    form.field = Field::TransferFee;
+                    form.errors.0.push(walnut_core::validate::FieldError {
+                        field: "transfer_fee", code: walnut_core::validate::Code::InvalidAmount,
+                        message: e.to_string(),
+                    });
+                    return Some(form);
+                }
+            }
+        } else { None };
         if is_transfer {
             let same_account = match (&source_account, &dest_account) {
                 (Some(s), Some(d)) => s.id == d.id,
@@ -1307,6 +1329,20 @@ impl App {
                                 goal: None,
                             };
                             let _ = self.repo.add_transaction(deposit);
+                            if let Some(fee) = transfer_fee {
+                                if let Some(fee_category) = self.data.categories.iter()
+                                    .find(|c| c.flow == walnut_core::model::Flow::Expense).map(|c| c.id) {
+                                    let fee_tx = NewTransaction {
+                                        account: source.id, category: Some(fee_category),
+                                        title: format!("Transfer fee: {}", dest.name),
+                                        note: format!("Fee for transfer to {}", dest.name),
+                                        amount: fee.neg(), date: new.date, kind: walnut_core::model::TxKind::Normal,
+                                        status: TxStatus::Paid, rate_to_base: None, recurrence: None,
+                                        tags: vec!["transfer-fee".into()], goal: None,
+                                    };
+                                    let _ = self.repo.add_transaction(fee_tx);
+                                }
+                            }
                         }
                 if let Some(c) = category {
                     self.rules.learn(&title, c);

@@ -1355,6 +1355,21 @@ fn handle_transfer(repo: &mut dyn Repository, args: TransferArgs) -> Result<()> 
             .map_err(|_| color_eyre::eyre::eyre!("Invalid date format: {d} (expected YYYY-MM-DD)"))?,
         None => Local::now().date_naive(),
     };
+    let fee = args.fee.as_deref().map(|text| {
+        let fee = Money::parse(text, from_acct.currency).map_err(|e| color_eyre::eyre::eyre!("Invalid transfer fee: {e}"))?;
+        if fee.minor() <= 0 { return Err(color_eyre::eyre::eyre!("Transfer fee must be positive")); }
+        Ok(fee)
+    }).transpose()?;
+    let categories = repo.categories()?;
+    let fee_category = if let Some(query) = args.fee_category.as_deref() {
+        Some(categories.iter().find(|c| c.name.eq_ignore_ascii_case(query) || c.id.0.to_string() == query)
+            .ok_or_else(|| color_eyre::eyre::eyre!("Fee category '{query}' not found"))?.id)
+    } else {
+        categories.iter().find(|c| c.flow == Flow::Expense).map(|c| c.id)
+    };
+    if fee.is_some() && fee_category.is_none() {
+        return Err(color_eyre::eyre::eyre!("No expense category available for transfer fee; create one or use --fee-category"));
+    }
 
     let categories = repo.categories()?;
     let transfer_cat = categories.iter().find(|c| c.flow == Flow::Transfer).map(|c| c.id);
@@ -1408,6 +1423,17 @@ fn handle_transfer(repo: &mut dyn Repository, args: TransferArgs) -> Result<()> 
         goal: None,
     };
     repo.add_transaction(deposit)?;
+
+    if let Some(fee) = fee {
+        repo.add_transaction(NewTransaction {
+            account: from_acct.id,
+            category: fee_category,
+            title: format!("Transfer fee: {}", to_acct.name),
+            note: format!("Fee for transfer to {}", to_acct.name),
+            amount: fee.neg(), date, kind: TxKind::Normal, status: TxStatus::Paid,
+            rate_to_base: None, recurrence: None, tags: vec!["transfer-fee".into()], goal: None,
+        })?;
+    }
 
     println!("✓ Successfully transferred {} from {} to {}.", parsed_amount, from_acct.name, to_acct.name);
     Ok(())
@@ -1736,6 +1762,45 @@ fn handle_recurring(repo: &mut dyn Repository, args: RecurringArgs) -> Result<()
             let count = walnut_core::scheduler::materialize_recurring(repo, until_date)
                 .map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
             println!("✓ Materialized {count} recurring transaction occurrence(s) up to {}.", until_date);
+        }
+        RecurringCommands::Occurrence(args) => {
+            let scheduled = chrono::NaiveDate::parse_from_str(&args.date, "%Y-%m-%d")
+                .map_err(|_| color_eyre::eyre::eyre!("Invalid scheduled date (expected YYYY-MM-DD)"))?;
+            let all = repo.transactions(&TxFilter::default())?;
+            let template = all.iter().find(|t| t.recurrence.is_some() &&
+                (t.id.0.to_string() == args.id_or_title || t.title.eq_ignore_ascii_case(&args.id_or_title)))
+                .ok_or_else(|| color_eyre::eyre::eyre!("Recurring schedule '{}' not found", args.id_or_title))?.clone();
+            if template.recurrence.unwrap().nth(0).is_none() {
+                return Err(color_eyre::eyre::eyre!("Invalid recurrence schedule"));
+            }
+            let rec = template.recurrence.expect("filtered recurrence");
+            if !rec.between(scheduled, scheduled).contains(&scheduled) {
+                return Err(color_eyre::eyre::eyre!("{scheduled} is not a scheduled date for '{}'", template.title));
+            }
+            let postpone_date = args.postpone_to.as_deref().map(|d| {
+                let parsed = chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d")
+                    .map_err(|_| color_eyre::eyre::eyre!("Invalid postpone date (expected YYYY-MM-DD)"))?;
+                if parsed <= scheduled { return Err(color_eyre::eyre::eyre!("Postpone date must be after scheduled date")); }
+                Ok(parsed)
+            }).transpose()?;
+            let existing = all.iter().any(|t| t.account == template.account && t.title == template.title && t.date == scheduled && t.amount == template.amount);
+            if existing { return Err(color_eyre::eyre::eyre!("An occurrence already exists on {scheduled}")); }
+            let mut updated_template = template.clone();
+            let skip_tag = format!("__walnut_skip:{scheduled}");
+            if !updated_template.tags.contains(&skip_tag) {
+                updated_template.tags.push(skip_tag);
+                repo.update_transaction(&updated_template)?;
+            }
+            if let Some(new_date) = postpone_date {
+                let mut moved = template.into_new();
+                moved.date = new_date;
+                moved.recurrence = None;
+                moved.status = if new_date > Local::now().date_naive() { TxStatus::Upcoming } else { TxStatus::Paid };
+                repo.add_transaction(moved)?;
+                println!("✓ Occurrence on {scheduled} postponed to {new_date}.");
+            } else {
+                println!("✓ Occurrence on {scheduled} skipped; the recurrence schedule is unchanged.");
+            }
         }
     }
     Ok(())

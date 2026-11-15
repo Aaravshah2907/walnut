@@ -666,6 +666,14 @@ pub struct TransferArgs {
     /// Optional note or description
     #[arg(short, long)]
     pub note: Option<String>,
+
+    /// Optional transfer fee charged to the source account (e.g. 15.00)
+    #[arg(long, value_name = "AMOUNT")]
+    pub fee: Option<String>,
+
+    /// Expense category for the fee (defaults to the first expense category)
+    #[arg(long, value_name = "CATEGORY")]
+    pub fee_category: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -728,6 +736,21 @@ pub enum RecurringCommands {
     Edit(RecurringEditArgs),
     /// Materialize due recurring transactions up to a given date
     Materialize(RecurringMaterializeArgs),
+    /// Skip one scheduled date or move that occurrence to a new date
+    Occurrence(RecurringOccurrenceArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct RecurringOccurrenceArgs {
+    /// Recurring transaction ID or title
+    #[arg(value_name = "ID_OR_TITLE")]
+    pub id_or_title: String,
+    /// Scheduled date to skip (YYYY-MM-DD)
+    #[arg(short, long, value_name = "YYYY-MM-DD")]
+    pub date: String,
+    /// New date for this occurrence; when supplied, postpones instead of only skipping
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub postpone_to: Option<String>,
 }
 
 #[derive(Debug, Args)]

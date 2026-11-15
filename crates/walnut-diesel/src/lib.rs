@@ -474,6 +474,31 @@ impl Repository for DieselRepo {
         })
     }
 
+    fn update_budget(&mut self, b: &Budget) -> RepoResult<()> {
+        use schema::budgets::dsl::*;
+        self.with_conn(|conn| {
+            let curr_str = b.limit.currency().code();
+            let period_str = json_to_text(&b.period);
+            let scope_str = json_to_text(&b.scope);
+            let patch = models::UpdateBudgetRow {
+                name: &b.name,
+                limit_minor: b.limit.minor(),
+                currency: curr_str,
+                period: &period_str,
+                scope: &scope_str,
+            };
+            let count = diesel::update(budgets.filter(id.eq(b.id.0)))
+                .set(&patch)
+                .execute(conn)
+                .storage()?;
+            if count == 0 {
+                Err(RepoError::NotFound("budget"))
+            } else {
+                Ok(())
+            }
+        })
+    }
+
     fn delete_budget(&mut self, b_id: BudgetId) -> RepoResult<()> {
         use schema::budgets::dsl::*;
         self.with_conn(|conn| {
@@ -515,6 +540,31 @@ impl Repository for DieselRepo {
                 .get_result::<models::GoalRow>(conn)
                 .storage()?;
             to_goal(row)
+        })
+    }
+
+    fn update_goal(&mut self, g: &Goal) -> RepoResult<()> {
+        use schema::goals::dsl::*;
+        self.with_conn(|conn| {
+            let kind_str = enum_to_text(&g.kind);
+            let curr_str = g.target.currency().code();
+            let deadline_str = g.deadline.map(date_to_text);
+            let patch = models::UpdateGoalRow {
+                name: &g.name,
+                kind: &kind_str,
+                target_minor: g.target.minor(),
+                currency: curr_str,
+                deadline: deadline_str.as_deref(),
+            };
+            let count = diesel::update(goals.filter(id.eq(g.id.0)))
+                .set(&patch)
+                .execute(conn)
+                .storage()?;
+            if count == 0 {
+                Err(RepoError::NotFound("goal"))
+            } else {
+                Ok(())
+            }
         })
     }
 

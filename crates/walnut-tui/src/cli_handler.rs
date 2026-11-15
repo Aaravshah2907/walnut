@@ -42,6 +42,8 @@ pub fn handle_command(
         Commands::Account(args) => handle_account(repo.as_mut(), args),
         Commands::Category(args) => handle_category(repo.as_mut(), args),
         Commands::Analytics(args) => handle_analytics(repo.as_ref(), args),
+        Commands::Budget(args) => handle_budget(repo.as_mut(), args),
+        Commands::Goal(args) => handle_goal(repo.as_mut(), args),
     }
 }
 
@@ -886,6 +888,287 @@ fn handle_analytics(repo: &dyn Repository, args: AnalyticsArgs) -> Result<()> {
                 );
             }
             println!();
+            Ok(())
+        }
+    }
+}
+
+fn handle_budget(repo: &mut dyn Repository, args: BudgetArgs) -> Result<()> {
+    match args.command {
+        BudgetCommands::List => {
+            let budgets = repo.budgets()?;
+            let categories = repo.categories()?;
+            let txs = repo.transactions(&TxFilter::default())?;
+            let settings = repo.settings()?;
+            let rate_table = repo.rates()?.unwrap_or_else(|| RateTable::new(settings.base_currency));
+            let conv = Converter { base: settings.base_currency, rates: &rate_table };
+            let today = Local::now().date_naive();
+
+            println!("\n=== Walnut Budgets ===");
+            if budgets.is_empty() {
+                println!("No budgets configured. Run 'walnut budget add' to create one.");
+                return Ok(());
+            }
+            println!(
+                "{:<5} {:<24} {:<10} {:>14} {:>14} {:>8} {:<10}",
+                "ID", "Name", "Period", "Spent", "Limit", "Used", "Status"
+            );
+            println!("{:-<87}", "");
+            for b in &budgets {
+                let p = b.progress(&txs, &categories, &conv, today);
+                let period_str = format!("{:?}", b.period);
+                let pct = format!("{:.0}%", p.fraction * 100.0);
+                let status_str = match p.status {
+                    walnut_core::budget::BudgetStatus::OnTrack => "On Track",
+                    walnut_core::budget::BudgetStatus::Warning => "Watch Out",
+                    walnut_core::budget::BudgetStatus::Over => "OVER",
+                };
+                println!(
+                    "{:<5} {:<24} {:<10} {:>14} {:>14} {:>8} {:<10}",
+                    b.id.0, b.name, period_str, p.spent.to_string(), b.limit.to_string(), pct, status_str
+                );
+            }
+            println!();
+            Ok(())
+        }
+        BudgetCommands::Add(args) => {
+            let name = if let Some(n) = args.name {
+                n.trim().to_string()
+            } else {
+                print!("Budget name: ");
+                io::Write::flush(&mut io::stdout())?;
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                line.trim().to_string()
+            };
+            if name.is_empty() {
+                return Err(color_eyre::eyre::eyre!("Budget name cannot be empty"));
+            }
+
+            let currency: Currency = if let Some(c) = args.currency {
+                Currency::from_str(&c).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+            } else {
+                repo.settings()?.base_currency
+            };
+
+            let limit = if let Some(l) = args.limit {
+                Money::parse(&l, currency).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+            } else {
+                print!("Limit amount: ");
+                io::Write::flush(&mut io::stdout())?;
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                Money::parse(line.trim(), currency).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+            };
+
+            let period = if let Some(p) = args.period {
+                p.into()
+            } else {
+                walnut_core::budget::Period::Monthly
+            };
+
+            let new_budget = NewBudget {
+                name,
+                limit,
+                period,
+                scope: BudgetScope::AllSpending,
+            };
+            let created = repo.add_budget(new_budget)?;
+            println!("✓ Budget created: [{}] {} ({}, limit {})", created.id.0, created.name, format!("{:?}", created.period), created.limit);
+            Ok(())
+        }
+        BudgetCommands::Edit(args) => {
+            let budgets = repo.budgets()?;
+            let target = budgets.iter().find(|b| {
+                b.id.0.to_string() == args.id_or_name || b.name.eq_ignore_ascii_case(&args.id_or_name)
+            }).ok_or_else(|| color_eyre::eyre::eyre!("Budget '{}' not found", args.id_or_name))?;
+
+            let mut updated = target.clone();
+            let mut changed = false;
+
+            if let Some(new_name) = args.name {
+                let n = new_name.trim();
+                if !n.is_empty() {
+                    updated.name = n.to_string();
+                    changed = true;
+                }
+            }
+
+            if let Some(l_str) = args.limit {
+                let m = Money::parse(&l_str, target.limit.currency()).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+                updated.limit = m;
+                changed = true;
+            }
+
+            if let Some(p) = args.period {
+                updated.period = p.into();
+                changed = true;
+            }
+
+            if !changed {
+                println!("No changes specified for budget [{}] {}", target.id.0, target.name);
+                return Ok(());
+            }
+
+            repo.update_budget(&updated)?;
+            println!("✓ Budget [{}] {} updated successfully.", updated.id.0, updated.name);
+            Ok(())
+        }
+        BudgetCommands::Delete(args) => {
+            let budgets = repo.budgets()?;
+            let target = budgets.iter().find(|b| {
+                b.id.0.to_string() == args.id_or_name || b.name.eq_ignore_ascii_case(&args.id_or_name)
+            }).ok_or_else(|| color_eyre::eyre::eyre!("Budget '{}' not found", args.id_or_name))?;
+
+            repo.delete_budget(target.id)?;
+            println!("✓ Budget [{}] {} deleted.", target.id.0, target.name);
+            Ok(())
+        }
+    }
+}
+
+fn handle_goal(repo: &mut dyn Repository, args: GoalArgs) -> Result<()> {
+    match args.command {
+        GoalCommands::List => {
+            let goals = repo.goals()?;
+            let txs = repo.transactions(&TxFilter::default())?;
+            let settings = repo.settings()?;
+            let rate_table = repo.rates()?.unwrap_or_else(|| RateTable::new(settings.base_currency));
+            let conv = Converter { base: settings.base_currency, rates: &rate_table };
+            let today = Local::now().date_naive();
+
+            println!("\n=== Walnut Goals ===");
+            if goals.is_empty() {
+                println!("No goals configured. Run 'walnut goal add' to create one.");
+                return Ok(());
+            }
+            println!(
+                "{:<5} {:<24} {:<10} {:>14} {:>14} {:>8} {:<12}",
+                "ID", "Name", "Kind", "Saved", "Target", "Progress", "Deadline"
+            );
+            println!("{:-<89}", "");
+            for g in &goals {
+                let p = g.progress(&txs, &conv, today);
+                let kind_str = format!("{:?}", g.kind);
+                let pct = format!("{:.0}%", p.fraction * 100.0);
+                let deadline_str = g.deadline.map(|d| d.to_string()).unwrap_or_else(|| "-".into());
+                println!(
+                    "{:<5} {:<24} {:<10} {:>14} {:>14} {:>8} {:<12}",
+                    g.id.0, g.name, kind_str, p.saved.to_string(), g.target.to_string(), pct, deadline_str
+                );
+            }
+            println!();
+            Ok(())
+        }
+        GoalCommands::Add(args) => {
+            let name = if let Some(n) = args.name {
+                n.trim().to_string()
+            } else {
+                print!("Goal name: ");
+                io::Write::flush(&mut io::stdout())?;
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                line.trim().to_string()
+            };
+            if name.is_empty() {
+                return Err(color_eyre::eyre::eyre!("Goal name cannot be empty"));
+            }
+
+            let currency: Currency = if let Some(c) = args.currency {
+                Currency::from_str(&c).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+            } else {
+                repo.settings()?.base_currency
+            };
+
+            let target = if let Some(t) = args.target {
+                Money::parse(&t, currency).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+            } else {
+                print!("Target amount: ");
+                io::Write::flush(&mut io::stdout())?;
+                let mut line = String::new();
+                io::stdin().read_line(&mut line)?;
+                Money::parse(line.trim(), currency).map_err(|e| color_eyre::eyre::eyre!("{e}"))?
+            };
+
+            let kind = if let Some(k) = args.kind {
+                k.into()
+            } else {
+                GoalKind::Saving
+            };
+
+            let deadline = if let Some(d_str) = args.deadline {
+                Some(chrono::NaiveDate::parse_from_str(d_str.trim(), "%Y-%m-%d").map_err(|e| color_eyre::eyre::eyre!("{e}"))?)
+            } else {
+                None
+            };
+
+            let new_goal = NewGoal {
+                name,
+                kind,
+                target,
+                deadline,
+            };
+            let created = repo.add_goal(new_goal)?;
+            println!("✓ Goal created: [{}] {} ({:?}, target {})", created.id.0, created.name, created.kind, created.target);
+            Ok(())
+        }
+        GoalCommands::Edit(args) => {
+            let goals = repo.goals()?;
+            let target = goals.iter().find(|g| {
+                g.id.0.to_string() == args.id_or_name || g.name.eq_ignore_ascii_case(&args.id_or_name)
+            }).ok_or_else(|| color_eyre::eyre::eyre!("Goal '{}' not found", args.id_or_name))?;
+
+            let mut updated = target.clone();
+            let mut changed = false;
+
+            if let Some(new_name) = args.name {
+                let n = new_name.trim();
+                if !n.is_empty() {
+                    updated.name = n.to_string();
+                    changed = true;
+                }
+            }
+
+            if let Some(t_str) = args.target {
+                let m = Money::parse(&t_str, target.target.currency()).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+                updated.target = m;
+                changed = true;
+            }
+
+            if let Some(k) = args.kind {
+                updated.kind = k.into();
+                changed = true;
+            }
+
+            if let Some(d_str) = args.deadline {
+                let d = d_str.trim();
+                if d.eq_ignore_ascii_case("none") || d.is_empty() {
+                    updated.deadline = None;
+                    changed = true;
+                } else {
+                    let date = chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+                    updated.deadline = Some(date);
+                    changed = true;
+                }
+            }
+
+            if !changed {
+                println!("No changes specified for goal [{}] {}", target.id.0, target.name);
+                return Ok(());
+            }
+
+            repo.update_goal(&updated)?;
+            println!("✓ Goal [{}] {} updated successfully.", updated.id.0, updated.name);
+            Ok(())
+        }
+        GoalCommands::Delete(args) => {
+            let goals = repo.goals()?;
+            let target = goals.iter().find(|g| {
+                g.id.0.to_string() == args.id_or_name || g.name.eq_ignore_ascii_case(&args.id_or_name)
+            }).ok_or_else(|| color_eyre::eyre::eyre!("Goal '{}' not found", args.id_or_name))?;
+
+            repo.delete_goal(target.id)?;
+            println!("✓ Goal [{}] {} deleted.", target.id.0, target.name);
             Ok(())
         }
     }

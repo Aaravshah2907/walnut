@@ -446,6 +446,17 @@ impl Repository for SqliteRepo {
         Ok(new.with_id(BudgetId(self.conn.last_insert_rowid())))
     }
 
+    fn update_budget(&mut self, b: &Budget) -> RepoResult<()> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE budgets SET name = ?1, limit_minor = ?2, currency = ?3, period = ?4, scope = ?5 WHERE id = ?6",
+                params![b.name, b.limit.minor(), b.limit.currency().code(), json_to_text(&b.period), json_to_text(&b.scope), b.id.0],
+            )
+            .storage()?;
+        self.expect_changed(changed, "budget")
+    }
+
     fn delete_budget(&mut self, id: BudgetId) -> RepoResult<()> {
         let changed = self.conn.execute("DELETE FROM budgets WHERE id = ?1", params![id.0]).storage()?;
         self.expect_changed(changed, "budget")
@@ -464,6 +475,17 @@ impl Repository for SqliteRepo {
             )
             .storage()?;
         Ok(new.with_id(GoalId(self.conn.last_insert_rowid())))
+    }
+
+    fn update_goal(&mut self, g: &Goal) -> RepoResult<()> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE goals SET name = ?1, kind = ?2, target_minor = ?3, currency = ?4, deadline = ?5 WHERE id = ?6",
+                params![g.name, enum_to_text(&g.kind), g.target.minor(), g.target.currency().code(), g.deadline.map(date_to_text), g.id.0],
+            )
+            .storage()?;
+        self.expect_changed(changed, "goal")
     }
 
     fn delete_goal(&mut self, id: GoalId) -> RepoResult<()> {

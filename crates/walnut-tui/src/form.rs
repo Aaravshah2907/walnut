@@ -383,3 +383,218 @@ impl CategoryForm {
         }
     }
 }
+
+// -------------------------------------------------------------------------------------------------
+// Budget Form
+// -------------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BudgetField {
+    Name,
+    Limit,
+    Currency,
+    Period,
+}
+
+impl BudgetField {
+    pub fn label(self) -> &'static str {
+        match self {
+            BudgetField::Name => "Name",
+            BudgetField::Limit => "Limit",
+            BudgetField::Currency => "Currency",
+            BudgetField::Period => "Period",
+        }
+    }
+}
+
+pub struct BudgetForm {
+    pub editing: Option<walnut_core::model::Budget>,
+    pub field: BudgetField,
+    pub name: InputState,
+    pub limit: InputState,
+    pub currency_idx: usize,
+    pub period_idx: usize,
+    pub error: Option<String>,
+}
+
+impl BudgetForm {
+    pub const PERIODS: [walnut_core::budget::Period; 4] = [
+        walnut_core::budget::Period::Monthly,
+        walnut_core::budget::Period::Weekly,
+        walnut_core::budget::Period::Daily,
+        walnut_core::budget::Period::Yearly,
+    ];
+
+    pub fn new_create(base_currency: walnut_core::Currency) -> Self {
+        let currencies: Vec<walnut_core::Currency> = walnut_core::Currency::all().collect();
+        let curr_idx = currencies.iter().position(|c| *c == base_currency).unwrap_or(0);
+        BudgetForm {
+            editing: None,
+            field: BudgetField::Name,
+            name: InputState::new(""),
+            limit: InputState::new(""),
+            currency_idx: curr_idx,
+            period_idx: 0,
+            error: None,
+        }
+    }
+
+    pub fn new_edit(b: walnut_core::model::Budget) -> Self {
+        let currencies: Vec<walnut_core::Currency> = walnut_core::Currency::all().collect();
+        let curr_idx = currencies.iter().position(|c| *c == b.limit.currency()).unwrap_or(0);
+        let period_idx = Self::PERIODS.iter().position(|p| *p == b.period).unwrap_or(0);
+        let places = b.limit.currency().minor_units() as usize;
+        let limit = format!("{:.*}", places, b.limit.abs().to_decimal());
+        BudgetForm {
+            editing: Some(b.clone()),
+            field: BudgetField::Name,
+            name: InputState::new(&b.name),
+            limit: InputState::new(&limit),
+            currency_idx: curr_idx,
+            period_idx,
+            error: None,
+        }
+    }
+
+    pub fn fields(&self) -> Vec<BudgetField> {
+        if self.editing.is_some() {
+            vec![BudgetField::Name, BudgetField::Limit, BudgetField::Period]
+        } else {
+            vec![BudgetField::Name, BudgetField::Limit, BudgetField::Currency, BudgetField::Period]
+        }
+    }
+
+    pub fn move_focus(&mut self, delta: i32) {
+        let fields = self.fields();
+        let at = fields.iter().position(|f| *f == self.field).unwrap_or(0) as i32;
+        self.field = fields[(at + delta).rem_euclid(fields.len() as i32) as usize];
+    }
+
+    pub fn selected_period(&self) -> walnut_core::budget::Period {
+        Self::PERIODS[self.period_idx]
+    }
+
+    pub fn selected_currency(&self) -> walnut_core::Currency {
+        walnut_core::Currency::all().nth(self.currency_idx).unwrap_or(walnut_core::Currency::USD)
+    }
+
+    pub fn cycle_period(&mut self, delta: i32) {
+        let n = Self::PERIODS.len() as i32;
+        self.period_idx = (self.period_idx as i32 + delta).rem_euclid(n) as usize;
+    }
+
+    pub fn cycle_currency(&mut self, delta: i32) {
+        let n = walnut_core::Currency::all().count() as i32;
+        self.currency_idx = (self.currency_idx as i32 + delta).rem_euclid(n) as usize;
+    }
+}
+
+// -------------------------------------------------------------------------------------------------
+// Goal Form
+// -------------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoalField {
+    Name,
+    Target,
+    Currency,
+    Kind,
+    Deadline,
+}
+
+impl GoalField {
+    pub fn label(self) -> &'static str {
+        match self {
+            GoalField::Name => "Name",
+            GoalField::Target => "Target",
+            GoalField::Currency => "Currency",
+            GoalField::Kind => "Kind",
+            GoalField::Deadline => "Deadline",
+        }
+    }
+}
+
+pub struct GoalForm {
+    pub editing: Option<walnut_core::model::Goal>,
+    pub field: GoalField,
+    pub name: InputState,
+    pub target: InputState,
+    pub currency_idx: usize,
+    pub kind_idx: usize,
+    pub deadline: InputState,
+    pub error: Option<String>,
+}
+
+impl GoalForm {
+    pub const KINDS: [walnut_core::model::GoalKind; 3] = [
+        walnut_core::model::GoalKind::Saving,
+        walnut_core::model::GoalKind::Spending,
+        walnut_core::model::GoalKind::Loan,
+    ];
+
+    pub fn new_create(base_currency: walnut_core::Currency) -> Self {
+        let currencies: Vec<walnut_core::Currency> = walnut_core::Currency::all().collect();
+        let curr_idx = currencies.iter().position(|c| *c == base_currency).unwrap_or(0);
+        GoalForm {
+            editing: None,
+            field: GoalField::Name,
+            name: InputState::new(""),
+            target: InputState::new(""),
+            currency_idx: curr_idx,
+            kind_idx: 0,
+            deadline: InputState::new(""),
+            error: None,
+        }
+    }
+
+    pub fn new_edit(g: walnut_core::model::Goal) -> Self {
+        let currencies: Vec<walnut_core::Currency> = walnut_core::Currency::all().collect();
+        let curr_idx = currencies.iter().position(|c| *c == g.target.currency()).unwrap_or(0);
+        let kind_idx = Self::KINDS.iter().position(|k| *k == g.kind).unwrap_or(0);
+        let dl = g.deadline.map(|d| d.to_string()).unwrap_or_default();
+        let places = g.target.currency().minor_units() as usize;
+        let target = format!("{:.*}", places, g.target.abs().to_decimal());
+        GoalForm {
+            editing: Some(g.clone()),
+            field: GoalField::Name,
+            name: InputState::new(&g.name),
+            target: InputState::new(&target),
+            currency_idx: curr_idx,
+            kind_idx,
+            deadline: InputState::new(&dl),
+            error: None,
+        }
+    }
+
+    pub fn fields(&self) -> Vec<GoalField> {
+        if self.editing.is_some() {
+            vec![GoalField::Name, GoalField::Target, GoalField::Kind, GoalField::Deadline]
+        } else {
+            vec![GoalField::Name, GoalField::Target, GoalField::Currency, GoalField::Kind, GoalField::Deadline]
+        }
+    }
+
+    pub fn move_focus(&mut self, delta: i32) {
+        let fields = self.fields();
+        let at = fields.iter().position(|f| *f == self.field).unwrap_or(0) as i32;
+        self.field = fields[(at + delta).rem_euclid(fields.len() as i32) as usize];
+    }
+
+    pub fn selected_kind(&self) -> walnut_core::model::GoalKind {
+        Self::KINDS[self.kind_idx]
+    }
+
+    pub fn selected_currency(&self) -> walnut_core::Currency {
+        walnut_core::Currency::all().nth(self.currency_idx).unwrap_or(walnut_core::Currency::USD)
+    }
+
+    pub fn cycle_kind(&mut self, delta: i32) {
+        let n = Self::KINDS.len() as i32;
+        self.kind_idx = (self.kind_idx as i32 + delta).rem_euclid(n) as usize;
+    }
+
+    pub fn cycle_currency(&mut self, delta: i32) {
+        let n = walnut_core::Currency::all().count() as i32;
+        self.currency_idx = (self.currency_idx as i32 + delta).rem_euclid(n) as usize;
+    }
+}

@@ -79,6 +79,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Overlay::Form(form) => crate::ui::overlays::form(frame, area, app, form),
         Overlay::AccountForm(form) => crate::ui::overlays::account_form(frame, area, app, form),
         Overlay::CategoryForm(form) => crate::ui::overlays::category_form(frame, area, app, form),
+        Overlay::BudgetForm(form) => crate::ui::overlays::budget_form(frame, area, app, form),
+        Overlay::GoalForm(form) => crate::ui::overlays::goal_form(frame, area, app, form),
         Overlay::FilePicker(fp, _) => overlays::file_picker(frame, area, app, fp),
     }
 }
@@ -138,10 +140,11 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
     let common = [("1-6", "tabs"), ("a", "add"), ("/", "search"), (":", "commands"), ("?", "help"), ("q", "quit")];
     let tab_specific: &[(&str, &str)] = match app.tab {
         Tab::Transactions => &[("j/k", "move"), ("e", "edit"), ("d", "delete"), ("space", "mark"), ("f", "filter"), ("p", "pay")],
-        Tab::Budgets | Tab::Goals => &[("j/k", "select")],
+        Tab::Budgets => &[("j/k", "select"), ("a", "add budget"), ("e", "edit"), ("d", "delete")],
+        Tab::Goals => &[("j/k", "select"), ("a", "add goal"), ("e", "edit"), ("d", "delete")],
         Tab::Reports => &[("←/→", "range")],
         Tab::Settings => &[("j/k", "row"), ("←/→", "change"), ("enter", "refresh rates")],
-        Tab::Dashboard => &[],
+        Tab::Dashboard => &[("←/→", "select account"), ("e", "edit account")],
     };
     // Show as many hints as fit: the common ones come first, the tab-specific ones fill the rest.
     let mut spans: Vec<Span> = Vec::new();

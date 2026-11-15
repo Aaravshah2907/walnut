@@ -121,6 +121,8 @@ pub enum Overlay {
     Form(Box<Form>),
     AccountForm(Box<crate::form::AccountForm>),
     CategoryForm(Box<crate::form::CategoryForm>),
+    BudgetForm(Box<crate::form::BudgetForm>),
+    GoalForm(Box<crate::form::GoalForm>),
     CategoryPicker(CategoryPicker),
     FilePicker(crate::widgets::file_picker::FilePickerState, FilePickerAction),
 }
@@ -141,6 +143,20 @@ pub struct PaletteState {
 pub struct Confirm {
     pub message: String,
     pub ids: Vec<TransactionId>,
+    pub budget: Option<BudgetId>,
+    pub goal: Option<GoalId>,
+}
+
+impl Confirm {
+    pub fn txs(message: String, ids: Vec<TransactionId>) -> Self {
+        Self { message, ids, budget: None, goal: None }
+    }
+    pub fn budget(message: String, id: BudgetId) -> Self {
+        Self { message, ids: Vec::new(), budget: Some(id), goal: None }
+    }
+    pub fn goal(message: String, id: GoalId) -> Self {
+        Self { message, ids: Vec::new(), budget: None, goal: Some(id) }
+    }
 }
 
 pub struct CategoryPicker {
@@ -157,9 +173,13 @@ pub enum Command {
     BrowseExportCsv,
     BrowseExportJson,
     AddAccount,
-    EditAccount,
+    EditAccount(AccountId),
     AddCategory,
-    EditCategory,
+    EditCategory(CategoryId),
+    AddBudget,
+    EditBudget(BudgetId),
+    AddGoal,
+    EditGoal(GoalId),
 }
 // ANCHOR_END: overlay
 
@@ -198,6 +218,7 @@ pub struct App {
     pub keymap: Keymap,
     pub tab: Tab,
     pub tx: TxView,
+    pub account_sel: usize,
     pub budget_sel: usize,
     pub goal_sel: usize,
     pub settings_sel: usize,
@@ -231,6 +252,7 @@ impl App {
                 filter: FlowFilter::All,
                 marked: HashSet::new(),
             },
+            account_sel: 0,
             budget_sel: 0,
             goal_sel: 0,
             settings_sel: 0,
@@ -272,6 +294,7 @@ impl App {
         let len = self.visible_txs().len();
         let sel = self.tx.table.selected().unwrap_or(0).min(len.saturating_sub(1));
         self.tx.table.select(if len == 0 { None } else { Some(sel) });
+        self.account_sel = self.account_sel.min(self.data.accounts.iter().filter(|a| !a.archived).count().saturating_sub(1));
         self.budget_sel = self.budget_sel.min(self.data.budgets.len().saturating_sub(1));
         self.goal_sel = self.goal_sel.min(self.data.goals.len().saturating_sub(1));
         self.rebuild_rules();
@@ -374,6 +397,8 @@ impl App {
             Overlay::Form(_) => return self.form_key(key),
             Overlay::AccountForm(_) => return self.account_form_key(key),
             Overlay::CategoryForm(_) => return self.category_form_key(key),
+            Overlay::BudgetForm(_) => return self.budget_form_key(key),
+            Overlay::GoalForm(_) => return self.goal_form_key(key),
             Overlay::Palette(_) => return self.palette_key(key),
             Overlay::Confirm(_) => return self.confirm_key(key),
             Overlay::CategoryPicker(_) => return self.picker_key(key),
@@ -411,7 +436,21 @@ impl App {
                 self.tab = Tab::Transactions;
                 self.tx.searching = true;
             }
-            Action::Add => self.overlay = Overlay::Form(Box::new(Form::new(&self.data))),
+            Action::Add => {
+                match self.tab {
+                    Tab::Budgets => {
+                        let form = crate::form::BudgetForm::new_create(self.data.settings.base_currency);
+                        self.overlay = Overlay::BudgetForm(Box::new(form));
+                    }
+                    Tab::Goals => {
+                        let form = crate::form::GoalForm::new_create(self.data.settings.base_currency);
+                        self.overlay = Overlay::GoalForm(Box::new(form));
+                    }
+                    _ => {
+                        self.overlay = Overlay::Form(Box::new(Form::new(&self.data)));
+                    }
+                }
+            }
             Action::Edit | Action::Confirm => self.activate(),
             Action::Delete => self.ask_delete(),
             Action::ToggleMark => self.toggle_mark(),
@@ -458,13 +497,25 @@ impl App {
             Tab::Budgets => self.budget_sel = step(self.budget_sel, self.data.budgets.len()),
             Tab::Goals => self.goal_sel = step(self.goal_sel, self.data.goals.len()),
             Tab::Settings => self.settings_sel = step(self.settings_sel, 4),
-            Tab::Dashboard | Tab::Reports => {}
+            Tab::Dashboard => {
+                let count = self.data.accounts.iter().filter(|a| !a.archived).count();
+                if count > 0 {
+                    self.account_sel = step(self.account_sel, count);
+                }
+            }
+            Tab::Reports => {}
         }
     }
 
     /// ←/→ change the value of the focused setting, or the report range.
     fn change_value(&mut self, delta: i32) {
         match self.tab {
+            Tab::Dashboard => {
+                let count = self.data.accounts.iter().filter(|a| !a.archived).count();
+                if count > 0 {
+                    self.account_sel = (self.account_sel as i32 + delta).rem_euclid(count as i32) as usize;
+                }
+            }
             Tab::Settings => self.change_setting(self.settings_sel, delta),
             Tab::Reports => {
                 let ranges = [30, 90, 180, 365];
@@ -477,9 +528,28 @@ impl App {
 
     fn activate(&mut self) {
         match self.tab {
+            Tab::Dashboard => {
+                let open: Vec<_> = self.data.accounts.iter().filter(|a| !a.archived).collect();
+                if let Some(acct) = open.get(self.account_sel) {
+                    let form = crate::form::AccountForm::new_edit((*acct).clone());
+                    self.overlay = Overlay::AccountForm(Box::new(form));
+                }
+            }
             Tab::Transactions => {
                 if let Some(tx) = self.selected_tx().cloned() {
                     self.overlay = Overlay::Form(Box::new(Form::from_tx(&tx, &self.data)));
+                }
+            }
+            Tab::Budgets => {
+                if let Some(b) = self.data.budgets.get(self.budget_sel).cloned() {
+                    let form = crate::form::BudgetForm::new_edit(b);
+                    self.overlay = Overlay::BudgetForm(Box::new(form));
+                }
+            }
+            Tab::Goals => {
+                if let Some(g) = self.data.goals.get(self.goal_sel).cloned() {
+                    let form = crate::form::GoalForm::new_edit(g);
+                    self.overlay = Overlay::GoalForm(Box::new(form));
                 }
             }
             Tab::Settings if self.settings_sel == 3 => self.refresh_rates(),
@@ -553,19 +623,33 @@ impl App {
     // ---- editing transactions ----------------------------------------------------------------
 
     fn ask_delete(&mut self) {
-        if self.tab != Tab::Transactions {
-            return;
-        }
-        let ids: Vec<TransactionId> = if self.tx.marked.is_empty() {
-            self.selected_tx().map(|t| vec![t.id]).unwrap_or_default()
-        } else {
-            let mut ids: Vec<_> = self.tx.marked.iter().copied().collect();
-            ids.sort();
-            ids
-        };
-        if !ids.is_empty() {
-            let message = format!("Delete {} transaction{}?", ids.len(), if ids.len() == 1 { "" } else { "s" });
-            self.overlay = Overlay::Confirm(Confirm { message, ids });
+        match self.tab {
+            Tab::Transactions => {
+                let ids: Vec<TransactionId> = if self.tx.marked.is_empty() {
+                    self.selected_tx().map(|t| vec![t.id]).unwrap_or_default()
+                } else {
+                    let mut ids: Vec<_> = self.tx.marked.iter().copied().collect();
+                    ids.sort();
+                    ids
+                };
+                if !ids.is_empty() {
+                    let message = format!("Delete {} transaction{}?", ids.len(), if ids.len() == 1 { "" } else { "s" });
+                    self.overlay = Overlay::Confirm(Confirm::txs(message, ids));
+                }
+            }
+            Tab::Budgets => {
+                if let Some(budget) = self.data.budgets.get(self.budget_sel) {
+                    let message = format!("Delete budget '{}'?", budget.name);
+                    self.overlay = Overlay::Confirm(Confirm::budget(message, budget.id));
+                }
+            }
+            Tab::Goals => {
+                if let Some(goal) = self.data.goals.get(self.goal_sel) {
+                    let message = format!("Delete goal '{}'?", goal.name);
+                    self.overlay = Overlay::Confirm(Confirm::goal(message, goal.id));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -573,6 +657,26 @@ impl App {
         let yes = matches!(key.code, KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter);
         let Overlay::Confirm(confirm) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
         if !yes {
+            return;
+        }
+        if let Some(bid) = confirm.budget {
+            match self.repo.delete_budget(bid) {
+                Ok(()) => {
+                    self.reload();
+                    self.toast("Budget deleted");
+                }
+                Err(e) => self.error(e.to_string()),
+            }
+            return;
+        }
+        if let Some(gid) = confirm.goal {
+            match self.repo.delete_goal(gid) {
+                Ok(()) => {
+                    self.reload();
+                    self.toast("Goal deleted");
+                }
+                Err(e) => self.error(e.to_string()),
+            }
             return;
         }
         let mut removed = Vec::new();
@@ -1058,6 +1162,225 @@ impl App {
         self.overlay = Overlay::CategoryForm(form);
     }
 
+    fn budget_form_key(&mut self, key: KeyEvent) {
+        let Overlay::BudgetForm(mut form) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
+        let field = form.field;
+        match key.code {
+            KeyCode::Esc => return,
+            KeyCode::Enter => {
+                let name = form.name.value().trim().to_string();
+                if name.is_empty() {
+                    form.error = Some("Budget name cannot be empty".into());
+                    self.overlay = Overlay::BudgetForm(form);
+                    return;
+                }
+                let currency = form.selected_currency();
+                let clean_limit = form.limit.value().trim().trim_start_matches(|c: char| !c.is_ascii_digit() && c != '-' && c != '+');
+                let limit = match walnut_core::Money::parse(clean_limit, currency) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        form.error = Some(format!("Invalid limit amount: {e}"));
+                        self.overlay = Overlay::BudgetForm(form);
+                        return;
+                    }
+                };
+                let period = form.selected_period();
+
+                match &form.editing {
+                    Some(old) => {
+                        let mut updated = old.clone();
+                        updated.name = name;
+                        updated.limit = limit;
+                        updated.period = period;
+                        match self.repo.update_budget(&updated) {
+                            Ok(()) => {
+                                self.reload();
+                                self.toast(format!("Budget '{}' updated", updated.name));
+                            }
+                            Err(e) => {
+                                form.error = Some(e.to_string());
+                                self.overlay = Overlay::BudgetForm(form);
+                            }
+                        }
+                    }
+                    None => {
+                        let new_b = NewBudget {
+                            name: name.clone(),
+                            limit,
+                            period,
+                            scope: BudgetScope::AllSpending,
+                        };
+                        match self.repo.add_budget(new_b) {
+                            Ok(_) => {
+                                self.reload();
+                                self.toast(format!("Budget '{name}' added"));
+                            }
+                            Err(e) => {
+                                form.error = Some(e.to_string());
+                                self.overlay = Overlay::BudgetForm(form);
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+            KeyCode::Tab | KeyCode::Down => form.move_focus(1),
+            KeyCode::BackTab | KeyCode::Up => form.move_focus(-1),
+            KeyCode::Left | KeyCode::Right => {
+                let delta = if key.code == KeyCode::Left { -1 } else { 1 };
+                match field {
+                    crate::form::BudgetField::Period => form.cycle_period(delta),
+                    crate::form::BudgetField::Currency => form.cycle_currency(delta),
+                    crate::form::BudgetField::Name => {
+                        if delta < 0 { form.name.left(); } else { form.name.right(); }
+                    }
+                    crate::form::BudgetField::Limit => {
+                        if delta < 0 { form.limit.left(); } else { form.limit.right(); }
+                    }
+                }
+            }
+            KeyCode::Backspace => {
+                match field {
+                    crate::form::BudgetField::Name => form.name.backspace(),
+                    crate::form::BudgetField::Limit => form.limit.backspace(),
+                    _ => {}
+                }
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                match field {
+                    crate::form::BudgetField::Name => form.name.insert(c),
+                    crate::form::BudgetField::Limit if c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+') => {
+                        form.limit.insert(c);
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        self.overlay = Overlay::BudgetForm(form);
+    }
+
+    fn goal_form_key(&mut self, key: KeyEvent) {
+        let Overlay::GoalForm(mut form) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
+        let field = form.field;
+        match key.code {
+            KeyCode::Esc => return,
+            KeyCode::Enter => {
+                let name = form.name.value().trim().to_string();
+                if name.is_empty() {
+                    form.error = Some("Goal name cannot be empty".into());
+                    self.overlay = Overlay::GoalForm(form);
+                    return;
+                }
+                let currency = form.selected_currency();
+                let clean_target = form.target.value().trim().trim_start_matches(|c: char| !c.is_ascii_digit() && c != '-' && c != '+');
+                let target = match walnut_core::Money::parse(clean_target, currency) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        form.error = Some(format!("Invalid target amount: {e}"));
+                        self.overlay = Overlay::GoalForm(form);
+                        return;
+                    }
+                };
+                let kind = form.selected_kind();
+                let deadline = {
+                    let d_str = form.deadline.value().trim();
+                    if d_str.is_empty() {
+                        None
+                    } else {
+                        match chrono::NaiveDate::parse_from_str(d_str, "%Y-%m-%d") {
+                            Ok(d) => Some(d),
+                            Err(e) => {
+                                form.error = Some(format!("Invalid deadline date (YYYY-MM-DD): {e}"));
+                                self.overlay = Overlay::GoalForm(form);
+                                return;
+                            }
+                        }
+                    }
+                };
+
+                match &form.editing {
+                    Some(old) => {
+                        let mut updated = old.clone();
+                        updated.name = name;
+                        updated.target = target;
+                        updated.kind = kind;
+                        updated.deadline = deadline;
+                        match self.repo.update_goal(&updated) {
+                            Ok(()) => {
+                                self.reload();
+                                self.toast(format!("Goal '{}' updated", updated.name));
+                            }
+                            Err(e) => {
+                                form.error = Some(e.to_string());
+                                self.overlay = Overlay::GoalForm(form);
+                            }
+                        }
+                    }
+                    None => {
+                        let new_g = NewGoal {
+                            name: name.clone(),
+                            kind,
+                            target,
+                            deadline,
+                        };
+                        match self.repo.add_goal(new_g) {
+                            Ok(_) => {
+                                self.reload();
+                                self.toast(format!("Goal '{name}' added"));
+                            }
+                            Err(e) => {
+                                form.error = Some(e.to_string());
+                                self.overlay = Overlay::GoalForm(form);
+                            }
+                        }
+                    }
+                }
+                return;
+            }
+            KeyCode::Tab | KeyCode::Down => form.move_focus(1),
+            KeyCode::BackTab | KeyCode::Up => form.move_focus(-1),
+            KeyCode::Left | KeyCode::Right => {
+                let delta = if key.code == KeyCode::Left { -1 } else { 1 };
+                match field {
+                    crate::form::GoalField::Kind => form.cycle_kind(delta),
+                    crate::form::GoalField::Currency => form.cycle_currency(delta),
+                    crate::form::GoalField::Name => {
+                        if delta < 0 { form.name.left(); } else { form.name.right(); }
+                    }
+                    crate::form::GoalField::Target => {
+                        if delta < 0 { form.target.left(); } else { form.target.right(); }
+                    }
+                    crate::form::GoalField::Deadline => {
+                        if delta < 0 { form.deadline.left(); } else { form.deadline.right(); }
+                    }
+                }
+            }
+            KeyCode::Backspace => {
+                match field {
+                    crate::form::GoalField::Name => form.name.backspace(),
+                    crate::form::GoalField::Target => form.target.backspace(),
+                    crate::form::GoalField::Deadline => form.deadline.backspace(),
+                    _ => {}
+                }
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                match field {
+                    crate::form::GoalField::Name => form.name.insert(c),
+                    crate::form::GoalField::Target if c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+') => {
+                        form.target.insert(c);
+                    }
+                    crate::form::GoalField::Deadline if c.is_ascii_digit() || c == '-' => {
+                        form.deadline.insert(c);
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        self.overlay = Overlay::GoalForm(form);
+    }
+
     // ---- palette and picker ---------------------------------------------------------------------
 
     /// All commands, ranked against the query by the fuzzy matcher.
@@ -1067,18 +1390,33 @@ impl App {
             .enumerate()
             .map(|(i, t)| (format!("Go to {}", t.title()), Command::Do(Action::GotoTab(i))))
             .collect();
-        let others: [(&str, Command); 17] = [
+        let others: [(&str, Command); 7] = [
             ("Add transaction", Command::Do(Action::Add)),
             ("Add account", Command::AddAccount),
-            ("Edit account", Command::EditAccount),
             ("Add category", Command::AddCategory),
-            ("Edit category", Command::EditCategory),
+            ("Add budget", Command::AddBudget),
+            ("Add goal", Command::AddGoal),
             ("Search transactions", Command::Do(Action::Search)),
+            ("Set category for marked", Command::BulkCategory),
+        ];
+        all.extend(others.into_iter().map(|(n, c)| (n.to_string(), c)));
+        for a in &self.data.accounts {
+            all.push((format!("Edit account: {}", a.name), Command::EditAccount(a.id)));
+        }
+        for c in &self.data.categories {
+            all.push((format!("Edit category: {}", c.name), Command::EditCategory(c.id)));
+        }
+        for b in &self.data.budgets {
+            all.push((format!("Edit budget: {}", b.name), Command::EditBudget(b.id)));
+        }
+        for g in &self.data.goals {
+            all.push((format!("Edit goal: {}", g.name), Command::EditGoal(g.id)));
+        }
+        let rest: [(&str, Command); 10] = [
             ("Import CSV (browse files...)", Command::BrowseImportCsv),
             ("Import JSON (browse files...)", Command::BrowseImportJson),
             ("Export CSV (browse folder...)", Command::BrowseExportCsv),
             ("Export JSON (browse folder...)", Command::BrowseExportJson),
-            ("Set category for marked", Command::BulkCategory),
             ("Cycle theme", Command::Do(Action::CycleTheme)),
             ("Cycle icon style", Command::Do(Action::ToggleIcons)),
             ("Refresh exchange rates", Command::Do(Action::RefreshRates)),
@@ -1086,7 +1424,7 @@ impl App {
             ("Show help", Command::Do(Action::Help)),
             ("Quit Walnut", Command::Do(Action::Quit)),
         ];
-        all.extend(others.into_iter().map(|(n, c)| (n.to_string(), c)));
+        all.extend(rest.into_iter().map(|(n, c)| (n.to_string(), c)));
         fuzzy::rank(query, &all, |(name, _)| name.clone()).into_iter().cloned().collect()
     }
 
@@ -1136,24 +1474,48 @@ impl App {
                             let form = crate::form::AccountForm::new_create(self.data.settings.base_currency);
                             self.overlay = Overlay::AccountForm(Box::new(form));
                         }
-                        Command::EditAccount => {
-                            if let Some(acct) = self.data.accounts.first() {
+                        Command::EditAccount(id) => {
+                            if let Some(acct) = self.data.account(id) {
                                 let form = crate::form::AccountForm::new_edit(acct.clone());
                                 self.overlay = Overlay::AccountForm(Box::new(form));
                             } else {
-                                self.error("No accounts exist to edit");
+                                self.error("No account found to edit");
                             }
                         }
                         Command::AddCategory => {
                             let form = crate::form::CategoryForm::new_create();
                             self.overlay = Overlay::CategoryForm(Box::new(form));
                         }
-                        Command::EditCategory => {
-                            if let Some(cat) = self.data.categories.first() {
+                        Command::EditCategory(id) => {
+                            if let Some(cat) = self.data.category(Some(id)) {
                                 let form = crate::form::CategoryForm::new_edit(cat.clone(), &self.data);
                                 self.overlay = Overlay::CategoryForm(Box::new(form));
                             } else {
-                                self.error("No categories exist to edit");
+                                self.error("No category found to edit");
+                            }
+                        }
+                        Command::AddBudget => {
+                            let form = crate::form::BudgetForm::new_create(self.data.settings.base_currency);
+                            self.overlay = Overlay::BudgetForm(Box::new(form));
+                        }
+                        Command::EditBudget(id) => {
+                            if let Some(b) = self.data.budgets.iter().find(|b| b.id == id).cloned() {
+                                let form = crate::form::BudgetForm::new_edit(b);
+                                self.overlay = Overlay::BudgetForm(Box::new(form));
+                            } else {
+                                self.error("No budget found to edit");
+                            }
+                        }
+                        Command::AddGoal => {
+                            let form = crate::form::GoalForm::new_create(self.data.settings.base_currency);
+                            self.overlay = Overlay::GoalForm(Box::new(form));
+                        }
+                        Command::EditGoal(id) => {
+                            if let Some(g) = self.data.goals.iter().find(|g| g.id == id).cloned() {
+                                let form = crate::form::GoalForm::new_edit(g);
+                                self.overlay = Overlay::GoalForm(Box::new(form));
+                            } else {
+                                self.error("No goal found to edit");
                             }
                         }
                     }

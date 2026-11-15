@@ -69,10 +69,12 @@ pub trait Repository {
 
     fn budgets(&self) -> RepoResult<Vec<Budget>>;
     fn add_budget(&mut self, new: NewBudget) -> RepoResult<Budget>;
+    fn update_budget(&mut self, budget: &Budget) -> RepoResult<()>;
     fn delete_budget(&mut self, id: BudgetId) -> RepoResult<()>;
 
     fn goals(&self) -> RepoResult<Vec<Goal>>;
     fn add_goal(&mut self, new: NewGoal) -> RepoResult<Goal>;
+    fn update_goal(&mut self, goal: &Goal) -> RepoResult<()>;
     fn delete_goal(&mut self, id: GoalId) -> RepoResult<()>;
 
     fn settings(&self) -> RepoResult<Settings>;
@@ -194,6 +196,9 @@ impl Repository for MemoryRepo {
         self.budgets.push(budget.clone());
         Ok(budget)
     }
+    fn update_budget(&mut self, budget: &Budget) -> RepoResult<()> {
+        replace_by(&mut self.budgets, budget, |b| b.id, "budget")
+    }
     fn delete_budget(&mut self, id: BudgetId) -> RepoResult<()> {
         let before = self.budgets.len();
         self.budgets.retain(|b| b.id != id);
@@ -207,6 +212,9 @@ impl Repository for MemoryRepo {
         let goal = new.with_id(GoalId(self.take_id(4)));
         self.goals.push(goal.clone());
         Ok(goal)
+    }
+    fn update_goal(&mut self, goal: &Goal) -> RepoResult<()> {
+        replace_by(&mut self.goals, goal, |g| g.id, "goal")
     }
     fn delete_goal(&mut self, id: GoalId) -> RepoResult<()> {
         let before = self.goals.len();

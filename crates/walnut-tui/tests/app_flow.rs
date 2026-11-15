@@ -160,3 +160,91 @@ fn adding_account_and_category_via_forms() {
     assert_eq!(app.data.categories.len(), initial_categories + 1);
     assert!(app.data.categories.iter().any(|c| c.name == "Gaming"));
 }
+
+#[test]
+fn budget_crud_in_tui() {
+    let mut app = app();
+    // Switch to Budgets tab
+    app.on_msg(press(KeyCode::Char('3')));
+    assert_eq!(app.tab, Tab::Budgets);
+    let before = app.data.budgets.len();
+
+    // 1. Add budget
+    app.on_msg(press(KeyCode::Char('a')));
+    assert!(matches!(app.overlay, Overlay::BudgetForm(_)));
+    type_text(&mut app, "Dining Out");
+    app.on_msg(press(KeyCode::Tab)); // Limit
+    type_text(&mut app, "350.00");
+    app.on_msg(press(KeyCode::Tab)); // Currency
+    app.on_msg(press(KeyCode::Tab)); // Period
+    app.on_msg(press(KeyCode::Enter));
+
+    assert!(matches!(app.overlay, Overlay::None), "budget form should close on save");
+    assert_eq!(app.data.budgets.len(), before + 1);
+    assert!(app.data.budgets.iter().any(|b| b.name == "Dining Out"));
+
+    // 2. Edit budget (select the last added budget)
+    app.budget_sel = app.data.budgets.iter().position(|b| b.name == "Dining Out").unwrap();
+    app.on_msg(press(KeyCode::Char('e')));
+    assert!(matches!(app.overlay, Overlay::BudgetForm(_)));
+    // Save edit
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+
+    // 3. Delete budget
+    app.on_msg(press(KeyCode::Char('d')));
+    assert!(matches!(app.overlay, Overlay::Confirm(_)));
+    app.on_msg(press(KeyCode::Char('y')));
+    assert!(matches!(app.overlay, Overlay::None));
+    assert_eq!(app.data.budgets.len(), before);
+}
+
+#[test]
+fn goal_crud_in_tui() {
+    let mut app = app();
+    // Switch to Goals tab
+    app.on_msg(press(KeyCode::Char('4')));
+    assert_eq!(app.tab, Tab::Goals);
+    let before = app.data.goals.len();
+
+    // 1. Add goal
+    app.on_msg(press(KeyCode::Char('a')));
+    assert!(matches!(app.overlay, Overlay::GoalForm(_)));
+    type_text(&mut app, "New Laptop");
+    app.on_msg(press(KeyCode::Tab)); // Target
+    type_text(&mut app, "1500.00");
+    app.on_msg(press(KeyCode::Tab)); // Currency
+    app.on_msg(press(KeyCode::Tab)); // Kind
+    app.on_msg(press(KeyCode::Tab)); // Deadline
+    app.on_msg(press(KeyCode::Enter));
+
+    assert!(matches!(app.overlay, Overlay::None), "goal form should close on save");
+    assert_eq!(app.data.goals.len(), before + 1);
+    assert!(app.data.goals.iter().any(|g| g.name == "New Laptop"));
+
+    // 2. Edit goal
+    app.goal_sel = app.data.goals.iter().position(|g| g.name == "New Laptop").unwrap();
+    app.on_msg(press(KeyCode::Char('e')));
+    assert!(matches!(app.overlay, Overlay::GoalForm(_)));
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+
+    // 3. Delete goal
+    app.on_msg(press(KeyCode::Char('d')));
+    assert!(matches!(app.overlay, Overlay::Confirm(_)));
+    app.on_msg(press(KeyCode::Char('y')));
+    assert!(matches!(app.overlay, Overlay::None));
+    assert_eq!(app.data.goals.len(), before);
+}
+
+#[test]
+fn dashboard_account_selection_and_edit() {
+    let mut app = app();
+    assert_eq!(app.tab, Tab::Dashboard);
+
+    // Edit currently focused account card
+    app.on_msg(press(KeyCode::Char('e')));
+    assert!(matches!(app.overlay, Overlay::AccountForm(_)));
+    app.on_msg(press(KeyCode::Esc));
+    assert!(matches!(app.overlay, Overlay::None));
+}

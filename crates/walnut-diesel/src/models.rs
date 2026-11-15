@@ -145,6 +145,16 @@ pub struct NewBudgetRow<'a> {
     pub scope: &'a str,
 }
 
+#[derive(Debug, Clone, AsChangeset)]
+#[diesel(table_name = budgets)]
+pub struct UpdateBudgetRow<'a> {
+    pub name: &'a str,
+    pub limit_minor: i64,
+    pub currency: &'a str,
+    pub period: &'a str,
+    pub scope: &'a str,
+}
+
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
 #[diesel(table_name = goals)]
 pub struct GoalRow {
@@ -159,6 +169,16 @@ pub struct GoalRow {
 #[derive(Debug, Clone, Insertable)]
 #[diesel(table_name = goals)]
 pub struct NewGoalRow<'a> {
+    pub name: &'a str,
+    pub kind: &'a str,
+    pub target_minor: i64,
+    pub currency: &'a str,
+    pub deadline: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, AsChangeset)]
+#[diesel(table_name = goals)]
+pub struct UpdateGoalRow<'a> {
     pub name: &'a str,
     pub kind: &'a str,
     pub target_minor: i64,

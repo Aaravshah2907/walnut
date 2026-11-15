@@ -526,3 +526,236 @@ pub fn category_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::for
         frame.set_cursor_position(pos);
     }
 }
+
+pub fn budget_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form::BudgetForm) {
+    let theme = &app.theme;
+    let fields = form.fields();
+    let rect = centered(area, 64, (fields.len() as u16 * 2 + 5).min(area.height));
+    frame.render_widget(Clear, rect);
+    let title = if form.editing.is_some() { "Edit budget" } else { "New budget" };
+    let block = panel(theme, title);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let value_x = inner.x + 18;
+    let value_w = inner.width.saturating_sub(20).min(38);
+    let mut cursor = None;
+
+    for (i, field) in fields.iter().enumerate() {
+        let y = inner.y + 1 + i as u16 * 2;
+        let focused = *field == form.field;
+        let label_style = if focused {
+            Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)
+        } else {
+            theme.muted()
+        };
+        frame.render_widget(Paragraph::new(Span::styled(field.label(), label_style)), Rect::new(inner.x + 1, y, 16, 1));
+        let slot = Rect::new(value_x, y, value_w, 1);
+
+        match field {
+            crate::form::BudgetField::Name => {
+                let (shown, col) = form.name.view(value_w.saturating_sub(4) as usize);
+                let bg = if focused { theme.selection_bg } else { theme.bg };
+                let pad = " ".repeat((value_w as usize).saturating_sub(shown.chars().count() + 1));
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![Span::raw(format!(" {shown}{pad}"))])).style(Style::new().bg(bg)),
+                    slot,
+                );
+                if focused {
+                    cursor = Some((slot.x + 1 + col as u16, y));
+                }
+            }
+            crate::form::BudgetField::Limit => {
+                let (shown, col) = form.limit.view(value_w.saturating_sub(8) as usize);
+                let bg = if focused { theme.selection_bg } else { theme.bg };
+                let pad = " ".repeat((value_w as usize).saturating_sub(shown.chars().count() + 1));
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![Span::raw(format!(" {shown}{pad}"))])).style(Style::new().bg(bg)),
+                    slot,
+                );
+                frame.render_widget(Paragraph::new(Span::styled(form.selected_currency().code(), theme.muted())), Rect::new(slot.right() + 1, y, 6, 1));
+                if focused {
+                    cursor = Some((slot.x + 1 + col as u16, y));
+                }
+            }
+            crate::form::BudgetField::Currency => {
+                let curr = form.selected_currency();
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![
+                        Span::styled("◀ ", theme.muted()),
+                        Span::styled(format!("{} · {}", curr.code(), curr.info().name), Style::new().add_modifier(Modifier::BOLD)),
+                        Span::styled(" ▶", theme.muted()),
+                    ])),
+                    slot,
+                );
+            }
+            crate::form::BudgetField::Period => {
+                let period = form.selected_period();
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![
+                        Span::styled("◀ ", theme.muted()),
+                        Span::styled(format!("{period:?}"), Style::new().add_modifier(Modifier::BOLD)),
+                        Span::styled(" ▶", theme.muted()),
+                    ])),
+                    slot,
+                );
+            }
+        }
+
+        let under = Rect::new(value_x, y + 1, inner.width.saturating_sub(18), 1);
+        if focused {
+            let hint = match field {
+                crate::form::BudgetField::Name => "Budget name (e.g. Groceries)",
+                crate::form::BudgetField::Limit => "Budget limit amount",
+                crate::form::BudgetField::Currency => "← → to cycle currency",
+                crate::form::BudgetField::Period => "← → to cycle period (Monthly, Weekly, ...)",
+            };
+            frame.render_widget(Paragraph::new(Span::styled(hint, theme.muted())), under);
+        }
+    }
+
+    if let Some(err) = &form.error {
+        let err_rect = Rect::new(inner.x + 1, inner.bottom() - 2, inner.width.saturating_sub(2), 1);
+        frame.render_widget(Paragraph::new(Span::styled(format!("✗ {err}"), Style::new().fg(theme.bad))), err_rect);
+    }
+
+    let help = split_line(
+        vec![
+            Span::styled(" Tab", Style::new().fg(theme.accent)),
+            Span::styled(" next  ", theme.muted()),
+            Span::styled("Enter", Style::new().fg(theme.accent)),
+            Span::styled(" save  ", theme.muted()),
+            Span::styled("Esc", Style::new().fg(theme.accent)),
+            Span::styled(" cancel", theme.muted()),
+        ],
+        vec![],
+        inner.width as usize,
+    );
+    frame.render_widget(Paragraph::new(help), Rect::new(inner.x, inner.bottom() - 1, inner.width, 1));
+    if let Some(pos) = cursor {
+        frame.set_cursor_position(pos);
+    }
+}
+
+pub fn goal_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form::GoalForm) {
+    let theme = &app.theme;
+    let fields = form.fields();
+    let rect = centered(area, 64, (fields.len() as u16 * 2 + 5).min(area.height));
+    frame.render_widget(Clear, rect);
+    let title = if form.editing.is_some() { "Edit goal" } else { "New goal" };
+    let block = panel(theme, title);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+
+    let value_x = inner.x + 18;
+    let value_w = inner.width.saturating_sub(20).min(38);
+    let mut cursor = None;
+
+    for (i, field) in fields.iter().enumerate() {
+        let y = inner.y + 1 + i as u16 * 2;
+        let focused = *field == form.field;
+        let label_style = if focused {
+            Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)
+        } else {
+            theme.muted()
+        };
+        frame.render_widget(Paragraph::new(Span::styled(field.label(), label_style)), Rect::new(inner.x + 1, y, 16, 1));
+        let slot = Rect::new(value_x, y, value_w, 1);
+
+        match field {
+            crate::form::GoalField::Name => {
+                let (shown, col) = form.name.view(value_w.saturating_sub(4) as usize);
+                let bg = if focused { theme.selection_bg } else { theme.bg };
+                let pad = " ".repeat((value_w as usize).saturating_sub(shown.chars().count() + 1));
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![Span::raw(format!(" {shown}{pad}"))])).style(Style::new().bg(bg)),
+                    slot,
+                );
+                if focused {
+                    cursor = Some((slot.x + 1 + col as u16, y));
+                }
+            }
+            crate::form::GoalField::Target => {
+                let (shown, col) = form.target.view(value_w.saturating_sub(8) as usize);
+                let bg = if focused { theme.selection_bg } else { theme.bg };
+                let pad = " ".repeat((value_w as usize).saturating_sub(shown.chars().count() + 1));
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![Span::raw(format!(" {shown}{pad}"))])).style(Style::new().bg(bg)),
+                    slot,
+                );
+                frame.render_widget(Paragraph::new(Span::styled(form.selected_currency().code(), theme.muted())), Rect::new(slot.right() + 1, y, 6, 1));
+                if focused {
+                    cursor = Some((slot.x + 1 + col as u16, y));
+                }
+            }
+            crate::form::GoalField::Currency => {
+                let curr = form.selected_currency();
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![
+                        Span::styled("◀ ", theme.muted()),
+                        Span::styled(format!("{} · {}", curr.code(), curr.info().name), Style::new().add_modifier(Modifier::BOLD)),
+                        Span::styled(" ▶", theme.muted()),
+                    ])),
+                    slot,
+                );
+            }
+            crate::form::GoalField::Kind => {
+                let kind = form.selected_kind();
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![
+                        Span::styled("◀ ", theme.muted()),
+                        Span::styled(format!("{kind:?}"), Style::new().add_modifier(Modifier::BOLD)),
+                        Span::styled(" ▶", theme.muted()),
+                    ])),
+                    slot,
+                );
+            }
+            crate::form::GoalField::Deadline => {
+                let (shown, col) = form.deadline.view(value_w.saturating_sub(4) as usize);
+                let bg = if focused { theme.selection_bg } else { theme.bg };
+                let pad = " ".repeat((value_w as usize).saturating_sub(shown.chars().count() + 1));
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![Span::raw(format!(" {shown}{pad}"))])).style(Style::new().bg(bg)),
+                    slot,
+                );
+                if focused {
+                    cursor = Some((slot.x + 1 + col as u16, y));
+                }
+            }
+        }
+
+        let under = Rect::new(value_x, y + 1, inner.width.saturating_sub(18), 1);
+        if focused {
+            let hint = match field {
+                crate::form::GoalField::Name => "Goal name (e.g. Vacation)",
+                crate::form::GoalField::Target => "Target saving/spending amount",
+                crate::form::GoalField::Currency => "← → to cycle currency",
+                crate::form::GoalField::Kind => "← → to cycle kind (Saving, Spending, Loan)",
+                crate::form::GoalField::Deadline => "Target completion date (YYYY-MM-DD or blank)",
+            };
+            frame.render_widget(Paragraph::new(Span::styled(hint, theme.muted())), under);
+        }
+    }
+
+    if let Some(err) = &form.error {
+        let err_rect = Rect::new(inner.x + 1, inner.bottom() - 2, inner.width.saturating_sub(2), 1);
+        frame.render_widget(Paragraph::new(Span::styled(format!("✗ {err}"), Style::new().fg(theme.bad))), err_rect);
+    }
+
+    let help = split_line(
+        vec![
+            Span::styled(" Tab", Style::new().fg(theme.accent)),
+            Span::styled(" next  ", theme.muted()),
+            Span::styled("Enter", Style::new().fg(theme.accent)),
+            Span::styled(" save  ", theme.muted()),
+            Span::styled("Esc", Style::new().fg(theme.accent)),
+            Span::styled(" cancel", theme.muted()),
+        ],
+        vec![],
+        inner.width as usize,
+    );
+    frame.render_widget(Paragraph::new(help), Rect::new(inner.x, inner.bottom() - 1, inner.width, 1));
+    if let Some(pos) = cursor {
+        frame.set_cursor_position(pos);
+    }
+}

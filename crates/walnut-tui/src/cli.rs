@@ -75,6 +75,182 @@ pub enum Commands {
 
     /// Predictive cashflow forecasting, runway clock, subscription audit, and anomaly detection
     Analytics(AnalyticsArgs),
+
+    /// Manage spending budgets and limits (list, add, edit, delete)
+    Budget(BudgetArgs),
+
+    /// Manage savings and financial goals (list, add, edit, delete)
+    Goal(GoalArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct BudgetArgs {
+    #[command(subcommand)]
+    pub command: BudgetCommands,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum BudgetCommands {
+    /// List all budgets with their current progress, spend, and limits
+    List,
+    /// Add a new spending budget
+    Add(BudgetAddArgs),
+    /// Edit an existing budget by ID or name
+    Edit(BudgetEditArgs),
+    /// Delete a budget by ID or name
+    Delete(BudgetDeleteArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct BudgetAddArgs {
+    /// Budget name
+    #[arg(short, long)]
+    pub name: Option<String>,
+
+    /// Limit amount (e.g. 500.00)
+    #[arg(short, long)]
+    pub limit: Option<String>,
+
+    /// Currency code (defaults to base currency)
+    #[arg(short, long)]
+    pub currency: Option<String>,
+
+    /// Period: daily, weekly, monthly, yearly
+    #[arg(short, long, value_enum)]
+    pub period: Option<CliPeriod>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum CliPeriod {
+    Daily,
+    Weekly,
+    Monthly,
+    Yearly,
+}
+
+impl From<CliPeriod> for walnut_core::budget::Period {
+    fn from(p: CliPeriod) -> Self {
+        match p {
+            CliPeriod::Daily => walnut_core::budget::Period::Daily,
+            CliPeriod::Weekly => walnut_core::budget::Period::Weekly,
+            CliPeriod::Monthly => walnut_core::budget::Period::Monthly,
+            CliPeriod::Yearly => walnut_core::budget::Period::Yearly,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct BudgetEditArgs {
+    /// Budget ID or Name to edit
+    #[arg(value_name = "ID_OR_NAME")]
+    pub id_or_name: String,
+
+    /// New budget name
+    #[arg(short, long)]
+    pub name: Option<String>,
+
+    /// New limit amount
+    #[arg(short, long)]
+    pub limit: Option<String>,
+
+    /// New period
+    #[arg(short, long, value_enum)]
+    pub period: Option<CliPeriod>,
+}
+
+#[derive(Debug, Args)]
+pub struct BudgetDeleteArgs {
+    /// Budget ID or Name to delete
+    #[arg(value_name = "ID_OR_NAME")]
+    pub id_or_name: String,
+}
+
+#[derive(Debug, Args)]
+pub struct GoalArgs {
+    #[command(subcommand)]
+    pub command: GoalCommands,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum GoalCommands {
+    /// List all savings, spending, or loan goals
+    List,
+    /// Add a new goal
+    Add(GoalAddArgs),
+    /// Edit an existing goal by ID or name
+    Edit(GoalEditArgs),
+    /// Delete a goal by ID or name
+    Delete(GoalDeleteArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct GoalAddArgs {
+    /// Goal name
+    #[arg(short, long)]
+    pub name: Option<String>,
+
+    /// Target amount (e.g. 5000.00)
+    #[arg(short, long)]
+    pub target: Option<String>,
+
+    /// Currency code (defaults to base currency)
+    #[arg(short, long)]
+    pub currency: Option<String>,
+
+    /// Goal kind: saving, spending, loan
+    #[arg(short, long, value_enum)]
+    pub kind: Option<CliGoalKind>,
+
+    /// Optional deadline date (YYYY-MM-DD)
+    #[arg(short, long)]
+    pub deadline: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum CliGoalKind {
+    Saving,
+    Spending,
+    Loan,
+}
+
+impl From<CliGoalKind> for walnut_core::model::GoalKind {
+    fn from(k: CliGoalKind) -> Self {
+        match k {
+            CliGoalKind::Saving => walnut_core::model::GoalKind::Saving,
+            CliGoalKind::Spending => walnut_core::model::GoalKind::Spending,
+            CliGoalKind::Loan => walnut_core::model::GoalKind::Loan,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct GoalEditArgs {
+    /// Goal ID or Name to edit
+    #[arg(value_name = "ID_OR_NAME")]
+    pub id_or_name: String,
+
+    /// New goal name
+    #[arg(short, long)]
+    pub name: Option<String>,
+
+    /// New target amount
+    #[arg(short, long)]
+    pub target: Option<String>,
+
+    /// Change goal kind
+    #[arg(short, long, value_enum)]
+    pub kind: Option<CliGoalKind>,
+
+    /// Change deadline (YYYY-MM-DD, or "none" to clear)
+    #[arg(short, long)]
+    pub deadline: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct GoalDeleteArgs {
+    /// Goal ID or Name to delete
+    #[arg(value_name = "ID_OR_NAME")]
+    pub id_or_name: String,
 }
 
 #[derive(Debug, Args)]
@@ -98,7 +274,7 @@ pub enum AnalyticsCommands {
 #[derive(Debug, Args)]
 pub struct ForecastArgs {
     /// Forecast horizon in days (default: 90)
-    #[arg(short, long, default_value_t = 90)]
+    #[arg(short = 'd', long, default_value_t = 90)]
     pub horizon: u32,
 
     /// Filter forecast to a specific account name or ID

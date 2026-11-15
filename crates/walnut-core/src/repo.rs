@@ -55,10 +55,12 @@ pub trait Repository {
     fn accounts(&self) -> RepoResult<Vec<Account>>;
     fn add_account(&mut self, new: NewAccount) -> RepoResult<Account>;
     fn update_account(&mut self, account: &Account) -> RepoResult<()>;
+    fn delete_account(&mut self, id: AccountId) -> RepoResult<()>;
 
     fn categories(&self) -> RepoResult<Vec<Category>>;
     fn add_category(&mut self, new: NewCategory) -> RepoResult<Category>;
     fn update_category(&mut self, category: &Category) -> RepoResult<()>;
+    fn delete_category(&mut self, id: CategoryId) -> RepoResult<()>;
 
     /// Newest first (by date, then id).
     fn transactions(&self, filter: &TxFilter) -> RepoResult<Vec<Transaction>>;
@@ -150,6 +152,12 @@ impl Repository for MemoryRepo {
     fn update_account(&mut self, account: &Account) -> RepoResult<()> {
         replace_by(&mut self.accounts, account, |a| a.id, "account")
     }
+    fn delete_account(&mut self, id: AccountId) -> RepoResult<()> {
+        self.transactions.retain(|t| t.account != id);
+        let before = self.accounts.len();
+        self.accounts.retain(|a| a.id != id);
+        if self.accounts.len() == before { Err(RepoError::NotFound("account")) } else { Ok(()) }
+    }
 
     fn categories(&self) -> RepoResult<Vec<Category>> {
         Ok(self.categories.clone())
@@ -161,6 +169,21 @@ impl Repository for MemoryRepo {
     }
     fn update_category(&mut self, category: &Category) -> RepoResult<()> {
         replace_by(&mut self.categories, category, |c| c.id, "category")
+    }
+    fn delete_category(&mut self, id: CategoryId) -> RepoResult<()> {
+        for c in &mut self.categories {
+            if c.parent == Some(id) {
+                c.parent = None;
+            }
+        }
+        for t in &mut self.transactions {
+            if t.category == Some(id) {
+                t.category = None;
+            }
+        }
+        let before = self.categories.len();
+        self.categories.retain(|c| c.id != id);
+        if self.categories.len() == before { Err(RepoError::NotFound("category")) } else { Ok(()) }
     }
 
     fn transactions(&self, filter: &TxFilter) -> RepoResult<Vec<Transaction>> {
@@ -298,6 +321,10 @@ pub mod testing {
         let all = repo.accounts().unwrap();
         assert_eq!(all.len(), 2);
         assert!(all.iter().any(|x| x.name == "Yen" && x.archived && x.currency == Currency::JPY));
+
+        repo.delete_account(b.id).unwrap();
+        assert_eq!(repo.accounts().unwrap().len(), 1);
+        assert!(matches!(repo.delete_account(b.id), Err(RepoError::NotFound(_))));
     }
 
     fn categories_round_trip<R: Repository>(repo: &mut R) {
@@ -316,6 +343,10 @@ pub mod testing {
         repo.update_category(&updated).unwrap();
         let all = repo.categories().unwrap();
         assert!(all.iter().any(|c| c.id == cat.id && c.name == "Supermarket" && c.color == Rgb(10, 20, 30)));
+
+        repo.delete_category(cat.id).unwrap();
+        assert!(!repo.categories().unwrap().iter().any(|c| c.id == cat.id));
+        assert!(matches!(repo.delete_category(cat.id), Err(RepoError::NotFound(_))));
     }
 
     fn transactions_crud_and_filters<R: Repository>(repo: &mut R) {

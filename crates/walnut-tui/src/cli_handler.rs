@@ -576,6 +576,16 @@ fn handle_account(repo: &mut dyn Repository, args: AccountArgs) -> Result<()> {
             println!("✓ Account [{}] {} updated successfully.", updated.id.0, updated.name);
             Ok(())
         }
+        AccountCommands::Delete(args) => {
+            let accounts = repo.accounts()?;
+            let target = accounts.iter().find(|a| {
+                a.id.0.to_string() == args.id_or_name || a.name.eq_ignore_ascii_case(&args.id_or_name)
+            }).ok_or_else(|| color_eyre::eyre::eyre!("Account '{}' not found", args.id_or_name))?;
+
+            repo.delete_account(target.id)?;
+            println!("✓ Account [{}] {} deleted.", target.id.0, target.name);
+            Ok(())
+        }
     }
 }
 
@@ -594,6 +604,8 @@ fn handle_category(repo: &mut dyn Repository, args: CategoryArgs) -> Result<()> 
                 let flow_str = match c.flow {
                     Flow::Expense => "Expense",
                     Flow::Income => "Income",
+                    Flow::Investment => "Investment",
+                    Flow::Transfer => "Transfer",
                 };
                 let parent_str = c.parent.map(|p| p.0.to_string()).unwrap_or_else(|| "-".into());
                 println!(
@@ -621,14 +633,15 @@ fn handle_category(repo: &mut dyn Repository, args: CategoryArgs) -> Result<()> 
             let flow: Flow = if let Some(f) = args.flow {
                 f.into()
             } else {
-                print!("Flow (1 for Expense, 2 for Income) [default: 1]: ");
+                print!("Flow (1 for Expense, 2 for Income, 3 for Investment, 4 for Transfer) [default: 1]: ");
                 io::Write::flush(&mut io::stdout())?;
                 let mut line = String::new();
                 io::stdin().read_line(&mut line)?;
-                if line.trim() == "2" {
-                    Flow::Income
-                } else {
-                    Flow::Expense
+                match line.trim() {
+                    "2" => Flow::Income,
+                    "3" => Flow::Investment,
+                    "4" => Flow::Transfer,
+                    _ => Flow::Expense,
                 }
             };
 
@@ -734,6 +747,16 @@ fn handle_category(repo: &mut dyn Repository, args: CategoryArgs) -> Result<()> 
 
             repo.update_category(&updated)?;
             println!("✓ Category [{}] {} updated successfully.", updated.id.0, updated.name);
+            Ok(())
+        }
+        CategoryCommands::Delete(args) => {
+            let categories = repo.categories()?;
+            let target = categories.iter().find(|c| {
+                c.id.0.to_string() == args.id_or_name || c.name.eq_ignore_ascii_case(&args.id_or_name)
+            }).ok_or_else(|| color_eyre::eyre::eyre!("Category '{}' not found", args.id_or_name))?;
+
+            repo.delete_category(target.id)?;
+            println!("✓ Category [{}] {} deleted.", target.id.0, target.name);
             Ok(())
         }
     }

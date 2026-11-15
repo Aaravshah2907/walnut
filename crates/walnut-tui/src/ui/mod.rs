@@ -10,7 +10,9 @@ use ratatui::widgets::{Block, BorderType, Paragraph};
 use crate::app::{App, Overlay, Tab, ToastKind};
 use crate::theme::Theme;
 
+pub mod accounts_page;
 pub mod budgets;
+pub mod categories_page;
 pub mod dashboard;
 pub mod goals;
 pub mod overlays;
@@ -63,6 +65,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     match app.tab {
         Tab::Dashboard => dashboard::draw(frame, body, app),
         Tab::Transactions => transactions::draw(frame, body, app),
+        Tab::Accounts => accounts_page::draw(frame, body, app),
+        Tab::Categories => categories_page::draw(frame, body, app),
         Tab::Budgets => budgets::draw(frame, body, app),
         Tab::Goals => goals::draw(frame, body, app),
         Tab::Reports => reports::draw(frame, body, app),
@@ -94,9 +98,11 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &mut App) {
 
     let mut spans = vec![Span::styled(brand, theme.title())];
     let mut x = area.x + Line::from(brand).width() as u16;
+    let compact = area.width < 130;
     app.hits.tabs.clear();
     for (i, tab) in Tab::ALL.iter().enumerate() {
-        let label = format!(" {} {} ", i + 1, tab.title());
+        let title = if compact { tab.short_title() } else { tab.title() };
+        let label = format!(" {} {} ", i + 1, title);
         let width = Line::from(label.as_str()).width() as u16;
         let style = if *tab == app.tab {
             if theme.colour {
@@ -137,9 +143,11 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
             Span::styled(format!("{what} "), theme.muted()),
         ]
     };
-    let common = [("1-6", "tabs"), ("a", "add"), ("/", "search"), (":", "commands"), ("?", "help"), ("q", "quit")];
+    let common = [("1-8", "tabs"), ("a", "add"), ("/", "search"), (":", "commands"), ("?", "help"), ("q", "quit")];
     let tab_specific: &[(&str, &str)] = match app.tab {
         Tab::Transactions => &[("j/k", "move"), ("e", "edit"), ("d", "delete"), ("space", "mark"), ("f", "filter"), ("p", "pay")],
+        Tab::Accounts => &[("j/k", "select"), ("a", "add account"), ("e", "edit"), ("d", "delete")],
+        Tab::Categories => &[("j/k", "select"), ("a", "add category"), ("e", "edit"), ("d", "delete")],
         Tab::Budgets => &[("j/k", "select"), ("a", "add budget"), ("e", "edit"), ("d", "delete")],
         Tab::Goals => &[("j/k", "select"), ("a", "add goal"), ("e", "edit"), ("d", "delete")],
         Tab::Reports => &[("←/→", "range")],

@@ -100,7 +100,7 @@ fn search_filters_the_list() {
 fn changing_the_base_currency_changes_the_header() {
     let mut app = app();
     let usd = screen(&mut app);
-    app.on_msg(press(KeyCode::Char('6')));
+    app.on_msg(press(KeyCode::Char('8')));
     app.on_msg(press(KeyCode::Down)); // base currency row
     app.on_msg(press(KeyCode::Right)); // USD -> EUR
     let eur = screen(&mut app);
@@ -165,7 +165,7 @@ fn adding_account_and_category_via_forms() {
 fn budget_crud_in_tui() {
     let mut app = app();
     // Switch to Budgets tab
-    app.on_msg(press(KeyCode::Char('3')));
+    app.on_msg(press(KeyCode::Char('5')));
     assert_eq!(app.tab, Tab::Budgets);
     let before = app.data.budgets.len();
 
@@ -203,7 +203,7 @@ fn budget_crud_in_tui() {
 fn goal_crud_in_tui() {
     let mut app = app();
     // Switch to Goals tab
-    app.on_msg(press(KeyCode::Char('4')));
+    app.on_msg(press(KeyCode::Char('6')));
     assert_eq!(app.tab, Tab::Goals);
     let before = app.data.goals.len();
 
@@ -247,4 +247,174 @@ fn dashboard_account_selection_and_edit() {
     assert!(matches!(app.overlay, Overlay::AccountForm(_)));
     app.on_msg(press(KeyCode::Esc));
     assert!(matches!(app.overlay, Overlay::None));
+}
+
+#[test]
+fn accounts_page_crud_in_tui() {
+    let mut app = app();
+    // Switch to Accounts tab (tab 3)
+    app.on_msg(press(KeyCode::Char('3')));
+    assert_eq!(app.tab, Tab::Accounts);
+
+    let text = screen(&mut app);
+    assert!(text.contains("Accounts") && text.contains("Details"));
+    let before = app.data.accounts.len();
+
+    // 1. Add account via 'a'
+    app.on_msg(press(KeyCode::Char('a')));
+    assert!(matches!(app.overlay, Overlay::AccountForm(_)));
+    type_text(&mut app, "Index Funds");
+    app.on_msg(press(KeyCode::Tab)); // Kind
+    app.on_msg(press(KeyCode::Char(' '))); // cycle kind
+    app.on_msg(press(KeyCode::Tab)); // Currency
+    app.on_msg(press(KeyCode::Tab)); // Opening
+    app.on_msg(press(KeyCode::Enter));
+
+    assert!(matches!(app.overlay, Overlay::None));
+    assert_eq!(app.data.accounts.len(), before + 1);
+    let added = app.data.accounts.iter().find(|a| a.name == "Index Funds").expect("account added");
+    let added_id = added.id;
+
+    // 2. Select and edit via 'e'
+    app.account_sel = app.data.accounts.iter().position(|a| a.id == added_id).unwrap();
+    app.on_msg(press(KeyCode::Char('e')));
+    assert!(matches!(app.overlay, Overlay::AccountForm(_)));
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+
+    // 3. Delete via 'd'
+    app.on_msg(press(KeyCode::Char('d')));
+    assert!(matches!(app.overlay, Overlay::Confirm(_)));
+    app.on_msg(press(KeyCode::Char('n'))); // cancel
+    assert_eq!(app.data.accounts.len(), before + 1);
+
+    app.on_msg(press(KeyCode::Char('d')));
+    assert!(matches!(app.overlay, Overlay::Confirm(_)));
+    app.on_msg(press(KeyCode::Char('y'))); // confirm
+    assert_eq!(app.data.accounts.len(), before);
+    assert!(!app.data.accounts.iter().any(|a| a.name == "Index Funds"));
+}
+
+#[test]
+fn categories_page_crud_in_tui() {
+    let mut app = app();
+    // Switch to Categories tab (tab 4)
+    app.on_msg(press(KeyCode::Char('4')));
+    assert_eq!(app.tab, Tab::Categories);
+
+    let text = screen(&mut app);
+    assert!(text.contains("Categories") && text.contains("Details"));
+    let before = app.data.categories.len();
+
+    // 1. Add category via 'a'
+    app.on_msg(press(KeyCode::Char('a')));
+    assert!(matches!(app.overlay, Overlay::CategoryForm(_)));
+    type_text(&mut app, "Crypto Trading");
+    app.on_msg(press(KeyCode::Tab)); // Flow
+    app.on_msg(press(KeyCode::Char(' '))); // cycle flow to Income
+    app.on_msg(press(KeyCode::Char(' '))); // cycle flow to Investment
+    app.on_msg(press(KeyCode::Tab)); // Icon
+    app.on_msg(press(KeyCode::Tab)); // Color
+    app.on_msg(press(KeyCode::Enter));
+
+    assert!(matches!(app.overlay, Overlay::None));
+    assert_eq!(app.data.categories.len(), before + 1);
+    let added = app.data.categories.iter().find(|c| c.name == "Crypto Trading").expect("cat added");
+    assert_eq!(added.flow, walnut_core::model::Flow::Investment);
+    let added_id = added.id;
+
+    // 2. Edit via 'e'
+    app.category_sel = app.data.categories.iter().position(|c| c.id == added_id).unwrap();
+    app.on_msg(press(KeyCode::Char('e')));
+    assert!(matches!(app.overlay, Overlay::CategoryForm(_)));
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+
+    // 3. Delete via 'd'
+    app.on_msg(press(KeyCode::Char('d')));
+    assert!(matches!(app.overlay, Overlay::Confirm(_)));
+    app.on_msg(press(KeyCode::Char('y')));
+    assert_eq!(app.data.categories.len(), before);
+    assert!(!app.data.categories.iter().any(|c| c.name == "Crypto Trading"));
+}
+
+#[test]
+fn settings_default_account_and_category_apply_to_new_forms() {
+    let mut app = app();
+    // Go to Settings (tab 8)
+    app.on_msg(press(KeyCode::Char('8')));
+    assert_eq!(app.tab, Tab::Settings);
+
+    // Row 0: theme, Row 1: base cur, Row 2: icons, Row 3: runway, Row 4: default account, Row 5: default cat
+    for _ in 0..4 {
+        app.on_msg(press(KeyCode::Down));
+    }
+    // Now on default account: press Right to cycle from (none) to the first account
+    app.on_msg(press(KeyCode::Right));
+    assert!(app.config.general.default_account.is_some());
+
+    // Move to default category: press Down, then Right
+    app.on_msg(press(KeyCode::Down));
+    app.on_msg(press(KeyCode::Right));
+    assert!(app.config.general.default_category.is_some());
+
+    // Switch to Transactions tab (tab 2) and press 'a' to open transaction form
+    let chosen_account = app.config.general.default_account.as_deref().unwrap();
+    let chosen_category = app.config.general.default_category.as_deref().unwrap();
+
+    let open_accs = walnut_tui::form::open_accounts(&app.data);
+    let expected_account_idx = open_accs.iter().position(|a| a.name.eq_ignore_ascii_case(chosen_account)).unwrap();
+    let expected_cat_id = app.data.categories.iter().find(|c| c.name.eq_ignore_ascii_case(chosen_category)).map(|c| c.id);
+
+    app.on_msg(press(KeyCode::Char('2')));
+    app.on_msg(press(KeyCode::Char('a')));
+    if let Overlay::Form(ref f) = app.overlay {
+        assert_eq!(f.account, expected_account_idx);
+        assert_eq!(f.category, expected_cat_id);
+    } else {
+        panic!("expected transaction Form overlay");
+    }
+}
+
+#[test]
+fn cli_delete_account_and_category_handlers() {
+    use clap::Parser;
+    use walnut_core::repo::Repository;
+    use walnut_sqlite::SqliteRepo;
+    use walnut_tui::cli::{Cli, Commands};
+    use walnut_tui::cli_handler::handle_command;
+    use walnut_tui::config::AppConfig;
+
+    // Verify clap parsing
+    let cli_acc = Cli::try_parse_from(["walnut", "account", "delete", "Cash"]).expect("parse account delete");
+    assert!(matches!(cli_acc.command, Some(Commands::Account(_))));
+
+    let cli_cat = Cli::try_parse_from(["walnut", "category", "delete", "Food"]).expect("parse category delete");
+    assert!(matches!(cli_cat.command, Some(Commands::Category(_))));
+
+    let cli_comp = Cli::try_parse_from(["walnut", "completions", "zsh"]).expect("parse completions");
+    assert!(matches!(cli_comp.command, Some(Commands::Completions(_))));
+
+    // Verify handle_command executes deletions in SQLite database
+    let tmp = std::env::temp_dir().join(format!("walnut_test_cli_{}.db", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+    {
+        let mut repo = SqliteRepo::open(&tmp).unwrap();
+        populate(&mut repo, demo_today(), 7).unwrap();
+    }
+
+    let mut cfg = AppConfig::default();
+    let repo1 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    let accounts_before = repo1.accounts().unwrap().len();
+    handle_command(cli_acc.command.unwrap(), repo1, None, &mut cfg, None).expect("run account delete");
+
+    let repo2 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    assert_eq!(repo2.accounts().unwrap().len(), accounts_before - 1);
+
+    let cats_before = repo2.categories().unwrap().len();
+    handle_command(cli_cat.command.unwrap(), repo2, None, &mut cfg, None).expect("run category delete");
+
+    let repo3 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    assert_eq!(repo3.categories().unwrap().len(), cats_before - 1);
+
+    let _ = std::fs::remove_file(&tmp);
 }

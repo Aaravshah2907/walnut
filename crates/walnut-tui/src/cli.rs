@@ -314,6 +314,15 @@ pub enum AccountCommands {
     Add(AccountAddArgs),
     /// Edit an existing account by ID or name
     Edit(AccountEditArgs),
+    /// Delete an account by ID or name
+    Delete(AccountDeleteArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct AccountDeleteArgs {
+    /// Account ID or Name to delete
+    #[arg(value_name = "ID_OR_NAME")]
+    pub id_or_name: String,
 }
 
 #[derive(Debug, Args)]
@@ -342,6 +351,9 @@ pub enum CliAccountKind {
     Savings,
     CreditCard,
     Investment,
+    Loan,
+    Mortgage,
+    Other,
 }
 
 impl From<CliAccountKind> for walnut_core::model::AccountKind {
@@ -352,6 +364,9 @@ impl From<CliAccountKind> for walnut_core::model::AccountKind {
             CliAccountKind::Savings => walnut_core::model::AccountKind::Savings,
             CliAccountKind::CreditCard => walnut_core::model::AccountKind::CreditCard,
             CliAccountKind::Investment => walnut_core::model::AccountKind::Investment,
+            CliAccountKind::Loan => walnut_core::model::AccountKind::Loan,
+            CliAccountKind::Mortgage => walnut_core::model::AccountKind::Mortgage,
+            CliAccountKind::Other => walnut_core::model::AccountKind::Other,
         }
     }
 }
@@ -389,6 +404,15 @@ pub enum CategoryCommands {
     Add(CategoryAddArgs),
     /// Edit an existing category by ID or name
     Edit(CategoryEditArgs),
+    /// Delete a category by ID or name
+    Delete(CategoryDeleteArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct CategoryDeleteArgs {
+    /// Category ID or Name to delete
+    #[arg(value_name = "ID_OR_NAME")]
+    pub id_or_name: String,
 }
 
 #[derive(Debug, Args)]
@@ -418,6 +442,8 @@ pub struct CategoryAddArgs {
 pub enum CliFlow {
     Expense,
     Income,
+    Investment,
+    Transfer,
 }
 
 impl From<CliFlow> for walnut_core::model::Flow {
@@ -425,6 +451,8 @@ impl From<CliFlow> for walnut_core::model::Flow {
         match f {
             CliFlow::Expense => walnut_core::model::Flow::Expense,
             CliFlow::Income => walnut_core::model::Flow::Income,
+            CliFlow::Investment => walnut_core::model::Flow::Investment,
+            CliFlow::Transfer => walnut_core::model::Flow::Transfer,
         }
     }
 }

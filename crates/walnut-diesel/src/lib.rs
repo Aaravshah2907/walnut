@@ -248,6 +248,18 @@ impl Repository for DieselRepo {
         })
     }
 
+    fn delete_account(&mut self, a_id: AccountId) -> RepoResult<()> {
+        use schema::accounts::dsl::*;
+        self.with_conn(|conn| {
+            let count = diesel::delete(accounts.filter(id.eq(a_id.0))).execute(conn).storage()?;
+            if count == 0 {
+                Err(RepoError::NotFound("account"))
+            } else {
+                Ok(())
+            }
+        })
+    }
+
     fn categories(&self) -> RepoResult<Vec<Category>> {
         use schema::categories::dsl::*;
         self.with_conn(|conn| {
@@ -301,6 +313,18 @@ impl Repository for DieselRepo {
                 .set(&patch)
                 .execute(conn)
                 .storage()?;
+            if count == 0 {
+                Err(RepoError::NotFound("category"))
+            } else {
+                Ok(())
+            }
+        })
+    }
+
+    fn delete_category(&mut self, c_id: CategoryId) -> RepoResult<()> {
+        use schema::categories::dsl::*;
+        self.with_conn(|conn| {
+            let count = diesel::delete(categories.filter(id.eq(c_id.0))).execute(conn).storage()?;
             if count == 0 {
                 Err(RepoError::NotFound("category"))
             } else {

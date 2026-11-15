@@ -40,6 +40,8 @@ pub enum Msg {
 pub enum Tab {
     Dashboard,
     Transactions,
+    Accounts,
+    Categories,
     Budgets,
     Goals,
     Reports,
@@ -47,16 +49,40 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 6] = [Tab::Dashboard, Tab::Transactions, Tab::Budgets, Tab::Goals, Tab::Reports, Tab::Settings];
+    pub const ALL: [Tab; 8] = [
+        Tab::Dashboard,
+        Tab::Transactions,
+        Tab::Accounts,
+        Tab::Categories,
+        Tab::Budgets,
+        Tab::Goals,
+        Tab::Reports,
+        Tab::Settings,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
             Tab::Dashboard => "Dashboard",
             Tab::Transactions => "Transactions",
+            Tab::Accounts => "Accounts",
+            Tab::Categories => "Categories",
             Tab::Budgets => "Budgets",
             Tab::Goals => "Goals",
             Tab::Reports => "Reports",
             Tab::Settings => "Settings",
+        }
+    }
+
+    pub fn short_title(self) -> &'static str {
+        match self {
+            Tab::Dashboard => "Dashboard",
+            Tab::Transactions => "Txs",
+            Tab::Accounts => "Acc",
+            Tab::Categories => "Cat",
+            Tab::Budgets => "Bud",
+            Tab::Goals => "Goal",
+            Tab::Reports => "Rep",
+            Tab::Settings => "Set",
         }
     }
 
@@ -145,17 +171,25 @@ pub struct Confirm {
     pub ids: Vec<TransactionId>,
     pub budget: Option<BudgetId>,
     pub goal: Option<GoalId>,
+    pub account: Option<AccountId>,
+    pub category: Option<CategoryId>,
 }
 
 impl Confirm {
     pub fn txs(message: String, ids: Vec<TransactionId>) -> Self {
-        Self { message, ids, budget: None, goal: None }
+        Self { message, ids, budget: None, goal: None, account: None, category: None }
     }
     pub fn budget(message: String, id: BudgetId) -> Self {
-        Self { message, ids: Vec::new(), budget: Some(id), goal: None }
+        Self { message, ids: Vec::new(), budget: Some(id), goal: None, account: None, category: None }
     }
     pub fn goal(message: String, id: GoalId) -> Self {
-        Self { message, ids: Vec::new(), budget: None, goal: Some(id) }
+        Self { message, ids: Vec::new(), budget: None, goal: Some(id), account: None, category: None }
+    }
+    pub fn account(message: String, id: AccountId) -> Self {
+        Self { message, ids: Vec::new(), budget: None, goal: None, account: Some(id), category: None }
+    }
+    pub fn category(message: String, id: CategoryId) -> Self {
+        Self { message, ids: Vec::new(), budget: None, goal: None, account: None, category: Some(id) }
     }
 }
 
@@ -219,6 +253,7 @@ pub struct App {
     pub tab: Tab,
     pub tx: TxView,
     pub account_sel: usize,
+    pub category_sel: usize,
     pub budget_sel: usize,
     pub goal_sel: usize,
     pub settings_sel: usize,
@@ -253,6 +288,7 @@ impl App {
                 marked: HashSet::new(),
             },
             account_sel: 0,
+            category_sel: 0,
             budget_sel: 0,
             goal_sel: 0,
             settings_sel: 0,
@@ -294,7 +330,8 @@ impl App {
         let len = self.visible_txs().len();
         let sel = self.tx.table.selected().unwrap_or(0).min(len.saturating_sub(1));
         self.tx.table.select(if len == 0 { None } else { Some(sel) });
-        self.account_sel = self.account_sel.min(self.data.accounts.iter().filter(|a| !a.archived).count().saturating_sub(1));
+        self.account_sel = self.account_sel.min(self.data.accounts.len().saturating_sub(1));
+        self.category_sel = self.category_sel.min(self.data.categories.len().saturating_sub(1));
         self.budget_sel = self.budget_sel.min(self.data.budgets.len().saturating_sub(1));
         self.goal_sel = self.goal_sel.min(self.data.goals.len().saturating_sub(1));
         self.rebuild_rules();
@@ -438,6 +475,14 @@ impl App {
             }
             Action::Add => {
                 match self.tab {
+                    Tab::Accounts => {
+                        let form = crate::form::AccountForm::new_create(self.data.settings.base_currency);
+                        self.overlay = Overlay::AccountForm(Box::new(form));
+                    }
+                    Tab::Categories => {
+                        let form = crate::form::CategoryForm::new_create();
+                        self.overlay = Overlay::CategoryForm(Box::new(form));
+                    }
                     Tab::Budgets => {
                         let form = crate::form::BudgetForm::new_create(self.data.settings.base_currency);
                         self.overlay = Overlay::BudgetForm(Box::new(form));
@@ -447,7 +492,9 @@ impl App {
                         self.overlay = Overlay::GoalForm(Box::new(form));
                     }
                     _ => {
-                        self.overlay = Overlay::Form(Box::new(Form::new(&self.data)));
+                        let def_acc = self.config.general.default_account.as_deref();
+                        let def_cat = self.config.general.default_category.as_deref();
+                        self.overlay = Overlay::Form(Box::new(Form::with_defaults(&self.data, def_acc, def_cat)));
                     }
                 }
             }
@@ -494,9 +541,11 @@ impl App {
                     self.tx.table.select(Some(step(now, len)));
                 }
             }
+            Tab::Accounts => self.account_sel = step(self.account_sel, self.data.accounts.len()),
+            Tab::Categories => self.category_sel = step(self.category_sel, self.data.categories.len()),
             Tab::Budgets => self.budget_sel = step(self.budget_sel, self.data.budgets.len()),
             Tab::Goals => self.goal_sel = step(self.goal_sel, self.data.goals.len()),
-            Tab::Settings => self.settings_sel = step(self.settings_sel, 4),
+            Tab::Settings => self.settings_sel = step(self.settings_sel, 6),
             Tab::Dashboard => {
                 let count = self.data.accounts.iter().filter(|a| !a.archived).count();
                 if count > 0 {
@@ -533,6 +582,18 @@ impl App {
                 if let Some(acct) = open.get(self.account_sel) {
                     let form = crate::form::AccountForm::new_edit((*acct).clone());
                     self.overlay = Overlay::AccountForm(Box::new(form));
+                }
+            }
+            Tab::Accounts => {
+                if let Some(acct) = self.data.accounts.get(self.account_sel).cloned() {
+                    let form = crate::form::AccountForm::new_edit(acct);
+                    self.overlay = Overlay::AccountForm(Box::new(form));
+                }
+            }
+            Tab::Categories => {
+                if let Some(cat) = self.data.categories.get(self.category_sel).cloned() {
+                    let form = crate::form::CategoryForm::new_edit(cat, &self.data);
+                    self.overlay = Overlay::CategoryForm(Box::new(form));
                 }
             }
             Tab::Transactions => {
@@ -591,6 +652,26 @@ impl App {
                 let now = all.iter().position(|i| *i == s.icon_style).unwrap_or(0);
                 s.icon_style = all[cycle(all.len(), now)];
             }
+            4 => {
+                let options: Vec<Option<String>> = std::iter::once(None)
+                    .chain(self.data.accounts.iter().filter(|a| !a.archived).map(|a| Some(a.name.clone())))
+                    .collect();
+                let now = options.iter().position(|opt| opt.as_deref() == self.config.general.default_account.as_deref()).unwrap_or(0);
+                let next = options[cycle(options.len(), now)].clone();
+                self.config.general.default_account = next;
+                let _ = self.config.save(None);
+                return;
+            }
+            5 => {
+                let options: Vec<Option<String>> = std::iter::once(None)
+                    .chain(self.data.categories.iter().map(|c| Some(c.name.clone())))
+                    .collect();
+                let now = options.iter().position(|opt| opt.as_deref() == self.config.general.default_category.as_deref()).unwrap_or(0);
+                let next = options[cycle(options.len(), now)].clone();
+                self.config.general.default_category = next;
+                let _ = self.config.save(None);
+                return;
+            }
             _ => return,
         }
         match self.repo.save_settings(&s) {
@@ -637,6 +718,18 @@ impl App {
                     self.overlay = Overlay::Confirm(Confirm::txs(message, ids));
                 }
             }
+            Tab::Accounts => {
+                if let Some(acct) = self.data.accounts.get(self.account_sel) {
+                    let message = format!("Delete account '{}' and all its transactions?", acct.name);
+                    self.overlay = Overlay::Confirm(Confirm::account(message, acct.id));
+                }
+            }
+            Tab::Categories => {
+                if let Some(cat) = self.data.categories.get(self.category_sel) {
+                    let message = format!("Delete category '{}'?", cat.name);
+                    self.overlay = Overlay::Confirm(Confirm::category(message, cat.id));
+                }
+            }
             Tab::Budgets => {
                 if let Some(budget) = self.data.budgets.get(self.budget_sel) {
                     let message = format!("Delete budget '{}'?", budget.name);
@@ -657,6 +750,26 @@ impl App {
         let yes = matches!(key.code, KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter);
         let Overlay::Confirm(confirm) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
         if !yes {
+            return;
+        }
+        if let Some(aid) = confirm.account {
+            match self.repo.delete_account(aid) {
+                Ok(()) => {
+                    self.reload();
+                    self.toast("Account deleted");
+                }
+                Err(e) => self.error(e.to_string()),
+            }
+            return;
+        }
+        if let Some(cid) = confirm.category {
+            match self.repo.delete_category(cid) {
+                Ok(()) => {
+                    self.reload();
+                    self.toast("Category deleted");
+                }
+                Err(e) => self.error(e.to_string()),
+            }
             return;
         }
         if let Some(bid) = confirm.budget {
@@ -1123,9 +1236,7 @@ impl App {
             KeyCode::Left | KeyCode::Right => {
                 let delta = if key.code == KeyCode::Left { -1 } else { 1 };
                 match field {
-                    crate::form::CategoryField::Flow => {
-                        form.flow = if form.flow == Flow::Expense { Flow::Income } else { Flow::Expense };
-                    }
+                    crate::form::CategoryField::Flow => form.cycle_flow(delta),
                     crate::form::CategoryField::Parent => form.cycle_parent(&self.data, delta),
                     crate::form::CategoryField::Name => {
                         if delta < 0 { form.name.left(); } else { form.name.right(); }
@@ -1139,7 +1250,7 @@ impl App {
                 }
             }
             KeyCode::Char(' ') if field == crate::form::CategoryField::Flow => {
-                form.flow = if form.flow == Flow::Expense { Flow::Income } else { Flow::Expense };
+                form.cycle_flow(1);
             }
             KeyCode::Backspace => {
                 match field {

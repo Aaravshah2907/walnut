@@ -118,12 +118,17 @@ pub enum AccountKind {
     Savings,
     CreditCard,
     Investment,
+    Loan,
+    Mortgage,
+    Other,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Flow {
     Expense,
     Income,
+    Investment,
+    Transfer,
 }
 
 /// What sort of entry a transaction is (inspired by the kinds Cashew distinguishes).

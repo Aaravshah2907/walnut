@@ -191,6 +191,7 @@ impl Default for Keymap {
             ("q", Action::Quit), ("ctrl-c", Action::Quit), ("tab", Action::NextTab), ("shift-tab", Action::PrevTab),
             ("]", Action::NextTab), ("[", Action::PrevTab), ("1", Action::GotoTab(0)), ("2", Action::GotoTab(1)),
             ("3", Action::GotoTab(2)), ("4", Action::GotoTab(3)), ("5", Action::GotoTab(4)), ("6", Action::GotoTab(5)),
+            ("7", Action::GotoTab(6)), ("8", Action::GotoTab(7)),
             ("j", Action::Down), ("down", Action::Down), ("k", Action::Up), ("up", Action::Up),
             ("h", Action::Left), ("left", Action::Left), ("l", Action::Right), ("right", Action::Right),
             ("g", Action::Top), ("home", Action::Top), ("G", Action::Bottom), ("end", Action::Bottom),

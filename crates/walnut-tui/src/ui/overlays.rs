@@ -437,13 +437,22 @@ pub fn category_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::for
                 }
             }
             crate::form::CategoryField::Flow => {
-                let is_exp = form.flow == walnut_core::model::Flow::Expense;
-                let (a, b) = if is_exp { ("(●)", "( )") } else { ("( )", "(●)") };
-                let on = Style::new().add_modifier(Modifier::BOLD);
+                let label = match form.flow {
+                    walnut_core::model::Flow::Expense => "Expense",
+                    walnut_core::model::Flow::Income => "Income",
+                    walnut_core::model::Flow::Investment => "Investment (More)",
+                    walnut_core::model::Flow::Transfer => "Transfer (More)",
+                };
+                let colour = match form.flow {
+                    walnut_core::model::Flow::Expense => theme.warn,
+                    walnut_core::model::Flow::Income => theme.good,
+                    walnut_core::model::Flow::Investment => theme.accent,
+                    walnut_core::model::Flow::Transfer => theme.text,
+                };
                 let line = Line::from(vec![
-                    Span::styled(format!("{a} Expense"), if is_exp { on } else { theme.muted() }),
-                    Span::raw("    "),
-                    Span::styled(format!("{b} Income"), if !is_exp { on } else { theme.muted() }),
+                    Span::styled("◀ ", theme.muted()),
+                    Span::styled(label, Style::new().fg(colour).add_modifier(Modifier::BOLD)),
+                    Span::styled(" ▶", theme.muted()),
                 ]);
                 frame.render_widget(Paragraph::new(line), slot);
             }
@@ -495,7 +504,7 @@ pub fn category_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::for
         if focused {
             let hint = match field {
                 crate::form::CategoryField::Name => "Category name (e.g. Groceries)",
-                crate::form::CategoryField::Flow => "← → or Space to toggle Expense/Income",
+                crate::form::CategoryField::Flow => "← → or Space to cycle Flow (Expense, Income, Investment, Transfer)",
                 crate::form::CategoryField::Icon => "Emoji icon character (e.g. 🛒)",
                 crate::form::CategoryField::Color => "Hex code (e.g. #3b82f6)",
                 crate::form::CategoryField::Parent => "← → to cycle parent category",

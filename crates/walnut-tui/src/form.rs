@@ -72,12 +72,25 @@ pub fn open_accounts(data: &Dataset) -> Vec<&Account> {
 
 impl Form {
     pub fn new(data: &Dataset) -> Form {
+        Form::with_defaults(data, None, None)
+    }
+
+    pub fn with_defaults(data: &Dataset, default_account: Option<&str>, default_category: Option<&str>) -> Form {
+        let accounts = open_accounts(data);
+        let account_idx = default_account.and_then(|name| {
+            accounts.iter().position(|a| a.name.eq_ignore_ascii_case(name) || a.id.0.to_string() == name)
+        }).unwrap_or(0);
+
+        let cat_id = default_category.and_then(|name| {
+            data.categories.iter().find(|c| c.name.eq_ignore_ascii_case(name) || c.id.0.to_string() == name).map(|c| c.id)
+        });
+
         Form {
             editing: None,
             field: Field::Amount,
             expense: true,
-            account: 0,
-            category: None,
+            account: account_idx,
+            category: cat_id,
             category_auto: false,
             amount: InputState::default(),
             date: InputState::new(&data.today.format("%Y-%m-%d").to_string()),
@@ -221,12 +234,15 @@ pub struct AccountForm {
 }
 
 impl AccountForm {
-    pub const KINDS: [walnut_core::model::AccountKind; 5] = [
+    pub const KINDS: [walnut_core::model::AccountKind; 8] = [
         walnut_core::model::AccountKind::Checking,
         walnut_core::model::AccountKind::Savings,
         walnut_core::model::AccountKind::Cash,
         walnut_core::model::AccountKind::CreditCard,
         walnut_core::model::AccountKind::Investment,
+        walnut_core::model::AccountKind::Loan,
+        walnut_core::model::AccountKind::Mortgage,
+        walnut_core::model::AccountKind::Other,
     ];
 
     pub fn new_create(base_currency: walnut_core::Currency) -> Self {
@@ -330,6 +346,13 @@ pub struct CategoryForm {
 }
 
 impl CategoryForm {
+    pub const FLOWS: [walnut_core::model::Flow; 4] = [
+        walnut_core::model::Flow::Expense,
+        walnut_core::model::Flow::Income,
+        walnut_core::model::Flow::Investment,
+        walnut_core::model::Flow::Transfer,
+    ];
+
     pub fn new_create() -> Self {
         CategoryForm {
             editing: None,
@@ -368,6 +391,12 @@ impl CategoryForm {
         let fields = self.fields();
         let at = fields.iter().position(|f| *f == self.field).unwrap_or(0) as i32;
         self.field = fields[(at + delta).rem_euclid(fields.len() as i32) as usize];
+    }
+
+    pub fn cycle_flow(&mut self, delta: i32) {
+        let n = Self::FLOWS.len() as i32;
+        let at = Self::FLOWS.iter().position(|f| *f == self.flow).unwrap_or(0) as i32;
+        self.flow = Self::FLOWS[(at + delta).rem_euclid(n) as usize];
     }
 
     pub fn cycle_parent(&mut self, data: &Dataset, delta: i32) {

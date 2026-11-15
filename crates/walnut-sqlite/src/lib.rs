@@ -277,6 +277,11 @@ impl Repository for SqliteRepo {
         self.expect_changed(changed, "account")
     }
 
+    fn delete_account(&mut self, id: AccountId) -> RepoResult<()> {
+        let changed = self.conn.execute("DELETE FROM accounts WHERE id = ?1", params![id.0]).storage()?;
+        self.expect_changed(changed, "account")
+    }
+
     fn categories(&self) -> RepoResult<Vec<Category>> {
         let mut stmt = self
             .conn
@@ -321,6 +326,11 @@ impl Repository for SqliteRepo {
                 ],
             )
             .storage()?;
+        self.expect_changed(changed, "category")
+    }
+
+    fn delete_category(&mut self, id: CategoryId) -> RepoResult<()> {
+        let changed = self.conn.execute("DELETE FROM categories WHERE id = ?1", params![id.0]).storage()?;
         self.expect_changed(changed, "category")
     }
 

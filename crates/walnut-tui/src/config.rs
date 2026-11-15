@@ -40,6 +40,7 @@ pub struct GeneralConfig {
     pub displayed_currencies: Option<Vec<String>>,
     pub database_path: Option<String>,
     pub default_account: Option<String>,
+    pub default_category: Option<String>,
 }
 
 impl Default for GeneralConfig {
@@ -54,6 +55,7 @@ impl Default for GeneralConfig {
             ]),
             database_path: None,
             default_account: None,
+            default_category: None,
         }
     }
 }
@@ -216,6 +218,7 @@ impl AppConfig {
             }
             "database_path" => self.general.database_path = Some(value.to_string()),
             "default_account" => self.general.default_account = Some(value.to_string()),
+            "default_category" => self.general.default_category = Some(value.to_string()),
             "number_format" => self.formatting.number_format = value.to_string(),
             "date_format" => self.formatting.date_format = value.to_string(),
             "show_cents" => self.formatting.show_cents = value.parse().map_err(|_| "Expected boolean (true/false)")?,
@@ -242,6 +245,7 @@ impl AppConfig {
             "displayed_currencies" => self.general.displayed_currencies.as_ref().map(|list| list.join(", ")),
             "database_path" => self.general.database_path.clone(),
             "default_account" => self.general.default_account.clone(),
+            "default_category" => self.general.default_category.clone(),
             "number_format" => Some(self.formatting.number_format.clone()),
             "date_format" => Some(self.formatting.date_format.clone()),
             "show_cents" => Some(self.formatting.show_cents.to_string()),

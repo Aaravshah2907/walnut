@@ -36,11 +36,15 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
         }
         None => "demo rates (never fetched)".to_string(),
     };
-    let rows: [(&str, String, bool); 4] = [
+    let def_acc = app.config.general.default_account.clone().unwrap_or_else(|| "None".into());
+    let def_cat = app.config.general.default_category.clone().unwrap_or_else(|| "None".into());
+    let rows: [(&str, String, bool); 6] = [
         ("Theme", data.settings.theme.clone(), true),
         ("Base currency", format!("{} · {}", base, base.info().name), true),
         ("Icon style", icon_name.to_string(), true),
         ("Exchange rates", if app.refreshing { "refreshing...".into() } else { format!("press Enter · {rates_note}") }, false),
+        ("Default account", def_acc, true),
+        ("Default category", def_cat, true),
     ];
     for (i, (label, value, cyclic)) in rows.iter().enumerate() {
         let y = inner.y + i as u16 * 3;
@@ -57,7 +61,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
         frame.render_widget(Paragraph::new(Line::from(spans)), Rect::new(item.x + 1, y + 1, item.width, 1));
     }
     // live icon preview
-    let py = inner.y + 12;
+    let py = inner.y + rows.len() as u16 * 3;
     frame.render_widget(Paragraph::new(Line::styled("Icon preview", theme.muted())), Rect::new(inner.x + 1, py, inner.width, 1));
     let mut preview: Vec<Span> = Vec::new();
     for (cat, _) in data.category_tree().into_iter().filter(|(c, d)| *d == 0 && c.parent.is_none()).take(5) {

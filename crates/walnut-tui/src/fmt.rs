@@ -72,10 +72,28 @@ pub fn ellipsize(text: &str, width: usize) -> String {
     out
 }
 
+/// Format a date according to user configuration: "YYYY-MM-DD", "DD/MM/YYYY", or "MM/DD/YYYY".
+pub fn format_date(d: chrono::NaiveDate, pattern: &str) -> String {
+    match pattern {
+        "DD/MM/YYYY" => d.format("%d/%m/%Y").to_string(),
+        "MM/DD/YYYY" => d.format("%m/%d/%Y").to_string(),
+        _ => d.format("%Y-%m-%d").to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::NaiveDate;
     use walnut_core::Currency;
+
+    #[test]
+    fn formats_dates_per_pattern() {
+        let d = NaiveDate::from_ymd_opt(2026, 11, 15).unwrap();
+        assert_eq!(format_date(d, "YYYY-MM-DD"), "2026-11-15");
+        assert_eq!(format_date(d, "DD/MM/YYYY"), "15/11/2026");
+        assert_eq!(format_date(d, "MM/DD/YYYY"), "11/15/2026");
+    }
 
     #[test]
     fn compact_money() {

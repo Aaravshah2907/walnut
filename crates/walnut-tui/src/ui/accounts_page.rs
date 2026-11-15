@@ -11,7 +11,7 @@ use walnut_core::Money;
 
 use super::{panel, split_line};
 use crate::app::App;
-use crate::fmt::{category_spans, ellipsize};
+use crate::fmt::{category_spans, ellipsize, format_date};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let [list, detail] = Layout::horizontal([Constraint::Length(40), Constraint::Min(44)]).areas(area);
@@ -215,8 +215,10 @@ fn draw_account_detail(frame: &mut Frame, area: Rect, app: &App) {
     }
 
     let mut lines = Vec::new();
+    let date_fmt = &app.config.formatting.date_format;
     for t in linked_txs.iter().take(tx_inner.height as usize) {
-        let mut left = vec![Span::styled(t.date.format("%Y-%m-%d  ").to_string(), theme.muted())];
+        let date_str = format!("{}  ", format_date(t.date, date_fmt));
+        let mut left = vec![Span::styled(date_str, theme.muted())];
         left.extend(category_spans(theme, data.category(t.category), data.settings.icon_style));
         left.push(Span::raw(format!("  {}", ellipsize(&t.title, 22))));
         let amt_str = if is_private { "••••••".into() } else { t.amount.to_string() };

@@ -190,7 +190,7 @@ fn budgets(frame: &mut Frame, area: Rect, app: &App) {
         if y + 1 >= inner.bottom() {
             break;
         }
-        let p = budget.progress(&data.transactions, &data.categories, &conv, data.today);
+        let p = budget.progress_with_fiscal_year(&data.transactions, &data.categories, &conv, data.today, app.config.general.fiscal_year_start.unwrap_or(1));
         let colour = theme.status_color(p.status);
         let left = vec![Span::styled("● ", Style::new().fg(colour)), Span::styled(budget.name.clone(), Style::new().add_modifier(Modifier::BOLD))];
         let right = vec![

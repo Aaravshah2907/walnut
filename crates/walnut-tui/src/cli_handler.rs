@@ -808,6 +808,53 @@ fn handle_category(repo: &mut dyn Repository, args: CategoryArgs) -> Result<()> 
             println!("✓ Category [{}] {} deleted.", target.id.0, target.name);
             Ok(())
         }
+        CategoryCommands::Learn(args) => {
+            let txs = repo.transactions(&TxFilter::default())?;
+            let categories = repo.categories()?;
+            let mut rules = TitleRules::default();
+            let mut learned_instances = 0;
+            for t in &txs {
+                if let Some(c) = t.category {
+                    rules.learn(&t.title, c);
+                    learned_instances += 1;
+                }
+            }
+            println!("\n=== Walnut Auto-Categorization Rule Learning ===");
+            println!("Analyzed {} transactions across {} categories.", txs.len(), categories.len());
+            println!("Learned {learned_instances} title-to-category associations.");
+            println!("\nTop Learned Rules:");
+            println!("  {:<28} -> {:<20}", "Normalized Title Pattern", "Predicted Category");
+            println!("  {}", "-".repeat(54));
+
+            let mut unique_titles: Vec<String> = txs
+                .iter()
+                .filter(|t| t.category.is_some())
+                .map(|t| walnut_core::rules::normalize(&t.title))
+                .collect();
+            unique_titles.sort();
+            unique_titles.dedup();
+
+            let mut shown = 0;
+            for title in &unique_titles {
+                if let Some(cat_id) = rules.suggest(title) {
+                    let cat_name = categories
+                        .iter()
+                        .find(|c| c.id == cat_id)
+                        .map(|c| c.name.as_str())
+                        .unwrap_or("unknown");
+                    println!("  {:<28} -> {}", title, cat_name);
+                    shown += 1;
+                    if shown >= args.limit {
+                        break;
+                    }
+                }
+            }
+            if unique_titles.len() > args.limit {
+                println!("  ... and {} more rule pattern(s).", unique_titles.len() - args.limit);
+            }
+            println!("\n✓ Rule auto-categorization models refreshed.");
+            Ok(())
+        }
     }
 }
 

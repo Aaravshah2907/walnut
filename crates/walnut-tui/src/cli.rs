@@ -413,6 +413,15 @@ pub enum CategoryCommands {
     Edit(CategoryEditArgs),
     /// Delete a category by ID or name
     Delete(CategoryDeleteArgs),
+    /// Train auto-categorization associations from historical transactions
+    Learn(CategoryLearnArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct CategoryLearnArgs {
+    /// Limit the number of top associations displayed
+    #[arg(short, long, default_value_t = 15)]
+    pub limit: usize,
 }
 
 #[derive(Debug, Args)]

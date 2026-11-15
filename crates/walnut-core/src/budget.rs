@@ -21,6 +21,11 @@ pub enum Period {
 impl Period {
     /// The inclusive date range of the period that contains `today`.
     pub fn window(self, today: NaiveDate) -> (NaiveDate, NaiveDate) {
+        self.window_with_fiscal_year(today, 1)
+    }
+
+    /// The inclusive date range with optional custom fiscal year start month (1..=12).
+    pub fn window_with_fiscal_year(self, today: NaiveDate, fiscal_start_month: u8) -> (NaiveDate, NaiveDate) {
         match self {
             Period::Daily => (today, today),
             Period::Weekly => {
@@ -32,8 +37,11 @@ impl Period {
                 (start, start + Months::new(1) - Days::new(1))
             }
             Period::Yearly => {
-                let start = NaiveDate::from_ymd_opt(today.year(), 1, 1).unwrap();
-                (start, NaiveDate::from_ymd_opt(today.year(), 12, 31).unwrap())
+                let start_month = if (2..=12).contains(&fiscal_start_month) { fiscal_start_month as u32 } else { 1 };
+                let year = if today.month() >= start_month { today.year() } else { today.year() - 1 };
+                let start = NaiveDate::from_ymd_opt(year, start_month, 1).unwrap();
+                let end = start + Months::new(12) - Days::new(1);
+                (start, end)
             }
             Period::Custom { start, end } => (start, end),
         }
@@ -103,7 +111,18 @@ impl Budget {
         conv: &Converter,
         today: NaiveDate,
     ) -> BudgetProgress {
-        let window = self.period.window(today);
+        self.progress_with_fiscal_year(txs, categories, conv, today, 1)
+    }
+
+    pub fn progress_with_fiscal_year(
+        &self,
+        txs: &[Transaction],
+        categories: &[Category],
+        conv: &Converter,
+        today: NaiveDate,
+        fiscal_start_month: u8,
+    ) -> BudgetProgress {
+        let window = self.period.window_with_fiscal_year(today, fiscal_start_month);
         let limit = conv.convert(self.limit).unwrap_or(self.limit);
         let spent_minor: i64 = self
             .counted(txs, categories, window)

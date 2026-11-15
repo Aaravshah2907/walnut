@@ -48,7 +48,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &App) {
         if i == app.budget_sel {
             frame.render_widget(Block::new().style(theme.selected()), item);
         }
-        let p = budget.progress(&data.transactions, &data.categories, &conv, data.today);
+        let p = budget.progress_with_fiscal_year(&data.transactions, &data.categories, &conv, data.today, app.config.general.fiscal_year_start.unwrap_or(1));
         let colour = theme.status_color(p.status);
         let left = vec![Span::styled("● ", Style::new().fg(colour)), Span::styled(budget.name.clone(), Style::new().add_modifier(Modifier::BOLD))];
         let right = vec![Span::styled(format!("{:.0}%", p.fraction * 100.0), Style::new().fg(colour))];
@@ -70,7 +70,7 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
         return;
     };
     let conv = data.converter();
-    let p: BudgetProgress = budget.progress(&data.transactions, &data.categories, &conv, data.today);
+    let p: BudgetProgress = budget.progress_with_fiscal_year(&data.transactions, &data.categories, &conv, data.today, app.config.general.fiscal_year_start.unwrap_or(1));
     let colour = theme.status_color(p.status);
     let block = panel(theme, &budget.name);
     let inner = block.inner(area);

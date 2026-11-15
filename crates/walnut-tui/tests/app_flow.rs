@@ -502,5 +502,11 @@ fn cli_transfer_and_filtered_search() {
     let repo3 = Box::new(SqliteRepo::open(&tmp).unwrap());
     handle_command(cli_search.command.unwrap(), repo3, None, &mut cfg, None).expect("run filtered search");
 
+    // Test category learn CLI command
+    let cli_learn = Cli::try_parse_from(["walnut", "category", "learn", "--limit", "5"]).expect("parse category learn");
+    assert!(matches!(cli_learn.command, Some(Commands::Category(_))));
+    let repo4 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    handle_command(cli_learn.command.unwrap(), repo4, None, &mut cfg, None).expect("run category learn");
+
     let _ = std::fs::remove_file(&tmp);
 }

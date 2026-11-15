@@ -11,7 +11,7 @@ use walnut_core::Money;
 
 use super::{panel, split_line};
 use crate::app::App;
-use crate::fmt::ellipsize;
+use crate::fmt::{ellipsize, format_date};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let [list, detail] = Layout::horizontal([Constraint::Length(42), Constraint::Min(44)]).areas(area);
@@ -218,10 +218,12 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
     }
 
     let mut lines = Vec::new();
+    let date_fmt = &app.config.formatting.date_format;
     for t in cat_txs.iter().take(tx_inner.height as usize) {
         let acc_name = data.account(t.account).map(|a| a.name.as_str()).unwrap_or("unknown");
+        let date_str = format!("{}  ", format_date(t.date, date_fmt));
         let left = vec![
-            Span::styled(t.date.format("%Y-%m-%d  ").to_string(), theme.muted()),
+            Span::styled(date_str, theme.muted()),
             Span::styled(format!("{acc_name}  "), theme.muted()),
             Span::raw(ellipsize(&t.title, 24)),
         ];

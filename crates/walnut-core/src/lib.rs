@@ -2,6 +2,7 @@
 //!
 //! Nothing in this crate knows about terminals, HTTP or databases.
 
+pub mod anomaly;
 pub mod budget;
 pub mod codec;
 pub mod currency;

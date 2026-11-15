@@ -72,6 +72,56 @@ pub enum Commands {
 
     /// Manage expense and income categories (list, add, edit)
     Category(CategoryArgs),
+
+    /// Predictive cashflow forecasting, runway clock, subscription audit, and anomaly detection
+    Analytics(AnalyticsArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct AnalyticsArgs {
+    #[command(subcommand)]
+    pub command: AnalyticsCommands,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AnalyticsCommands {
+    /// Project daily cash balances across 30, 60, or 90-day time horizons
+    Forecast(ForecastArgs),
+    /// Calculate net operational burn rate and runway days until cash depletion
+    Runway(RunwayArgs),
+    /// Audit repeating subscriptions, annualized burdens, and creeping price hikes
+    Subscriptions,
+    /// Detect statistical spending outliers and category transaction spikes
+    Anomalies(AnomaliesArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct ForecastArgs {
+    /// Forecast horizon in days (default: 90)
+    #[arg(short, long, default_value_t = 90)]
+    pub horizon: u32,
+
+    /// Filter forecast to a specific account name or ID
+    #[arg(short, long)]
+    pub account: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct RunwayArgs {
+    /// Historical lookback window in days to measure burn velocity (default: 60)
+    #[arg(short, long, default_value_t = 60)]
+    pub lookback: u32,
+
+    /// Optional cash safety buffer (e.g. 1000.00) to keep as reserve
+    #[arg(short, long)]
+    pub buffer: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct AnomaliesArgs {
+    /// Sensitivity threshold in standard deviations (Z-score, default: 2.5)
+    #[arg(short, long, default_value_t = 2.5)]
+    pub threshold: f64,
 }
 
 #[derive(Debug, Args)]

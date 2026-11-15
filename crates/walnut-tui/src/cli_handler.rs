@@ -41,6 +41,7 @@ pub fn handle_command(
         Commands::Vacuum => handle_vacuum(sqlite_repo),
         Commands::Account(args) => handle_account(repo.as_mut(), args),
         Commands::Category(args) => handle_category(repo.as_mut(), args),
+        Commands::Analytics(args) => handle_analytics(repo.as_ref(), args),
     }
 }
 
@@ -731,6 +732,160 @@ fn handle_category(repo: &mut dyn Repository, args: CategoryArgs) -> Result<()> 
 
             repo.update_category(&updated)?;
             println!("✓ Category [{}] {} updated successfully.", updated.id.0, updated.name);
+            Ok(())
+        }
+    }
+}
+
+fn handle_analytics(repo: &dyn Repository, args: AnalyticsArgs) -> Result<()> {
+    let settings = repo.settings()?;
+    let rate_table = repo.rates()?.unwrap_or_else(|| RateTable::new(settings.base_currency));
+    let conv = Converter { base: settings.base_currency, rates: &rate_table };
+    let accounts = repo.accounts()?;
+    let categories = repo.categories()?;
+    let txs = repo.transactions(&TxFilter::default())?;
+    let today = Local::now().date_naive();
+
+    match args.command {
+        AnalyticsCommands::Forecast(args) => {
+            let acct_filter = if let Some(ref a_name) = args.account {
+                let found = accounts.iter().find(|a| a.id.0.to_string() == *a_name || a.name.eq_ignore_ascii_case(a_name))
+                    .ok_or_else(|| color_eyre::eyre::eyre!("Account '{}' not found", a_name))?;
+                Some(found.id)
+            } else {
+                None
+            };
+
+            let forecast = walnut_core::forecast::generate_forecast(
+                &accounts,
+                &txs,
+                &conv,
+                today,
+                args.horizon,
+                acct_filter,
+            );
+
+            println!("\n=== Cashflow Velocity & Forecast ({}) ===", forecast.currency.code());
+            println!("  Starting Balance : {}", forecast.starting_balance);
+            println!("  Daily Avg Spend  : {} (7d EMA: {}, 30d EMA: {})",
+                forecast.velocity.daily_avg_spend,
+                forecast.velocity.ema_7d_spend,
+                forecast.velocity.ema_30d_spend
+            );
+            println!("  Daily Avg Income : {}", forecast.velocity.daily_avg_income);
+            println!("  Net Daily Velocity: {}", forecast.velocity.daily_net_velocity);
+
+            println!("\n{:<12} {:>6} {:>16} {:>16} {:>16} {:>14}",
+                "Date", "Offset", "Expected", "Conservative", "Optimistic", "Commitments"
+            );
+            println!("{:-<84}", "");
+
+            // Sample milestones: day 7, 14, 30, 60, 90 (or every 10 days)
+            let milestones = [7, 14, 30, 45, 60, 75, 90];
+            for p in &forecast.trajectory {
+                if milestones.contains(&p.day_offset) || p.day_offset == args.horizon || p.scheduled_commitments.minor() != 0 {
+                    let commit_str = if p.scheduled_commitments.minor() != 0 {
+                        p.scheduled_commitments.to_string()
+                    } else {
+                        "-".into()
+                    };
+                    println!(
+                        "{:<12} {:>5}d {:>16} {:>16} {:>16} {:>14}",
+                        p.date, p.day_offset, p.expected_balance, p.conservative_balance, p.optimistic_balance, commit_str
+                    );
+                }
+            }
+            println!();
+            Ok(())
+        }
+        AnalyticsCommands::Runway(args) => {
+            let buffer = if let Some(ref b) = args.buffer {
+                Some(Money::parse(b, settings.base_currency).map_err(|e| color_eyre::eyre::eyre!("{e}"))?)
+            } else {
+                None
+            };
+
+            let runway = walnut_core::runway::calculate_runway(
+                &accounts,
+                &txs,
+                &conv,
+                today,
+                args.lookback,
+                buffer,
+            );
+
+            println!("\n=== Operational Runway & Burn Rate Clock ({}) ===", runway.currency.code());
+            println!("  Liquid Balance       : {}", runway.liquid_balance);
+            println!("  Daily Net Burn       : {}", runway.net_daily_burn);
+            println!("  Monthly Net Burn     : {}", runway.net_monthly_burn);
+            println!("  Gross Monthly Spend  : {}", runway.gross_monthly_spend);
+            println!("  Health Status        : {:?}", runway.status);
+
+            match runway.days_until_zero {
+                Some(days) => {
+                    let dep_date = runway.depletion_date.map(|d| d.to_string()).unwrap_or_else(|| "Unknown".into());
+                    println!("  \x1b[31;1mRunway Clock         : {} days (estimated zero cash date: {})\x1b[0m", days, dep_date);
+                }
+                None => {
+                    println!("  \x1b[32;1mRunway Clock         : Surplus / Infinite (Net positive cashflow)\x1b[0m");
+                }
+            }
+            println!("  Zero-Income Survival : {} days (depletion: {})",
+                runway.zero_income_runway_days, runway.zero_income_depletion_date
+            );
+            println!();
+            Ok(())
+        }
+        AnalyticsCommands::Subscriptions => {
+            let subs = walnut_core::anomaly::audit_subscriptions(&txs, &categories, &conv);
+            println!("\n=== Subscription & Recurring Cost Audit ===");
+            if subs.is_empty() {
+                println!("No repeating subscriptions detected.");
+                return Ok(());
+            }
+
+            println!(
+                "{:<24} {:<16} {:>12} {:<12} {:>16} {:<14}",
+                "Subscription", "Category", "Amount", "Frequency", "Annualized Cost", "Alerts"
+            );
+            println!("{:-<96}", "");
+
+            for s in &subs {
+                let freq = format!("{:?} ({})", s.recurrence.unit, s.recurrence.every);
+                let alert = if let Some(pct) = s.price_increase_pct {
+                    format!("▲ +{:.1}% hike", pct)
+                } else {
+                    "-".into()
+                };
+                println!(
+                    "{:<24} {:<16} {:>12} {:<12} {:>16} {:<14}",
+                    s.title, s.category_name, s.latest_amount, freq, s.annualized_cost, alert
+                );
+            }
+            println!();
+            Ok(())
+        }
+        AnalyticsCommands::Anomalies(args) => {
+            let spikes = walnut_core::anomaly::detect_anomalies(&txs, &categories, &conv, args.threshold);
+            println!("\n=== Statistical Spending Anomalies (Threshold: Z > {:.1}σ) ===", args.threshold);
+            if spikes.is_empty() {
+                println!("No spending anomalies detected above the statistical threshold.");
+                return Ok(());
+            }
+
+            println!(
+                "{:<12} {:<24} {:<16} {:>14} {:>14} {:>8}",
+                "Date", "Title", "Category", "Amount", "Category Mean", "Z-Score"
+            );
+            println!("{:-<92}", "");
+
+            for sp in &spikes {
+                println!(
+                    "{:<12} {:<24} {:<16} {:>14} {:>14} {:>7.1}σ",
+                    sp.date, sp.title, sp.category_name, sp.amount, sp.category_mean, sp.z_score
+                );
+            }
+            println!();
             Ok(())
         }
     }

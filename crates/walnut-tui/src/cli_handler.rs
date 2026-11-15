@@ -24,22 +24,22 @@ use crate::theme::Theme;
 pub fn handle_command(
     cmd: Commands,
     mut repo: Box<dyn Repository>,
-    sqlite_repo: Option<&SqliteRepo>,
+    mut sqlite_repo: Option<&mut SqliteRepo>,
     cfg: &mut AppConfig,
     config_path: Option<&std::path::Path>,
 ) -> Result<()> {
     match cmd {
         Commands::Add(args) => handle_add(repo.as_mut(), args),
         Commands::Export(args) => handle_export(repo.as_ref(), args),
-        Commands::Import(args) => handle_import(repo.as_mut(), args),
-        Commands::Backup(args) => handle_backup(sqlite_repo, args),
-        Commands::Search(args) => handle_search(repo.as_ref(), sqlite_repo, args),
+        Commands::Import(args) => handle_import(repo.as_mut(), sqlite_repo.as_deref_mut(), args),
+        Commands::Backup(args) => handle_backup(sqlite_repo.as_deref(), args),
+        Commands::Search(args) => handle_search(repo.as_ref(), sqlite_repo.as_deref(), args),
         Commands::Summary => handle_summary(repo.as_ref()),
         Commands::Config(args) => handle_config(cfg, config_path, args),
         Commands::Completions(args) => handle_completions(args),
         Commands::Setup => handle_setup(),
-        Commands::Doctor(args) => handle_doctor(sqlite_repo, args),
-        Commands::Vacuum => handle_vacuum(sqlite_repo),
+        Commands::Doctor(args) => handle_doctor(sqlite_repo.as_deref(), args),
+        Commands::Vacuum => handle_vacuum(sqlite_repo.as_deref()),
         Commands::Account(args) => handle_account(repo.as_mut(), args),
         Commands::Category(args) => handle_category(repo.as_mut(), args),
         Commands::Analytics(args) => handle_analytics(repo.as_ref(), args),
@@ -238,14 +238,28 @@ fn handle_export(repo: &dyn Repository, args: ExportArgs) -> Result<()> {
     Ok(())
 }
 
-fn handle_import(repo: &mut dyn Repository, args: ImportArgs) -> Result<()> {
+fn handle_import(repo: &mut dyn Repository, sqlite_repo: Option<&mut SqliteRepo>, args: ImportArgs) -> Result<()> {
     let bytes = fs::read(&args.file)?;
     if bytes.starts_with(b"SQLite format 3\0") {
-        let summary = walnut_sqlite::cashew::import_cashew(repo, &args.file)
+        if args.dry_run {
+            let preview = walnut_sqlite::cashew::preview_cashew(&args.file)
+                .map_err(|e| color_eyre::eyre::eyre!("Cashew preview failed: {e}"))?;
+            println!("Cashew import preview (no changes): {} wallet(s), {} categor(ies), {} goal(s), {} transaction(s) ({} historical), {} upcoming schedule(s), {} transfer pair(s), {} supported budget(s), {} skipped income budget(s).", preview.wallets, preview.categories, preview.goals, preview.transactions, preview.historical_transactions, preview.upcoming_schedules, preview.transfer_pairs, preview.supported_budgets, preview.skipped_income_budgets);
+            for warning in preview.warnings { eprintln!("Warning: {warning}"); }
+            return Ok(());
+        }
+        let summary = if let Some(sqlite_repo) = sqlite_repo {
+            walnut_sqlite::cashew::import_cashew_atomic(sqlite_repo, &args.file)
+        } else {
+            return Err(color_eyre::eyre::eyre!("Cashew imports require a SQLite-backed Walnut database for atomic writes. Run with --db <FILE> and without --diesel."));
+        }
             .map_err(|e| color_eyre::eyre::eyre!("Cashew import failed: {e}"))?;
-        println!("Cashew import complete: {} account(s) added, {} reused; {} categor(ies) added, {} reused; {} goal(s) added, {} reused; {} transaction(s) added; {} budget(s) added, {} reused.", summary.accounts_added, summary.accounts_reused, summary.categories_added, summary.categories_reused, summary.goals_added, summary.goals_reused, summary.transactions_added, summary.budgets_added, summary.budgets_reused);
+        println!("Cashew import complete: {} account(s) added, {} reused; {} categor(ies) added, {} reused; {} goal(s) added, {} reused; {} transaction(s) added; {} budget(s) added, {} reused, {} skipped.", summary.accounts_added, summary.accounts_reused, summary.categories_added, summary.categories_reused, summary.goals_added, summary.goals_reused, summary.transactions_added, summary.budgets_added, summary.budgets_reused, summary.budgets_skipped);
         for warning in summary.warnings { eprintln!("Warning: {warning}"); }
         return Ok(());
+    }
+    if args.dry_run {
+        return Err(color_eyre::eyre::eyre!("--dry-run is currently supported only for Cashew SQLite backups."));
     }
     let content = String::from_utf8(bytes).map_err(|e| color_eyre::eyre::eyre!("Import file is neither a SQLite database nor valid UTF-8 text: {e}"))?;
     let count = if args.file.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("json")) {

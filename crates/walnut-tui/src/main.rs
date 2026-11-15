@@ -43,6 +43,17 @@ fn main() -> Result<()> {
     let initialize = !matches!(cli.command, Some(Commands::Import(_)));
     let base_cur = cfg.parsed_base_currency().unwrap_or(Currency::USD);
 
+    // A Cashew dry run is source-only: do not create or migrate the target database.
+    if matches!(cli.command.as_ref(), Some(Commands::Import(args)) if args.dry_run) {
+        return handle_command(
+            cli.command.expect("dry-run import command was checked above"),
+            Box::new(MemoryRepo::new()),
+            None,
+            &mut cfg,
+            cli.config.as_deref(),
+        );
+    }
+
     // Resolve storage backend
     let mut sqlite_storage: Option<SqliteRepo> = None;
     let mut repo: Box<dyn Repository> = if let Some(diesel_opt) = cli.diesel {
@@ -77,13 +88,13 @@ fn main() -> Result<()> {
     };
 
     // Materialize any due recurring transactions if auto_scheduler is enabled
-    if cfg.maintenance.auto_scheduler {
+    if cfg.maintenance.auto_scheduler && !matches!(cli.command, Some(Commands::Import(_))) {
         let _ = materialize_recurring(repo.as_mut(), demo_today());
     }
 
     // If a CLI subcommand was provided, execute it and exit
     if let Some(command) = cli.command {
-        return handle_command(command, repo, sqlite_storage.as_ref(), &mut cfg, cli.config.as_deref());
+        return handle_command(command, repo, sqlite_storage.as_mut(), &mut cfg, cli.config.as_deref());
     }
 
     // Otherwise launch TUI

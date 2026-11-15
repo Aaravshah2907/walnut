@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use crate::SqliteRepo;
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use rust_decimal::Decimal;
@@ -27,6 +28,21 @@ pub struct CashewImportSummary {
     pub transactions_added: usize,
     pub budgets_added: usize,
     pub budgets_reused: usize,
+    pub budgets_skipped: usize,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct CashewImportPreview {
+    pub wallets: usize,
+    pub categories: usize,
+    pub goals: usize,
+    pub historical_transactions: usize,
+    pub transactions: usize,
+    pub upcoming_schedules: usize,
+    pub transfer_pairs: usize,
+    pub supported_budgets: usize,
+    pub skipped_income_budgets: usize,
     pub warnings: Vec<String>,
 }
 
@@ -69,6 +85,7 @@ struct SourceTx {
     recurrence: Option<Recurrence>,
     goal: Option<String>,
     pair: Option<String>,
+    pair_key: Option<String>,
 }
 #[derive(Debug)]
 struct SourceBudget {
@@ -77,6 +94,7 @@ struct SourceBudget {
     period: Period,
     category_ids: Vec<String>,
     added_ids: Vec<String>,
+    income: bool,
 }
 #[derive(Debug)]
 struct CashewData {
@@ -134,7 +152,11 @@ fn parse_schedule(
     warnings: &mut Vec<String>,
 ) -> Option<Recurrence> {
     let code = code?;
-    let every = period_length.unwrap_or(1).max(1).min(u32::MAX as i64) as u32;
+    let raw_every = period_length.unwrap_or(1);
+    if raw_every < 1 || raw_every > u32::MAX as i64 {
+        warnings.push(format!("{context}: recurrence interval {raw_every} is out of Walnut's supported range and was clamped."));
+    }
+    let every = raw_every.max(1).min(u32::MAX as i64) as u32;
     let unit = match code {
         1 => Unit::Day,
         2 => Unit::Week,
@@ -151,11 +173,23 @@ fn parse_schedule(
         ));
         return None;
     }
+    let end = match end {
+        Some(timestamp) => match epoch_date(Some(timestamp), "recurrence end date") {
+            Ok(date) => Some(date),
+            Err(_) => {
+                warnings.push(format!(
+                    "{context}: invalid recurrence end date was ignored."
+                ));
+                None
+            }
+        },
+        None => None,
+    };
     Some(Recurrence {
         every,
         unit,
         start,
-        end: end.and_then(|e| epoch_date(Some(e), "recurrence end date").ok()),
+        end,
     })
 }
 
@@ -341,17 +375,22 @@ fn load(path: &Path) -> RepoResult<CashewData> {
             ))
         })?;
         let category = subcat.or(Some(cat));
-        let mut rec = parse_schedule(
-            recur,
-            length,
-            date,
-            end,
-            &format!("Transaction {id}"),
-            &mut warnings,
-        );
+        let is_future_unpaid = !paid && date > Utc::now().date_naive();
+        let mut rec = if is_future_unpaid {
+            parse_schedule(
+                recur,
+                length,
+                date,
+                end,
+                &format!("Transaction {id}"),
+                &mut warnings,
+            )
+        } else {
+            None
+        };
         let status = if paid {
             TxStatus::Paid
-        } else if date > Utc::now().date_naive() && rec.is_some() {
+        } else if date > Utc::now().date_naive() {
             TxStatus::Upcoming
         } else {
             TxStatus::Paid
@@ -359,6 +398,14 @@ fn load(path: &Path) -> RepoResult<CashewData> {
         // User decision: historical paid rows are history; only future unpaid rows become schedules.
         if paid || date <= Utc::now().date_naive() {
             rec = None;
+        }
+        if !paid && date <= Utc::now().date_naive() && recur.is_some() {
+            warnings.push(format!(
+                "Transaction {id} is an unpaid past occurrence; imported as paid history."
+            ));
+        }
+        if budget_exclude.is_some() {
+            warnings.push(format!("Transaction {id}: Cashew budget exclusion rules cannot be represented by Walnut and were ignored."));
         }
         let kind = if pair.is_some() {
             TxKind::Transfer
@@ -371,8 +418,6 @@ fn load(path: &Path) -> RepoResult<CashewData> {
                 _ => TxKind::Normal,
             }
         };
-        if budget_exclude.is_some() { /* source transaction-level exclusions are covered by budget warning below */
-        }
         let goal = goal.or(loan_goal);
         txs.push(SourceTx {
             id,
@@ -387,7 +432,23 @@ fn load(path: &Path) -> RepoResult<CashewData> {
             recurrence: rec,
             goal,
             pair,
+            pair_key: None,
         });
+    }
+    let ids: std::collections::HashSet<_> = txs.iter().map(|tx| tx.id.clone()).collect();
+    for tx in &mut txs {
+        if let Some(other) = tx.pair.as_deref() {
+            if ids.contains(other) {
+                let (first, second) = if tx.id.as_str() <= other {
+                    (tx.id.as_str(), other)
+                } else {
+                    (other, tx.id.as_str())
+                };
+                tx.pair_key = Some(format!("{first}:{second}"));
+            } else {
+                warnings.push(format!("Transfer transaction {} points to missing Cashew transaction {other}; imported as an unpaired transfer.", tx.id));
+            }
+        }
     }
     // Pairing is retained as transfer kind; rows stay distinct to preserve both account balances.
     let mut budgets = Vec::new();
@@ -444,10 +505,13 @@ fn load(path: &Path) -> RepoResult<CashewData> {
                 2 => Period::Weekly,
                 3 => Period::Monthly,
                 4 => Period::Yearly,
-                _ => Period::Custom {
-                    start: start_date,
-                    end: end_date,
-                },
+                _ => {
+                    warnings.push(format!("Budget {name:?}: Cashew recurrence {code} is not a standard period; imported as the supported custom date window."));
+                    Period::Custom {
+                        start: start_date,
+                        end: end_date,
+                    }
+                }
             };
             let mut dropped = Vec::new();
             if period_length != 1 {
@@ -463,7 +527,6 @@ fn load(path: &Path) -> RepoResult<CashewData> {
                 warnings.push(format!(
                     "Budget {name:?} is an income budget, unsupported by Walnut, so it was skipped."
                 ));
-                continue;
             }
             let category_ids = if let Some(json) = cats {
                 serde_json::from_str::<Vec<String>>(&json).map_err(|e| {
@@ -481,7 +544,7 @@ fn load(path: &Path) -> RepoResult<CashewData> {
             } else {
                 vec![]
             };
-            if !dropped.is_empty() {
+            if !income && !dropped.is_empty() {
                 warnings.push(format!("Budget {name:?}: Walnut cannot represent {}; imported the closest supported scope/period.",dropped.join(", ")));
             }
             budgets.push(SourceBudget {
@@ -490,6 +553,7 @@ fn load(path: &Path) -> RepoResult<CashewData> {
                 period,
                 category_ids,
                 added_ids,
+                income,
             });
         }
     }
@@ -510,6 +574,59 @@ pub fn import_cashew<R: Repository + ?Sized>(
     path: &Path,
 ) -> RepoResult<CashewImportSummary> {
     let data = load(path)?;
+    apply_cashew(repo, data)
+}
+
+/// Parse a Cashew database and report entity counts and mapping limitations without writing data.
+pub fn preview_cashew(path: &Path) -> RepoResult<CashewImportPreview> {
+    let data = load(path)?;
+    let transfer_pairs = data
+        .txs
+        .iter()
+        .filter_map(|tx| tx.pair_key.as_ref())
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    let upcoming_schedules = data
+        .txs
+        .iter()
+        .filter(|tx| tx.status == TxStatus::Upcoming && tx.recurrence.is_some())
+        .count();
+    let historical_transactions = data
+        .txs
+        .iter()
+        .filter(|tx| tx.status != TxStatus::Upcoming)
+        .count();
+    let skipped_income_budgets = data.budgets.iter().filter(|budget| budget.income).count();
+    Ok(CashewImportPreview {
+        wallets: data.wallets.len(),
+        categories: data.categories.len(),
+        goals: data.goals.iter().filter(|goal| !goal.archived).count(),
+        historical_transactions,
+        transactions: data.txs.len(),
+        upcoming_schedules,
+        transfer_pairs,
+        supported_budgets: data.budgets.len() - skipped_income_budgets,
+        skipped_income_budgets,
+        warnings: data.warnings,
+    })
+}
+
+/// Import all Cashew entities within one SQLite transaction. Parsing happens before the target
+/// transaction starts; a failed account/category/goal/transaction/budget write rolls everything back.
+pub fn import_cashew_atomic(repo: &mut SqliteRepo, path: &Path) -> RepoResult<CashewImportSummary> {
+    let data = load(path)?;
+    let mut summary = None;
+    repo.in_transaction(|target| {
+        summary = Some(apply_cashew(target, data)?);
+        Ok(())
+    })?;
+    summary.ok_or_else(|| RepoError::Storage("Cashew import transaction did not complete".into()))
+}
+
+fn apply_cashew<R: Repository + ?Sized>(
+    repo: &mut R,
+    data: CashewData,
+) -> RepoResult<CashewImportSummary> {
     let mut summary = CashewImportSummary {
         warnings: data.warnings,
         ..Default::default()
@@ -603,6 +720,10 @@ pub fn import_cashew<R: Repository + ?Sized>(
             .as_ref()
             .and_then(|id| category_map.get(id).copied());
         let goal = t.goal.as_ref().and_then(|id| goal_map.get(id).copied());
+        let mut tags = vec![format!("cashew:{}", t.id)];
+        if let Some(pair_key) = &t.pair_key {
+            tags.push(format!("cashew-transfer:{pair_key}"));
+        }
         let tx = NewTransaction {
             account: *account_map
                 .get(&t.account)
@@ -616,7 +737,7 @@ pub fn import_cashew<R: Repository + ?Sized>(
             status: t.status,
             rate_to_base: None,
             recurrence: t.recurrence,
-            tags: vec![format!("cashew:{}", t.id)],
+            tags,
             goal,
         };
         pending.push((t.id.clone(), tx, t.pair.clone()));
@@ -630,6 +751,10 @@ pub fn import_cashew<R: Repository + ?Sized>(
     }
     let existing_budgets = repo.budgets()?;
     for b in &data.budgets {
+        if b.income {
+            summary.budgets_skipped += 1;
+            continue;
+        }
         let scope = if !b.added_ids.is_empty() {
             BudgetScope::Added(
                 b.added_ids
@@ -671,6 +796,7 @@ pub fn import_cashew<R: Repository + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SqliteRepo;
     use std::time::{SystemTime, UNIX_EPOCH};
     use walnut_core::repo::MemoryRepo;
 
@@ -791,6 +917,88 @@ mod tests {
         assert_eq!(tx.date, date);
 
         drop(c);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn sqlite_import_rolls_back_every_entity_if_a_late_budget_write_fails() {
+        let (source_path, source) = source();
+        let date = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
+        let epoch = date.and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp();
+        source
+            .execute("INSERT INTO wallets VALUES('w1','Checking','INR',0,0)", [])
+            .unwrap();
+        source
+            .execute(
+                "INSERT INTO categories VALUES('c1','Food',NULL,0,0,'','',0)",
+                [],
+            )
+            .unwrap();
+        source.execute("INSERT INTO transactions VALUES('t1','w1',NULL,'c1','Lunch','',-10.0,?1,0,NULL,NULL,NULL,1,NULL,NULL,NULL,NULL,NULL)", [epoch]).unwrap();
+        source.execute("INSERT INTO budgets VALUES('b1','Food',100.0,?1,?2,'[\"c1\"]',0,0,1,3,NULL,NULL,0,'w1',0)", [epoch, epoch]).unwrap();
+        drop(source);
+
+        let target_path = std::env::temp_dir().join(format!(
+            "walnut-cashew-rollback-{}.sqlite",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut target = SqliteRepo::open(&target_path).unwrap();
+        let trigger_conn = Connection::open(&target_path).unwrap();
+        trigger_conn.execute_batch("CREATE TRIGGER fail_cashew_budget BEFORE INSERT ON budgets BEGIN SELECT RAISE(ABORT, 'forced budget failure'); END;").unwrap();
+        drop(trigger_conn);
+
+        assert!(import_cashew_atomic(&mut target, &source_path).is_err());
+        assert!(target.accounts().unwrap().is_empty());
+        assert!(target.categories().unwrap().is_empty());
+        assert!(target.transactions(&Default::default()).unwrap().is_empty());
+        assert!(target.goals().unwrap().is_empty());
+        assert!(target.budgets().unwrap().is_empty());
+
+        drop(target);
+        let _ = std::fs::remove_file(source_path);
+        let _ = std::fs::remove_file(&target_path);
+        let _ = std::fs::remove_file(target_path.with_extension("sqlite-wal"));
+        let _ = std::fs::remove_file(target_path.with_extension("sqlite-shm"));
+    }
+
+    #[test]
+    fn paired_cashew_transfer_legs_keep_a_shared_walnut_link_tag() {
+        let (path, source) = source();
+        let date = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
+        let epoch = date.and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp();
+        source
+            .execute("INSERT INTO wallets VALUES('w1','Checking','INR',0,0)", [])
+            .unwrap();
+        source
+            .execute("INSERT INTO wallets VALUES('w2','Savings','INR',0,1)", [])
+            .unwrap();
+        source
+            .execute(
+                "INSERT INTO categories VALUES('c1','Transfer',NULL,0,0,'','',0)",
+                [],
+            )
+            .unwrap();
+        source.execute("INSERT INTO transactions VALUES('out','w1',NULL,'c1','Move','',-100.0,?1,0,NULL,NULL,NULL,1,NULL,NULL,NULL,'in',NULL)", [epoch]).unwrap();
+        source.execute("INSERT INTO transactions VALUES('in','w2',NULL,'c1','Move','',100.0,?1,0,NULL,NULL,NULL,1,NULL,NULL,NULL,'out',NULL)", [epoch]).unwrap();
+
+        let mut repo = MemoryRepo::new();
+        let preview = preview_cashew(&path).unwrap();
+        assert_eq!(preview.transfer_pairs, 1);
+        import_cashew(&mut repo, &path).unwrap();
+        let transfers = repo.transactions(&Default::default()).unwrap();
+        assert_eq!(transfers.len(), 2);
+        assert!(transfers.iter().all(|tx| tx.kind == TxKind::Transfer));
+        let link = transfers[0]
+            .tags
+            .iter()
+            .find(|tag| tag.starts_with("cashew-transfer:"))
+            .unwrap();
+        assert!(transfers[1].tags.contains(link));
+
+        drop(source);
         let _ = std::fs::remove_file(path);
     }
 }

@@ -2827,6 +2827,7 @@ dependencies = [
  "clap_complete",
  "color-eyre",
  "ratatui",
+ "rusqlite",
  "rust_decimal",
  "serde",
  "serde_json",

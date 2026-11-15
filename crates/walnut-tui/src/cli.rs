@@ -609,6 +609,10 @@ pub struct ImportArgs {
     /// Source file path (.csv, .json, or Cashew SQLite database)
     #[arg(value_name = "INPUT_FILE")]
     pub file: PathBuf,
+
+    /// Preview Cashew counts and conversion warnings without importing; only applies to SQLite backups
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 #[derive(Debug, Args)]

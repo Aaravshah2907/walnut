@@ -48,6 +48,7 @@ pub fn handle_command(
         Commands::Transfer(args) => handle_transfer(repo.as_mut(), args),
         Commands::Theme(args) => handle_theme(cfg, config_path, args),
         Commands::Settings(args) => handle_settings(repo, cfg, config_path, args),
+        Commands::Recurring(args) => handle_recurring(repo.as_mut(), args),
     }
 }
 
@@ -154,6 +155,14 @@ fn handle_add(repo: &mut dyn Repository, mut args: AddArgs) -> Result<()> {
         .map(|t| t.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
         .unwrap_or_default();
 
+    let recurrence = if let Some(ref r_str) = args.repeat {
+        let freq = crate::form::RecurrenceFreq::parse(r_str)
+            .ok_or_else(|| color_eyre::eyre::eyre!("Invalid repeat frequency: '{r_str}'. Expected: monthly, bi-weekly, weekly, quarterly, yearly, daily"))?;
+        freq.to_recurrence(date)
+    } else {
+        None
+    };
+
     let new_tx = NewTransaction {
         account: account.id,
         category: category_id,
@@ -164,7 +173,7 @@ fn handle_add(repo: &mut dyn Repository, mut args: AddArgs) -> Result<()> {
         kind: TxKind::Normal,
         status: TxStatus::Paid,
         rate_to_base: None,
-        recurrence: None,
+        recurrence,
         tags,
         goal: None,
     };
@@ -176,14 +185,21 @@ fn handle_add(repo: &mut dyn Repository, mut args: AddArgs) -> Result<()> {
         .map(|c| c.name.as_str())
         .unwrap_or("Uncategorized");
 
+    let rec_str = if let Some(ref r) = created.recurrence {
+        format!(" [↻ {}]", crate::fmt::describe_recurrence(r))
+    } else {
+        String::new()
+    };
+
     println!(
-        "Recorded #{}: {} | {} | {} | {} ({})",
+        "Recorded #{}: {} | {} | {} | {} ({}){}",
         created.id,
         created.date.format("%Y-%m-%d"),
         created.title,
         created.amount,
         account.name,
-        cat_name
+        cat_name,
+        rec_str
     );
     Ok(())
 }
@@ -270,6 +286,9 @@ fn handle_search(
             && t.account != aid {
                 continue;
             }
+        if args.recurring && t.recurrence.is_none() {
+            continue;
+        }
         if let Some(target_flow) = args.flow {
             let matches_flow = match target_flow {
                 CliFlow::Expense => t.amount.minor() < 0,
@@ -303,11 +322,13 @@ fn handle_search(
     for t in transactions {
         let acct_name = accounts.iter().find(|a| a.id == t.account).map(|a| a.name.as_str()).unwrap_or("Unknown");
         let cat_name = categories.iter().find(|c| Some(c.id) == t.category).map(|c| c.name.as_str()).unwrap_or("-");
+        let rec_tag = if t.recurrence.is_some() { " [↻]" } else { "" };
+        let formatted_title = format!("{}{rec_tag}", t.title);
         println!(
             "{:<6} {:<12} {:<24} {:>12}  {:<14} {}",
             t.id.0,
             t.date.format("%Y-%m-%d"),
-            if t.title.len() > 22 { format!("{}...", &t.title[..21]) } else { t.title },
+            if formatted_title.len() > 24 { format!("{}...", &formatted_title[..21]) } else { formatted_title },
             t.amount,
             acct_name,
             cat_name
@@ -1326,12 +1347,14 @@ fn handle_transfer(repo: &mut dyn Repository, args: TransferArgs) -> Result<()> 
     let transfer_cat = categories.iter().find(|c| c.flow == Flow::Transfer).map(|c| c.id);
 
     let note_text = args.note.unwrap_or_default();
+    let withdrawal_title = args.title.clone().unwrap_or_else(|| format!("Transfer to {}", to_acct.name));
+    let deposit_title = format!("Transfer from {}", from_acct.name);
 
     // 1. Withdrawal from source
     let withdrawal = NewTransaction {
         date,
         amount: Money::from_minor(-parsed_amount.minor(), from_acct.currency),
-        title: format!("Transfer to {}", to_acct.name),
+        title: withdrawal_title,
         account: from_acct.id,
         category: transfer_cat,
         status: TxStatus::Paid,
@@ -1360,7 +1383,7 @@ fn handle_transfer(repo: &mut dyn Repository, args: TransferArgs) -> Result<()> 
     let deposit = NewTransaction {
         date,
         amount: to_amount,
-        title: format!("Transfer from {}", from_acct.name),
+        title: deposit_title,
         account: to_acct.id,
         category: transfer_cat,
         status: TxStatus::Paid,
@@ -1481,5 +1504,202 @@ fn print_settings_summary(cfg: &AppConfig) {
     }
     println!("════════════════════════════════════════════════════════");
     println!("Tip: Run 'walnut settings' in an interactive terminal to launch the settings editor popup.");
+}
+
+fn handle_recurring(repo: &mut dyn Repository, args: RecurringArgs) -> Result<()> {
+    match args.command {
+        RecurringCommands::List => {
+            let txs = repo.transactions(&TxFilter::default())?;
+            let accounts = repo.accounts()?;
+            let mut recurring: Vec<_> = txs.into_iter().filter(|t| t.recurrence.is_some()).collect();
+            if recurring.is_empty() {
+                println!("No recurring transaction schedules found.");
+                return Ok(());
+            }
+            recurring.sort_by_key(|t| t.date);
+            println!("Active Recurring Schedules ({} total):", recurring.len());
+            println!("{:<6} {:<16} {:<24} {:>12}  {:<14} Start Date", "ID", "Frequency", "Title", "Amount", "Account");
+            println!("{}", "-".repeat(84));
+            for t in recurring {
+                let rec = t.recurrence.unwrap();
+                let freq_str = crate::fmt::describe_recurrence(&rec);
+                let acct_name = accounts.iter().find(|a| a.id == t.account).map(|a| a.name.as_str()).unwrap_or("Unknown");
+                let title = if t.title.len() > 22 { format!("{}...", &t.title[..21]) } else { t.title };
+                println!(
+                    "{:<6} {:<16} {:<24} {:>12}  {:<14} {}",
+                    t.id.0,
+                    freq_str,
+                    title,
+                    t.amount,
+                    acct_name,
+                    rec.start.format("%Y-%m-%d")
+                );
+            }
+        }
+        RecurringCommands::Add(args) => {
+            let accounts = repo.accounts()?;
+            if accounts.is_empty() {
+                return Err(color_eyre::eyre::eyre!("No accounts found."));
+            }
+            let account = if let Some(ref acct_query) = args.account {
+                accounts
+                    .iter()
+                    .find(|a| a.name.eq_ignore_ascii_case(acct_query) || a.id.0.to_string() == *acct_query)
+                    .ok_or_else(|| color_eyre::eyre::eyre!("Account not found: {acct_query}"))?
+            } else {
+                &accounts[0]
+            };
+
+            let raw_amt = args.amount.replace(['$', '€', '£', '¥', ','], "");
+            let amount = Money::parse(&raw_amt, account.currency).or_else(|_| {
+                let dec = rust_decimal::Decimal::from_str(&raw_amt)?;
+                Money::from_decimal(dec, account.currency, Rounding::HalfEven).map_err(|e| color_eyre::eyre::eyre!("{e}"))
+            })?;
+
+            let date = if let Some(ref d_str) = args.date {
+                chrono::NaiveDate::parse_from_str(d_str, "%Y-%m-%d")?
+            } else {
+                Local::now().date_naive()
+            };
+
+            let freq = crate::form::RecurrenceFreq::parse(&args.repeat)
+                .ok_or_else(|| color_eyre::eyre::eyre!("Invalid frequency '{}'. Valid options: monthly, bi-weekly, weekly, quarterly, yearly, daily", args.repeat))?;
+            let recurrence = freq.to_recurrence(date)
+                .ok_or_else(|| color_eyre::eyre::eyre!("Frequency must not be one-off for recurring schedule"))?;
+
+            let categories = repo.categories()?;
+            let category_id = if let Some(ref cat_query) = args.category {
+                categories
+                    .iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(cat_query) || c.id.0.to_string() == *cat_query)
+                    .map(|c| c.id)
+            } else {
+                None
+            };
+
+            let new_tx = NewTransaction {
+                account: account.id,
+                category: category_id,
+                title: args.title.clone(),
+                note: args.note.unwrap_or_default(),
+                amount,
+                date,
+                kind: TxKind::Normal,
+                status: if date <= Local::now().date_naive() { TxStatus::Paid } else { TxStatus::Upcoming },
+                rate_to_base: None,
+                recurrence: Some(recurrence),
+                tags: vec![],
+                goal: None,
+            };
+
+            let created = repo.add_transaction(new_tx)?;
+            println!("✓ Added recurring schedule #{}: {} ({} at {})", created.id, created.title, freq.label(), created.amount);
+        }
+        RecurringCommands::Edit(args) => {
+            let txs = repo.transactions(&TxFilter::default())?;
+            let old = txs
+                .iter()
+                .find(|t| t.recurrence.is_some() && (t.id.0.to_string() == args.id_or_title || t.title.eq_ignore_ascii_case(&args.id_or_title)))
+                .cloned()
+                .ok_or_else(|| color_eyre::eyre::eyre!("Recurring transaction '{}' not found", args.id_or_title))?;
+
+            let old_rec = old.recurrence.unwrap();
+            let new_date = if let Some(ref d_str) = args.date {
+                chrono::NaiveDate::parse_from_str(d_str, "%Y-%m-%d")?
+            } else {
+                old.date
+            };
+
+            let new_amount = if let Some(ref a_str) = args.amount {
+                let raw = a_str.replace(['$', '€', '£', '¥', ','], "");
+                Money::parse(&raw, old.currency()).or_else(|_| {
+                    let dec = rust_decimal::Decimal::from_str(&raw)?;
+                    Money::from_decimal(dec, old.currency(), Rounding::HalfEven).map_err(|e| color_eyre::eyre::eyre!("{e}"))
+                })?
+            } else {
+                old.amount
+            };
+
+            let new_rec = if let Some(ref r_str) = args.repeat {
+                let freq = crate::form::RecurrenceFreq::parse(r_str)
+                    .ok_or_else(|| color_eyre::eyre::eyre!("Invalid frequency '{r_str}'"))?;
+                freq.to_recurrence(new_date)
+            } else {
+                Some(walnut_core::recurrence::Recurrence {
+                    start: new_date,
+                    ..old_rec
+                })
+            };
+
+            let new_title = args.title.unwrap_or(old.title.clone());
+            let new_note = args.note.unwrap_or(old.note.clone());
+
+            // Preserve prior occurrences as frozen one-offs with the old amount
+            let today = Local::now().date_naive();
+            let end_prev = new_date.pred_opt().unwrap_or(new_date);
+            let mut preserved_count = 0;
+            if end_prev >= old_rec.start {
+                let prev_dates = old_rec.between(old_rec.start, end_prev);
+                let existing = repo.transactions(&TxFilter {
+                    account: Some(old.account),
+                    ..Default::default()
+                })?;
+
+                for occ_date in prev_dates {
+                    let other_exists = existing.iter().find(|e| e.id != old.id && e.date == occ_date && e.title == old.title);
+                    if let Some(other) = other_exists {
+                        if other.recurrence.is_some() {
+                            let mut frozen = other.clone();
+                            frozen.recurrence = None;
+                            repo.update_transaction(&frozen)?;
+                            preserved_count += 1;
+                        }
+                    } else {
+                        let status = if occ_date <= today { TxStatus::Paid } else { TxStatus::Upcoming };
+                        let hist = NewTransaction {
+                            account: old.account,
+                            category: old.category,
+                            title: old.title.clone(),
+                            note: old.note.clone(),
+                            amount: old.amount,
+                            date: occ_date,
+                            kind: old.kind,
+                            status,
+                            rate_to_base: old.rate_to_base,
+                            recurrence: None,
+                            tags: old.tags.clone(),
+                            goal: old.goal,
+                        };
+                        repo.add_transaction(hist)?;
+                        preserved_count += 1;
+                    }
+                }
+            }
+
+            let mut updated = old.clone();
+            updated.date = new_date;
+            updated.amount = new_amount;
+            updated.title = new_title;
+            updated.note = new_note;
+            updated.recurrence = new_rec;
+            repo.update_transaction(&updated)?;
+
+            println!("✓ Updated recurring schedule #{}: {} ({} from {})", updated.id, updated.title, updated.amount, updated.date);
+            if preserved_count > 0 {
+                println!("  Preserved {preserved_count} past occurrence(s) at old rate {}.", old.amount);
+            }
+        }
+        RecurringCommands::Materialize(args) => {
+            let until_date = if let Some(ref d_str) = args.until {
+                chrono::NaiveDate::parse_from_str(d_str, "%Y-%m-%d")?
+            } else {
+                Local::now().date_naive()
+            };
+            let count = walnut_core::scheduler::materialize_recurring(repo, until_date)
+                .map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
+            println!("✓ Materialized {count} recurring transaction occurrence(s) up to {}.", until_date);
+        }
+    }
+    Ok(())
 }
 

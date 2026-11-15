@@ -324,7 +324,7 @@ fn categories_page_crud_in_tui() {
     let added_id = added.id;
 
     // 2. Edit via 'e'
-    app.category_sel = app.data.categories.iter().position(|c| c.id == added_id).unwrap();
+    app.category_sel = app.visible_categories().iter().position(|(c, _)| c.id == added_id).unwrap();
     app.on_msg(press(KeyCode::Char('e')));
     assert!(matches!(app.overlay, Overlay::CategoryForm(_)));
     app.on_msg(press(KeyCode::Enter));
@@ -336,6 +336,51 @@ fn categories_page_crud_in_tui() {
     app.on_msg(press(KeyCode::Char('y')));
     assert_eq!(app.data.categories.len(), before);
     assert!(!app.data.categories.iter().any(|c| c.name == "Crypto Trading"));
+}
+
+#[test]
+fn category_tree_collapse_and_expand_toggles_children_and_maintains_sync() {
+    let mut app = app();
+    // Switch to Categories tab (Tab::Categories is '4')
+    app.on_msg(press(KeyCode::Char('4')));
+    assert_eq!(app.tab, Tab::Categories);
+
+    let initial_visible_count = app.visible_categories().len();
+
+    // Find "Food" which has 3 children (Groceries, Restaurants, Coffee)
+    let food_idx = app
+        .visible_categories()
+        .iter()
+        .position(|(c, _)| c.name == "Food")
+        .expect("Food category must exist in demo data");
+    let food_id = app.visible_categories()[food_idx].0.id;
+
+    // Navigate to Food
+    app.category_sel = food_idx;
+    assert_eq!(app.selected_category().map(|c| c.name.as_str()), Some("Food"));
+
+    // Press Left to collapse Food
+    app.on_msg(press(KeyCode::Left));
+    assert!(app.collapsed_categories.contains(&food_id));
+    // Children (Groceries, Restaurants, Coffee) should now be hidden
+    assert_eq!(app.visible_categories().len(), initial_visible_count - 3);
+    assert!(!app.visible_categories().iter().any(|(c, _)| c.name == "Groceries"));
+    assert_eq!(app.selected_category().map(|c| c.name.as_str()), Some("Food"));
+
+    // Press Right to expand Food
+    app.on_msg(press(KeyCode::Right));
+    assert!(!app.collapsed_categories.contains(&food_id));
+    assert_eq!(app.visible_categories().len(), initial_visible_count);
+    assert!(app.visible_categories().iter().any(|(c, _)| c.name == "Groceries"));
+
+    // Space also toggles collapse / expand
+    app.on_msg(press(KeyCode::Char(' ')));
+    assert!(app.collapsed_categories.contains(&food_id));
+    assert_eq!(app.visible_categories().len(), initial_visible_count - 3);
+
+    app.on_msg(press(KeyCode::Char(' ')));
+    assert!(!app.collapsed_categories.contains(&food_id));
+    assert_eq!(app.visible_categories().len(), initial_visible_count);
 }
 
 #[test]
@@ -960,6 +1005,154 @@ fn editing_recurring_transaction_preserves_past_occurrences_with_old_amount() {
     assert_eq!(june.amount.minor(), -120000, "June rent should be increased to $1200");
     assert!(june.recurrence.is_some(), "June rent should be the active recurring schedule");
     assert_eq!(june.id, rent_tx.id, "The original recurring transaction continues from the new date");
+}
+
+#[test]
+fn cli_transfer_with_custom_title() {
+    use clap::Parser;
+    use walnut_core::repo::{Repository, TxFilter};
+    use walnut_sqlite::SqliteRepo;
+    use walnut_tui::cli::{Cli, Commands};
+    use walnut_tui::cli_handler::handle_command;
+    use walnut_tui::config::AppConfig;
+
+    let tmp = std::env::temp_dir().join(format!("walnut_test_xfer_title_{}.db", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+    {
+        let mut repo = SqliteRepo::open(&tmp).unwrap();
+        populate(&mut repo, demo_today(), 7).unwrap();
+    }
+
+    let cli_tx = Cli::try_parse_from([
+        "walnut", "transfer",
+        "--from", "Checking",
+        "--to", "Savings",
+        "--amount", "250.00",
+        "--title", "Custom Monthly Savings Transfer",
+    ]).expect("parse transfer with title");
+    assert!(matches!(cli_tx.command, Some(Commands::Transfer(_))));
+
+    let mut cfg = AppConfig::default();
+    let repo1 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    handle_command(cli_tx.command.unwrap(), repo1, None, &mut cfg, None).expect("run transfer");
+
+    let repo2 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    let txs = repo2.transactions(&TxFilter::default()).unwrap();
+    let withdrawal = txs.iter().find(|t| t.title == "Custom Monthly Savings Transfer").expect("custom title withdrawal");
+    assert_eq!(withdrawal.amount.minor(), -25000);
+    assert_eq!(withdrawal.kind, walnut_core::model::TxKind::Transfer);
+
+    let _ = std::fs::remove_file(&tmp);
+}
+
+#[test]
+fn cli_add_with_repeat_and_search_recurring() {
+    use clap::Parser;
+    use walnut_core::repo::{Repository, TxFilter};
+    use walnut_sqlite::SqliteRepo;
+    use walnut_tui::cli::{Cli, Commands};
+    use walnut_tui::cli_handler::handle_command;
+    use walnut_tui::config::AppConfig;
+
+    let tmp = std::env::temp_dir().join(format!("walnut_test_rec_add_{}.db", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+    {
+        let mut repo = SqliteRepo::open(&tmp).unwrap();
+        populate(&mut repo, demo_today(), 7).unwrap();
+    }
+
+    let cli_add = Cli::try_parse_from([
+        "walnut", "add", "Gym Membership", "-45.00",
+        "--repeat", "monthly",
+        "--account", "Checking",
+    ]).expect("parse add with repeat");
+    assert!(matches!(cli_add.command, Some(Commands::Add(_))));
+
+    let mut cfg = AppConfig::default();
+    let repo1 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    handle_command(cli_add.command.unwrap(), repo1, None, &mut cfg, None).expect("run add recurring");
+
+    let repo2 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    let txs = repo2.transactions(&TxFilter::default()).unwrap();
+    let gym = txs.iter().find(|t| t.title == "Gym Membership").expect("gym tx");
+    assert!(gym.recurrence.is_some(), "gym tx must have recurrence");
+    assert_eq!(gym.recurrence.unwrap().unit, walnut_core::recurrence::Unit::Month);
+
+    // Search with --recurring flag
+    let cli_search = Cli::try_parse_from([
+        "walnut", "search", "Gym",
+        "--recurring",
+    ]).expect("parse search recurring");
+    let repo3 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    handle_command(cli_search.command.unwrap(), repo3, None, &mut cfg, None).expect("run search recurring");
+
+    let _ = std::fs::remove_file(&tmp);
+}
+
+#[test]
+fn cli_recurring_commands_list_add_edit_materialize() {
+    use clap::Parser;
+    use walnut_core::repo::{Repository, TxFilter};
+    use walnut_sqlite::SqliteRepo;
+    use walnut_tui::cli::Cli;
+    use walnut_tui::cli_handler::handle_command;
+    use walnut_tui::config::AppConfig;
+
+    let tmp = std::env::temp_dir().join(format!("walnut_test_recurring_crud_{}.db", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+    {
+        let mut repo = SqliteRepo::open(&tmp).unwrap();
+        populate(&mut repo, demo_today(), 7).unwrap();
+    }
+
+    let mut cfg = AppConfig::default();
+
+    // 1. List
+    let cli_list = Cli::try_parse_from(["walnut", "recurring", "list"]).expect("parse recurring list");
+    let repo1 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    handle_command(cli_list.command.unwrap(), repo1, None, &mut cfg, None).expect("run recurring list");
+
+    // 2. Add recurring schedule
+    let cli_add = Cli::try_parse_from([
+        "walnut", "recurring", "add", "Cloud Hosting", "-80.00",
+        "--repeat", "monthly",
+        "--date", "2026-01-01",
+    ]).expect("parse recurring add");
+    let repo2 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    handle_command(cli_add.command.unwrap(), repo2, None, &mut cfg, None).expect("run recurring add");
+
+    let repo3 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    let txs = repo3.transactions(&TxFilter::default()).unwrap();
+    let cloud = txs.iter().find(|t| t.title == "Cloud Hosting").expect("cloud tx");
+    assert_eq!(cloud.amount.minor(), -8000);
+    assert!(cloud.recurrence.is_some());
+
+    // 3. Edit recurring schedule (increase to $100 starting 2026-04-01)
+    let cli_edit = Cli::try_parse_from([
+        "walnut", "recurring", "edit", "Cloud Hosting",
+        "--amount", "-100.00",
+        "--date", "2026-04-01",
+    ]).expect("parse recurring edit");
+    let repo4 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    handle_command(cli_edit.command.unwrap(), repo4, None, &mut cfg, None).expect("run recurring edit");
+
+    let repo5 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    let txs_after = repo5.transactions(&TxFilter::default()).unwrap();
+    let cloud_txs: Vec<_> = txs_after.iter().filter(|t| t.title == "Cloud Hosting").collect();
+    // 3 historical months (Jan, Feb, Mar) at $80 + 1 active schedule starting April at $100 = 4 txs
+    assert_eq!(cloud_txs.len(), 4);
+
+    let jan = cloud_txs.iter().find(|t| t.date == chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap()).unwrap();
+    assert_eq!(jan.amount.minor(), -8000);
+    assert!(jan.recurrence.is_none(), "historical occurrence is frozen");
+
+    let apr = cloud_txs.iter().find(|t| t.date == chrono::NaiveDate::from_ymd_opt(2026, 4, 1).unwrap()).unwrap();
+    assert_eq!(apr.amount.minor(), -10000);
+    assert!(apr.recurrence.is_some(), "active recurring schedule starts April at new amount");
+
+    // 4. Materialize
+    let cli_mat = Cli::try_parse_from(["walnut", "recurring", "materialize", "--until", "2026-06-01"]).expect("parse recurring materialize");
+    let repo6 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    handle_command(cli_mat.command.unwrap(), repo6, None, &mut cfg, None).expect("run recurring materialize");
+
+    let _ = std::fs::remove_file(&tmp);
 }
 
 

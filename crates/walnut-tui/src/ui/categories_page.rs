@@ -44,31 +44,14 @@ fn draw_categories_list(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    // Filtered category tree with collapse tracking
-    let mut visible: Vec<(&walnut_core::model::Category, usize)> = Vec::new();
-    let tree = data.category_tree();
-    for (cat, depth) in &tree {
-        let mut cur = cat.parent;
-        let mut hidden = false;
-        while let Some(pid) = cur {
-            if app.collapsed_categories.contains(&pid) {
-                hidden = true;
-                break;
-            }
-            cur = data.categories.iter().find(|c| c.id == pid).and_then(|c| c.parent);
-        }
-        if !hidden {
-            visible.push((*cat, *depth));
-        }
-    }
-
+    let visible = app.visible_categories();
     for (i, (cat, depth)) in visible.iter().enumerate() {
         let y = inner.y + i as u16 * 2;
         if y + 1 > inner.bottom() {
             break;
         }
         let item = Rect::new(inner.x, y, inner.width, 2);
-        let selected = app.category_sel == i || data.categories.get(app.category_sel).is_some_and(|c| c.id == cat.id);
+        let selected = app.category_sel == i;
         if selected {
             frame.render_widget(Block::new().style(theme.selected()), item);
         }
@@ -113,7 +96,7 @@ fn draw_categories_list(frame: &mut Frame, area: Rect, app: &App) {
 fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
     let (theme, data) = (&app.theme, &app.data);
     let conv = data.converter();
-    let Some(cat) = data.categories.get(app.category_sel) else {
+    let Some(cat) = app.selected_category() else {
         frame.render_widget(panel(theme, "Category Details"), area);
         return;
     };

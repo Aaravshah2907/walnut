@@ -90,6 +90,9 @@ pub enum Commands {
 
     /// Interactive settings manager (pop up an interactive UI to edit and view all settings)
     Settings(SettingsArgs),
+
+    /// Manage recurring transaction schedules and subscriptions (list, add, edit, materialize)
+    Recurring(RecurringArgs),
 }
 
 #[derive(Debug, Args)]
@@ -570,6 +573,10 @@ pub struct AddArgs {
     /// Tags separated by commas (e.g., "trip,vacation")
     #[arg(short, long)]
     pub tags: Option<String>,
+
+    /// Repeating schedule frequency: monthly, bi-weekly, weekly, quarterly, yearly, daily
+    #[arg(short, long, value_name = "FREQ")]
+    pub repeat: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -620,6 +627,10 @@ pub struct SearchArgs {
     /// Filter by account name or ID
     #[arg(short, long, value_name = "ACCOUNT")]
     pub account: Option<String>,
+
+    /// Show only recurring transaction schedules
+    #[arg(long)]
+    pub recurring: bool,
 }
 
 #[derive(Debug, Args)]
@@ -639,6 +650,10 @@ pub struct TransferArgs {
     /// Date in YYYY-MM-DD format (defaults to today)
     #[arg(short, long, value_name = "YYYY-MM-DD")]
     pub date: Option<String>,
+
+    /// Custom title for the transfer (default: "Transfer to <TO_ACCOUNT>")
+    #[arg(long, value_name = "TITLE")]
+    pub title: Option<String>,
 
     /// Optional note or description
     #[arg(short, long)]
@@ -687,4 +702,87 @@ pub struct CompletionsArgs {
     /// Shell to generate completions for
     #[arg(value_enum)]
     pub shell: clap_complete::Shell,
+}
+
+#[derive(Debug, Args)]
+pub struct RecurringArgs {
+    #[command(subcommand)]
+    pub command: RecurringCommands,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum RecurringCommands {
+    /// List all recurring schedules and active subscriptions
+    List,
+    /// Add a new recurring transaction schedule
+    Add(RecurringAddArgs),
+    /// Edit an existing recurring schedule (preserves previous occurrences)
+    Edit(RecurringEditArgs),
+    /// Materialize due recurring transactions up to a given date
+    Materialize(RecurringMaterializeArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct RecurringAddArgs {
+    /// Title / description of the recurring item
+    #[arg(value_name = "TITLE")]
+    pub title: String,
+
+    /// Amount (e.g. -1200.00 for rent expense, 3500 for salary income)
+    #[arg(value_name = "AMOUNT", allow_hyphen_values = true)]
+    pub amount: String,
+
+    /// Account name or ID
+    #[arg(short, long, value_name = "ACCOUNT")]
+    pub account: Option<String>,
+
+    /// Category name or ID
+    #[arg(short, long, value_name = "CATEGORY")]
+    pub category: Option<String>,
+
+    /// Start date in YYYY-MM-DD format (defaults to today)
+    #[arg(short, long, value_name = "YYYY-MM-DD")]
+    pub date: Option<String>,
+
+    /// Repeat frequency: monthly, bi-weekly, weekly, quarterly, yearly, daily (default: monthly)
+    #[arg(short, long, default_value = "monthly")]
+    pub repeat: String,
+
+    /// Optional note or description
+    #[arg(short, long)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct RecurringEditArgs {
+    /// Transaction ID or Title of the recurring schedule to edit
+    #[arg(value_name = "ID_OR_TITLE")]
+    pub id_or_title: String,
+
+    /// New amount (e.g. -1250.00)
+    #[arg(short, long, value_name = "AMOUNT", allow_hyphen_values = true)]
+    pub amount: Option<String>,
+
+    /// Effective date from which this change applies (YYYY-MM-DD). Prior occurrences are preserved.
+    #[arg(short, long, value_name = "YYYY-MM-DD")]
+    pub date: Option<String>,
+
+    /// New repeat frequency: monthly, bi-weekly, weekly, quarterly, yearly, daily, one-off
+    #[arg(short, long, value_name = "FREQ")]
+    pub repeat: Option<String>,
+
+    /// New title
+    #[arg(short, long)]
+    pub title: Option<String>,
+
+    /// New note
+    #[arg(short, long)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct RecurringMaterializeArgs {
+    /// Materialize due occurrences up to this date (YYYY-MM-DD, defaults to today)
+    #[arg(short, long, value_name = "YYYY-MM-DD")]
+    pub until: Option<String>,
 }

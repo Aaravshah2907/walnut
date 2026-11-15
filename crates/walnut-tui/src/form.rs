@@ -122,6 +122,19 @@ impl RecurrenceFreq {
             _ => RecurrenceFreq::Monthly,
         }
     }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_lowercase().trim() {
+            "one-off" | "oneoff" | "none" => Some(RecurrenceFreq::None),
+            "monthly" | "month" => Some(RecurrenceFreq::Monthly),
+            "bi-weekly" | "biweekly" | "2weeks" | "two-weeks" => Some(RecurrenceFreq::BiWeekly),
+            "weekly" | "week" => Some(RecurrenceFreq::Weekly),
+            "quarterly" | "quarter" => Some(RecurrenceFreq::Quarterly),
+            "yearly" | "year" | "annual" | "annually" => Some(RecurrenceFreq::Yearly),
+            "daily" | "day" => Some(RecurrenceFreq::Daily),
+            _ => None,
+        }
+    }
 }
 
 // ANCHOR: form

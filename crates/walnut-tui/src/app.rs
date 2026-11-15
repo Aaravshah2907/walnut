@@ -359,10 +359,37 @@ impl App {
         let sel = self.tx.table.selected().unwrap_or(0).min(len.saturating_sub(1));
         self.tx.table.select(if len == 0 { None } else { Some(sel) });
         self.account_sel = self.account_sel.min(self.data.accounts.len().saturating_sub(1));
-        self.category_sel = self.category_sel.min(self.data.categories.len().saturating_sub(1));
+        self.category_sel = self.category_sel.min(self.visible_categories().len().saturating_sub(1));
         self.budget_sel = self.budget_sel.min(self.data.budgets.len().saturating_sub(1));
         self.goal_sel = self.goal_sel.min(self.data.goals.len().saturating_sub(1));
         self.rebuild_rules();
+    }
+
+    /// Visible categories hierarchy respecting collapsed nodes
+    pub fn visible_categories(&self) -> Vec<(&walnut_core::model::Category, usize)> {
+        let tree = self.data.category_tree();
+        let mut visible = Vec::new();
+        for (cat, depth) in &tree {
+            let mut cur = cat.parent;
+            let mut hidden = false;
+            while let Some(pid) = cur {
+                if self.collapsed_categories.contains(&pid) {
+                    hidden = true;
+                    break;
+                }
+                cur = self.data.categories.iter().find(|c| c.id == pid).and_then(|c| c.parent);
+            }
+            if !hidden {
+                visible.push((*cat, *depth));
+            }
+        }
+        visible
+    }
+
+    /// Currently highlighted category in the categories hierarchy
+    pub fn selected_category(&self) -> Option<&walnut_core::model::Category> {
+        let visible = self.visible_categories();
+        visible.get(self.category_sel).map(|(c, _)| *c)
     }
 
     // ANCHOR: visible
@@ -598,7 +625,7 @@ impl App {
                 }
             }
             Tab::Accounts => self.account_sel = step(self.account_sel, self.data.accounts.len()),
-            Tab::Categories => self.category_sel = step(self.category_sel, self.data.categories.len()),
+            Tab::Categories => self.category_sel = step(self.category_sel, self.visible_categories().len()),
             Tab::Budgets => self.budget_sel = step(self.budget_sel, self.data.budgets.len()),
             Tab::Goals => self.goal_sel = step(self.goal_sel, self.data.goals.len()),
             Tab::Settings => self.settings_sel = step(self.settings_sel, 11),
@@ -627,6 +654,21 @@ impl App {
                 let at = ranges.iter().position(|d| *d == self.report_days).unwrap_or(1) as i32;
                 self.report_days = ranges[(at + delta).rem_euclid(4) as usize];
             }
+            Tab::Categories => {
+                if let Some(cat) = self.selected_category() {
+                    let cat_id = cat.id;
+                    let has_children = self.data.categories.iter().any(|c| c.parent == Some(cat_id));
+                    if has_children {
+                        if delta < 0 {
+                            self.collapsed_categories.insert(cat_id);
+                        } else {
+                            self.collapsed_categories.remove(&cat_id);
+                        }
+                        let len = self.visible_categories().len();
+                        self.category_sel = self.category_sel.min(len.saturating_sub(1));
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -647,7 +689,7 @@ impl App {
                 }
             }
             Tab::Categories => {
-                if let Some(cat) = self.data.categories.get(self.category_sel).cloned() {
+                if let Some(cat) = self.selected_category().cloned() {
                     let form = crate::form::CategoryForm::new_edit(cat, &self.data);
                     self.overlay = Overlay::CategoryForm(Box::new(form));
                 }
@@ -676,14 +718,17 @@ impl App {
 
     fn toggle_mark(&mut self) {
         if self.tab == Tab::Categories {
-            if let Some(cat) = self.data.categories.get(self.category_sel) {
-                let has_children = self.data.categories.iter().any(|c| c.parent == Some(cat.id));
+            if let Some(cat) = self.selected_category() {
+                let cat_id = cat.id;
+                let has_children = self.data.categories.iter().any(|c| c.parent == Some(cat_id));
                 if has_children {
-                    if self.collapsed_categories.contains(&cat.id) {
-                        self.collapsed_categories.remove(&cat.id);
+                    if self.collapsed_categories.contains(&cat_id) {
+                        self.collapsed_categories.remove(&cat_id);
                     } else {
-                        self.collapsed_categories.insert(cat.id);
+                        self.collapsed_categories.insert(cat_id);
                     }
+                    let len = self.visible_categories().len();
+                    self.category_sel = self.category_sel.min(len.saturating_sub(1));
                 }
             }
             return;
@@ -825,7 +870,7 @@ impl App {
                 }
             }
             Tab::Categories => {
-                if let Some(cat) = self.data.categories.get(self.category_sel) {
+                if let Some(cat) = self.selected_category() {
                     let message = format!("Delete category '{}'?", cat.name);
                     self.overlay = Overlay::Confirm(Confirm::category(message, cat.id));
                 }

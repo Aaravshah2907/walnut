@@ -49,7 +49,12 @@ pub fn describe_recurrence(r: &walnut_core::recurrence::Recurrence) -> String {
         Unit::Month => "month",
         Unit::Year => "year",
     };
-    if r.every == 1 { format!("every {unit}") } else { format!("every {} {unit}s", r.every) }
+    let base = if r.every == 1 { format!("every {unit}") } else { format!("every {} {unit}s", r.every) };
+    if let Some(end) = r.end {
+        format!("{base} until {end}")
+    } else {
+        base
+    }
 }
 
 /// Cut `text` to `width` columns, adding `…` when it does not fit.

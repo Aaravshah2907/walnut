@@ -158,7 +158,20 @@ fn handle_add(repo: &mut dyn Repository, mut args: AddArgs) -> Result<()> {
     let recurrence = if let Some(ref r_str) = args.repeat {
         let freq = crate::form::RecurrenceFreq::parse(r_str)
             .ok_or_else(|| color_eyre::eyre::eyre!("Invalid repeat frequency: '{r_str}'. Expected: monthly, bi-weekly, weekly, quarterly, yearly, daily"))?;
-        freq.to_recurrence(date)
+        let mut rec = freq.to_recurrence(date);
+        if let Some(ref mut r) = rec {
+            if let Some(count) = args.count {
+                *r = r.with_count(count);
+            } else if let Some(ref e_str) = args.end {
+                let end_d = chrono::NaiveDate::parse_from_str(e_str, "%Y-%m-%d")
+                    .map_err(|e| color_eyre::eyre::eyre!("Invalid end date: {e}"))?;
+                if end_d < date {
+                    return Err(color_eyre::eyre::eyre!("End date cannot be earlier than start date"));
+                }
+                r.end = Some(end_d);
+            }
+        }
+        rec
     } else {
         None
     };
@@ -1564,8 +1577,18 @@ fn handle_recurring(repo: &mut dyn Repository, args: RecurringArgs) -> Result<()
 
             let freq = crate::form::RecurrenceFreq::parse(&args.repeat)
                 .ok_or_else(|| color_eyre::eyre::eyre!("Invalid frequency '{}'. Valid options: monthly, bi-weekly, weekly, quarterly, yearly, daily", args.repeat))?;
-            let recurrence = freq.to_recurrence(date)
+            let mut recurrence = freq.to_recurrence(date)
                 .ok_or_else(|| color_eyre::eyre::eyre!("Frequency must not be one-off for recurring schedule"))?;
+            if let Some(count) = args.count {
+                recurrence = recurrence.with_count(count);
+            } else if let Some(ref e_str) = args.end {
+                let end_d = chrono::NaiveDate::parse_from_str(e_str, "%Y-%m-%d")
+                    .map_err(|e| color_eyre::eyre::eyre!("Invalid end date: {e}"))?;
+                if end_d < date {
+                    return Err(color_eyre::eyre::eyre!("End date cannot be earlier than start date"));
+                }
+                recurrence.end = Some(end_d);
+            }
 
             let categories = repo.categories()?;
             let category_id = if let Some(ref cat_query) = args.category {
@@ -1620,7 +1643,7 @@ fn handle_recurring(repo: &mut dyn Repository, args: RecurringArgs) -> Result<()
                 old.amount
             };
 
-            let new_rec = if let Some(ref r_str) = args.repeat {
+            let mut new_rec = if let Some(ref r_str) = args.repeat {
                 let freq = crate::form::RecurrenceFreq::parse(r_str)
                     .ok_or_else(|| color_eyre::eyre::eyre!("Invalid frequency '{r_str}'"))?;
                 freq.to_recurrence(new_date)
@@ -1630,6 +1653,21 @@ fn handle_recurring(repo: &mut dyn Repository, args: RecurringArgs) -> Result<()
                     ..old_rec
                 })
             };
+
+            if let Some(ref mut r) = new_rec {
+                if args.clear_end {
+                    r.end = None;
+                } else if let Some(count) = args.count {
+                    *r = r.with_count(count);
+                } else if let Some(ref e_str) = args.end {
+                    let end_d = chrono::NaiveDate::parse_from_str(e_str, "%Y-%m-%d")
+                        .map_err(|e| color_eyre::eyre::eyre!("Invalid end date: {e}"))?;
+                    if end_d < new_date {
+                        return Err(color_eyre::eyre::eyre!("End date cannot be earlier than effective start date"));
+                    }
+                    r.end = Some(end_d);
+                }
+            }
 
             let new_title = args.title.unwrap_or(old.title.clone());
             let new_note = args.note.unwrap_or(old.note.clone());

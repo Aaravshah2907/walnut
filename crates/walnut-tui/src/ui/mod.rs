@@ -160,9 +160,9 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
         Tab::Categories => &[("j/k", "select"), ("space", "expand/collapse"), ("a", "add category"), ("e", "edit"), ("d", "delete")],
         Tab::Budgets => &[("j/k", "select"), ("a", "add budget"), ("e", "edit"), ("d", "delete")],
         Tab::Goals => &[("j/k", "select"), ("a", "add goal"), ("e", "edit"), ("d", "delete")],
-        Tab::Reports => &[("←/→", "range")],
+        Tab::Reports => &[("←/→", "range"), ("f", "forecast")],
         Tab::Settings => &[("j/k", "row"), ("←/→", "change"), ("enter", "refresh rates")],
-        Tab::Dashboard => &[("←/→", "select account"), ("e", "edit account")],
+        Tab::Dashboard => &[("←/→", "select account"), ("e", "edit account"), ("f", "forecast")],
     };
     // Show as many hints as fit: the common ones come first, the tab-specific ones fill the rest.
     let mut spans: Vec<Span> = Vec::new();

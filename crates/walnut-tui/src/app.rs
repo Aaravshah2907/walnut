@@ -284,6 +284,7 @@ pub struct App {
     pub goal_sel: usize,
     pub settings_sel: usize,
     pub report_days: i64,
+    pub forecast_mode: bool,
     pub overlay: Overlay,
     pub toast: Option<Toast>,
     pub undo: Vec<Undo>,
@@ -321,6 +322,7 @@ impl App {
             goal_sel: 0,
             settings_sel: 0,
             report_days: 90,
+            forecast_mode: false,
             overlay: Overlay::None,
             toast: None,
             undo: Vec::new(),
@@ -569,8 +571,14 @@ impl App {
                 self.overlay = Overlay::Palette(PaletteState { query: InputState::default(), selected: 0 });
             }
             Action::CycleFilter => {
-                self.tx.filter = self.tx.filter.next();
-                self.tx.table.select(Some(0));
+                if self.tab == Tab::Transactions {
+                    self.tx.filter = self.tx.filter.next();
+                    self.tx.table.select(Some(0));
+                } else if matches!(self.tab, Tab::Dashboard | Tab::Reports) {
+                    self.forecast_mode = !self.forecast_mode;
+                    let state = if self.forecast_mode { "forecast projection" } else { "historical net worth" };
+                    self.toast(format!("Display mode: {state}"));
+                }
             }
             Action::CycleTheme => self.change_setting(0, 1),
             Action::ToggleIcons => self.change_setting(2, 1),
@@ -1191,7 +1199,20 @@ impl App {
                 new.category = self.data.categories.iter().find(|c| c.flow == walnut_core::model::Flow::Transfer).map(|c| c.id);
             }
         } else {
-            new.recurrence = form.recurrence.to_recurrence(new.date);
+            match form.parse_recurrence_end(new.date) {
+                Ok(end) => {
+                    new.recurrence = form.recurrence.to_recurrence_with_end(new.date, end);
+                }
+                Err(err) => {
+                    form.field = Field::RecurrenceEnd;
+                    form.errors.0.push(walnut_core::validate::FieldError {
+                        field: "recurrence_end",
+                        code: walnut_core::validate::Code::InvalidDate,
+                        message: err,
+                    });
+                    return Some(form);
+                }
+            }
         }
         let title = new.title.clone();
         let category = new.category;
@@ -1748,9 +1769,10 @@ impl App {
             .enumerate()
             .map(|(i, t)| (format!("Go to {}", t.title()), Command::Do(Action::GotoTab(i))))
             .collect();
-        let others: [(&str, Command); 13] = [
+        let others: [(&str, Command); 14] = [
             ("Add transaction", Command::Do(Action::Add)),
             ("Transfer between accounts", Command::Do(Action::NewTransfer)),
+            ("Toggle cashflow forecast / net-worth curve", Command::Do(Action::CycleFilter)),
             ("Filter: Recurring schedules", Command::Filter(FlowFilter::Recurring)),
             ("Filter: All transactions", Command::Filter(FlowFilter::All)),
             ("Filter: Upcoming items", Command::Filter(FlowFilter::Upcoming)),

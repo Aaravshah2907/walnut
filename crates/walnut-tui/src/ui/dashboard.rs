@@ -151,30 +151,85 @@ fn income_vs_expense(frame: &mut Frame, area: Rect, app: &App) {
 fn net_worth_line(frame: &mut Frame, area: Rect, app: &App) {
     let (theme, data) = (&app.theme, &app.data);
     let conv = data.converter();
-    let range = (data.today - Days::new(89), data.today);
-    let series = report::balance_series(&data.accounts, &data.transactions, &conv, range);
     let scale = 10_f64.powi(conv.base.minor_units() as i32);
-    let points: Vec<(f64, f64)> = series.iter().enumerate().map(|(i, (_, m))| (i as f64, m.minor() as f64 / scale)).collect();
-    let (lo, hi) = points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), (_, y)| (lo.min(*y), hi.max(*y)));
-    let pad = ((hi - lo) * 0.08).max(1.0);
     let money = |v: f64| compact(Money::from_minor((v * scale) as i64, conv.base));
-    let dataset = Dataset::default()
-        .marker(Marker::Braille)
-        .graph_type(GraphType::Line)
-        .style(Style::new().fg(theme.accent))
-        .data(&points);
-    let chart = Chart::new(vec![dataset])
-        .block(panel(theme, "Net worth · 90 days"))
-        .style(theme.panel())
-        .x_axis(Axis::default().bounds([0.0, 89.0]).style(theme.muted()).labels(vec![
-            Span::raw(range.0.format("%b %d").to_string()),
-            Span::raw("today"),
-        ]))
-        .y_axis(Axis::default().bounds([lo - pad, hi + pad]).style(theme.muted()).labels(vec![
-            Span::raw(money(lo)),
-            Span::raw(money(hi)),
-        ]));
-    frame.render_widget(chart, area);
+
+    if app.forecast_mode {
+        let forecast = walnut_core::forecast::generate_forecast(
+            &data.accounts,
+            &data.transactions,
+            &conv,
+            data.today,
+            90,
+            None,
+        );
+        let safe = forecast.safe_to_spend(30);
+        let safe_str = if app.config.ui.privacy_mode { "••••••".to_string() } else { compact(safe) };
+
+        let start_y = forecast.starting_balance.minor() as f64 / scale;
+        let exp_points: Vec<(f64, f64)> = std::iter::once((0.0, start_y))
+            .chain(forecast.trajectory.iter().map(|p| (p.day_offset as f64, p.expected_balance.minor() as f64 / scale)))
+            .collect();
+        let cons_points: Vec<(f64, f64)> = std::iter::once((0.0, start_y))
+            .chain(forecast.trajectory.iter().map(|p| (p.day_offset as f64, p.conservative_balance.minor() as f64 / scale)))
+            .collect();
+
+        let (lo, hi) = exp_points
+            .iter()
+            .chain(cons_points.iter())
+            .fold((f64::MAX, f64::MIN), |(lo, hi), (_, y)| (lo.min(*y), hi.max(*y)));
+        let pad = ((hi - lo) * 0.08).max(1.0);
+
+        let d1 = Dataset::default()
+            .name("Expected")
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Line)
+            .style(Style::new().fg(theme.accent))
+            .data(&exp_points);
+        let d2 = Dataset::default()
+            .name("Conservative")
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Line)
+            .style(Style::new().fg(theme.expense))
+            .data(&cons_points);
+
+        let chart = Chart::new(vec![d2, d1])
+            .block(panel(theme, &format!("Forecast 90d · Safe: {safe_str}")))
+            .style(theme.panel())
+            .x_axis(Axis::default().bounds([0.0, 90.0]).style(theme.muted()).labels(vec![
+                Span::raw("today"),
+                Span::raw("+30d"),
+                Span::raw("+90d"),
+            ]))
+            .y_axis(Axis::default().bounds([lo - pad, hi + pad]).style(theme.muted()).labels(vec![
+                Span::raw(money(lo)),
+                Span::raw(money(hi)),
+            ]));
+        frame.render_widget(chart, area);
+    } else {
+        let range = (data.today - Days::new(89), data.today);
+        let series = report::balance_series(&data.accounts, &data.transactions, &conv, range);
+        let points: Vec<(f64, f64)> = series.iter().enumerate().map(|(i, (_, m))| (i as f64, m.minor() as f64 / scale)).collect();
+        let (lo, hi) = points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), (_, y)| (lo.min(*y), hi.max(*y)));
+        let pad = ((hi - lo) * 0.08).max(1.0);
+        let dataset = Dataset::default()
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Line)
+            .style(Style::new().fg(theme.accent))
+            .data(&points);
+        let chart = Chart::new(vec![dataset])
+            .block(panel(theme, "Net worth · 90 days"))
+            .style(theme.panel())
+            .x_axis(Axis::default().bounds([0.0, 89.0]).style(theme.muted()).labels(vec![
+                Span::raw(range.0.format("%b %d").to_string()),
+                Span::raw("today"),
+            ]))
+            .y_axis(Axis::default().bounds([lo - pad, hi + pad]).style(theme.muted()).labels(vec![
+                Span::raw(money(lo)),
+                Span::raw(money(hi)),
+            ]));
+        frame.render_widget(chart, area);
+    }
 }
 // ANCHOR_END: net_worth
 
@@ -209,7 +264,11 @@ fn budgets(frame: &mut Frame, area: Rect, app: &App) {
 
 fn upcoming(frame: &mut Frame, area: Rect, app: &App) {
     let (theme, data) = (&app.theme, &app.data);
-    let block = panel(theme, "Upcoming");
+    let conv = data.converter();
+    let forecast = walnut_core::forecast::generate_forecast(&data.accounts, &data.transactions, &conv, data.today, 30, None);
+    let safe = forecast.safe_to_spend(30);
+    let safe_str = if app.config.ui.privacy_mode { "••••••".to_string() } else { compact(safe) };
+    let block = panel(theme, &format!("Upcoming · Safe: {safe_str}"));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let mut items: Vec<_> = data.transactions.iter().filter(|t| t.status == TxStatus::Upcoming).collect();

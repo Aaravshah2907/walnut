@@ -274,6 +274,14 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
                     slot,
                 );
             }
+            Field::RecurrenceEnd => {
+                let hint = if form.recurrence_end.value().trim().is_empty() {
+                    "ongoing (or e.g. 24x, 2027-12-31)"
+                } else {
+                    ""
+                };
+                text_input(&form.recurrence_end, Span::styled(hint, theme.muted()));
+            }
         }
         // error (red) or a hint (muted) under the field
         let under = Rect::new(value_x, y + 1, inner.width.saturating_sub(16), 1);
@@ -282,6 +290,7 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
         } else if focused {
             let hint = match field {
                 Field::Kind | Field::Account | Field::TransferTo | Field::Category | Field::Recurrence => "← → to change",
+                Field::RecurrenceEnd => "optional end date (YYYY-MM-DD) or count (e.g. 24x); empty for ongoing",
                 Field::Amount => "e.g. 12.50 (no sign needed)",
                 Field::Date => "YYYY-MM-DD; a future date makes it an upcoming item",
                 Field::Title => "known titles pick a category for you",

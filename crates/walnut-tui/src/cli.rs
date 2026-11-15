@@ -577,6 +577,14 @@ pub struct AddArgs {
     /// Repeating schedule frequency: monthly, bi-weekly, weekly, quarterly, yearly, daily
     #[arg(short, long, value_name = "FREQ")]
     pub repeat: Option<String>,
+
+    /// Optional end date for recurring transactions (YYYY-MM-DD)
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub end: Option<String>,
+
+    /// Optional fixed installment count for recurring transactions (e.g. 24)
+    #[arg(long, value_name = "COUNT")]
+    pub count: Option<u32>,
 }
 
 #[derive(Debug, Args)]
@@ -751,6 +759,14 @@ pub struct RecurringAddArgs {
     /// Optional note or description
     #[arg(short, long)]
     pub note: Option<String>,
+
+    /// Optional end date in YYYY-MM-DD format
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub end: Option<String>,
+
+    /// Optional fixed installment count (e.g. 24 for 24 payments)
+    #[arg(long, value_name = "COUNT")]
+    pub count: Option<u32>,
 }
 
 #[derive(Debug, Args)]
@@ -778,6 +794,18 @@ pub struct RecurringEditArgs {
     /// New note
     #[arg(short, long)]
     pub note: Option<String>,
+
+    /// New end date in YYYY-MM-DD format
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub end: Option<String>,
+
+    /// Set fixed installment count (e.g. 24)
+    #[arg(long, value_name = "COUNT")]
+    pub count: Option<u32>,
+
+    /// Clear the end date, making schedule ongoing indefinitely
+    #[arg(long)]
+    pub clear_end: bool,
 }
 
 #[derive(Debug, Args)]

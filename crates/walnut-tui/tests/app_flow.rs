@@ -1155,6 +1155,131 @@ fn cli_recurring_commands_list_add_edit_materialize() {
     let _ = std::fs::remove_file(&tmp);
 }
 
+#[test]
+fn cli_recurring_with_installments_count_and_end_date() {
+    use clap::Parser;
+    use walnut_core::repo::{Repository, TxFilter};
+    use walnut_sqlite::SqliteRepo;
+    use walnut_tui::cli::Cli;
+    use walnut_tui::cli_handler::handle_command;
+    use walnut_tui::config::AppConfig;
+
+    let tmp = std::env::temp_dir().join(format!("walnut_test_rec_count_{}.db", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+    {
+        let mut repo = SqliteRepo::open(&tmp).unwrap();
+        populate(&mut repo, demo_today(), 7).unwrap();
+    }
+
+    let mut cfg = AppConfig::default();
+
+    // 1. Add recurring car payment with fixed installments count: 24 payments
+    let cli_add = Cli::try_parse_from([
+        "walnut", "recurring", "add", "Car Loan Installment", "-350.00",
+        "--repeat", "monthly",
+        "--date", "2026-01-01",
+        "--count", "24",
+    ]).expect("parse recurring add with count");
+    let repo1 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    handle_command(cli_add.command.unwrap(), repo1, None, &mut cfg, None).expect("add car loan");
+
+    let repo2 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    let txs = repo2.transactions(&TxFilter::default()).unwrap();
+    let car = txs.iter().find(|t| t.title == "Car Loan Installment").expect("car loan tx");
+    let rec = car.recurrence.expect("has recurrence");
+    assert_eq!(rec.count(), Some(24));
+    // 24 monthly installments starting 2026-01-01 ends at 2027-12-01
+    assert_eq!(rec.end, Some(chrono::NaiveDate::from_ymd_opt(2027, 12, 1).unwrap()));
+
+    // 2. Edit to clear end date (make it ongoing)
+    let cli_edit = Cli::try_parse_from([
+        "walnut", "recurring", "edit", "Car Loan Installment",
+        "--clear-end",
+    ]).expect("parse recurring edit clear end");
+    let repo3 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    handle_command(cli_edit.command.unwrap(), repo3, None, &mut cfg, None).expect("clear end date");
+
+    let repo4 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    let txs2 = repo4.transactions(&TxFilter::default()).unwrap();
+    let car2 = txs2.iter().find(|t| t.title == "Car Loan Installment").unwrap();
+    assert!(car2.recurrence.as_ref().unwrap().end.is_none());
+
+    // 3. Edit with explicit end date
+    let cli_edit_end = Cli::try_parse_from([
+        "walnut", "recurring", "edit", "Car Loan Installment",
+        "--end", "2028-06-30",
+    ]).expect("parse recurring edit end date");
+    let repo5 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    handle_command(cli_edit_end.command.unwrap(), repo5, None, &mut cfg, None).expect("set end date");
+
+    let repo6 = Box::new(SqliteRepo::open(&tmp).unwrap());
+    let txs3 = repo6.transactions(&TxFilter::default()).unwrap();
+    let car3 = txs3.iter().find(|t| t.title == "Car Loan Installment").unwrap();
+    assert_eq!(car3.recurrence.as_ref().unwrap().end, Some(chrono::NaiveDate::from_ymd_opt(2028, 6, 30).unwrap()));
+
+    let _ = std::fs::remove_file(&tmp);
+}
+
+#[test]
+fn forecast_toggle_on_dashboard_and_reports() {
+    let mut app = app();
+    assert_eq!(app.tab, Tab::Dashboard);
+    assert!(!app.forecast_mode);
+
+    // Press 'f' on Dashboard toggles forecast mode
+    app.on_msg(press(KeyCode::Char('f')));
+    assert!(app.forecast_mode);
+
+    // Press 'f' again toggles back
+    app.on_msg(press(KeyCode::Char('f')));
+    assert!(!app.forecast_mode);
+
+    // Switch to Reports tab ('7' in 1-based index)
+    app.on_msg(press(KeyCode::Char('7')));
+    assert_eq!(app.tab, Tab::Reports);
+
+    // Press 'f' on Reports toggles forecast mode
+    app.on_msg(press(KeyCode::Char('f')));
+    assert!(app.forecast_mode);
+}
+
+#[test]
+fn form_recurrence_end_installments_and_validation() {
+    use walnut_tui::form::{Form, RecurrenceFreq};
+    use walnut_tui::widgets::input::InputState;
+
+    let app = app();
+    let mut form = Form::new(&app.data);
+    form.recurrence = RecurrenceFreq::Monthly;
+
+    let start = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+
+    // 1. Empty string is ongoing (None)
+    form.recurrence_end = InputState::new("");
+    assert_eq!(form.parse_recurrence_end(start), Ok(None));
+
+    // 2. Count like "24x"
+    form.recurrence_end = InputState::new("24x");
+    let res = form.parse_recurrence_end(start).unwrap();
+    assert_eq!(res, Some(chrono::NaiveDate::from_ymd_opt(2027, 12, 1).unwrap()));
+
+    // 3. Count like "12 installments"
+    form.recurrence_end = InputState::new("12 installments");
+    let res12 = form.parse_recurrence_end(start).unwrap();
+    assert_eq!(res12, Some(chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()));
+
+    // 4. Explicit date YYYY-MM-DD
+    form.recurrence_end = InputState::new("2026-06-30");
+    assert_eq!(form.parse_recurrence_end(start), Ok(Some(chrono::NaiveDate::from_ymd_opt(2026, 6, 30).unwrap())));
+
+    // 5. Date before start date fails
+    form.recurrence_end = InputState::new("2025-12-31");
+    assert!(form.parse_recurrence_end(start).is_err());
+
+    // 6. Invalid input fails
+    form.recurrence_end = InputState::new("invalid-date");
+    assert!(form.parse_recurrence_end(start).is_err());
+}
+
 
 
 

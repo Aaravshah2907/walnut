@@ -33,7 +33,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
         };
         spans.push(Span::styled(format!(" {d} days "), style));
     }
-    spans.push(Span::styled("  (←/→ to change)", theme.muted()));
+    spans.push(Span::styled("  (←/→ range · f forecast)", theme.muted()));
     frame.render_widget(Paragraph::new(Line::from(spans)), strip);
 
     let [donut_area, bars_area] = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(top);
@@ -100,19 +100,84 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let ramp = [theme.selection_bg, shade(theme.accent, 0.35), shade(theme.accent, 0.6), shade(theme.accent, 0.82), theme.accent];
     frame.render_widget(CalendarHeatmap { values: &values, end: data.today, ramp, label: theme.muted, colour: theme.colour }, inner);
 
-    // --- net worth line
-    let series = report::balance_series(&data.accounts, &data.transactions, &conv, range);
+    // --- net worth line or runway forecast projection
     let scale = 10_f64.powi(conv.base.minor_units() as i32);
-    let points: Vec<(f64, f64)> = series.iter().enumerate().map(|(i, (_, m))| (i as f64, m.minor() as f64 / scale)).collect();
-    let (lo, hi) = points.iter().fold((f64::MAX, f64::MIN), |(l, h), (_, y)| (l.min(*y), h.max(*y)));
-    let pad = ((hi - lo) * 0.08).max(1.0);
     let money = |v: f64| compact(Money::from_minor((v * scale) as i64, conv.base));
-    let chart = Chart::new(vec![Dataset::default().marker(Marker::Braille).graph_type(GraphType::Line).style(Style::new().fg(theme.accent)).data(&points)])
-        .block(panel(theme, "Net worth"))
-        .style(theme.panel())
-        .x_axis(Axis::default().bounds([0.0, (days - 1) as f64]).style(theme.muted()).labels(vec![Span::raw(range.0.format("%b %d").to_string()), Span::raw("today")]))
-        .y_axis(Axis::default().bounds([lo - pad, hi + pad]).style(theme.muted()).labels(vec![Span::raw(money(lo)), Span::raw(money(hi))]));
-    frame.render_widget(chart, line_area);
+
+    if app.forecast_mode {
+        let horizon_days = (days as u32).min(90);
+        let forecast = walnut_core::forecast::generate_forecast(
+            &data.accounts,
+            &data.transactions,
+            &conv,
+            data.today,
+            horizon_days,
+            None,
+        );
+        let safe = forecast.safe_to_spend(30.min(horizon_days));
+        let safe_str = if app.config.ui.privacy_mode { "••••••".to_string() } else { compact(safe) };
+
+        let start_y = forecast.starting_balance.minor() as f64 / scale;
+        let exp_points: Vec<(f64, f64)> = std::iter::once((0.0, start_y))
+            .chain(forecast.trajectory.iter().map(|p| (p.day_offset as f64, p.expected_balance.minor() as f64 / scale)))
+            .collect();
+        let cons_points: Vec<(f64, f64)> = std::iter::once((0.0, start_y))
+            .chain(forecast.trajectory.iter().map(|p| (p.day_offset as f64, p.conservative_balance.minor() as f64 / scale)))
+            .collect();
+        let opt_points: Vec<(f64, f64)> = std::iter::once((0.0, start_y))
+            .chain(forecast.trajectory.iter().map(|p| (p.day_offset as f64, p.optimistic_balance.minor() as f64 / scale)))
+            .collect();
+
+        let (lo, hi) = cons_points
+            .iter()
+            .chain(opt_points.iter())
+            .fold((f64::MAX, f64::MIN), |(l, h), (_, y)| (l.min(*y), h.max(*y)));
+        let pad = ((hi - lo) * 0.08).max(1.0);
+
+        let d_cons = Dataset::default()
+            .name("Conservative")
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Line)
+            .style(Style::new().fg(theme.expense))
+            .data(&cons_points);
+        let d_exp = Dataset::default()
+            .name("Expected")
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Line)
+            .style(Style::new().fg(theme.accent))
+            .data(&exp_points);
+        let d_opt = Dataset::default()
+            .name("Optimistic")
+            .marker(Marker::Braille)
+            .graph_type(GraphType::Line)
+            .style(Style::new().fg(theme.good))
+            .data(&opt_points);
+
+        let chart = Chart::new(vec![d_cons, d_exp, d_opt])
+            .block(panel(theme, &format!("Cashflow & Runway Forecast · Safe: {safe_str}")))
+            .style(theme.panel())
+            .x_axis(Axis::default().bounds([0.0, horizon_days as f64]).style(theme.muted()).labels(vec![
+                Span::raw("today"),
+                Span::raw("+30d"),
+                Span::raw(format!("+{horizon_days}d")),
+            ]))
+            .y_axis(Axis::default().bounds([lo - pad, hi + pad]).style(theme.muted()).labels(vec![
+                Span::raw(money(lo)),
+                Span::raw(money(hi)),
+            ]));
+        frame.render_widget(chart, line_area);
+    } else {
+        let series = report::balance_series(&data.accounts, &data.transactions, &conv, range);
+        let points: Vec<(f64, f64)> = series.iter().enumerate().map(|(i, (_, m))| (i as f64, m.minor() as f64 / scale)).collect();
+        let (lo, hi) = points.iter().fold((f64::MAX, f64::MIN), |(l, h), (_, y)| (l.min(*y), h.max(*y)));
+        let pad = ((hi - lo) * 0.08).max(1.0);
+        let chart = Chart::new(vec![Dataset::default().marker(Marker::Braille).graph_type(GraphType::Line).style(Style::new().fg(theme.accent)).data(&points)])
+            .block(panel(theme, "Net worth · 90 days"))
+            .style(theme.panel())
+            .x_axis(Axis::default().bounds([0.0, (days - 1) as f64]).style(theme.muted()).labels(vec![Span::raw(range.0.format("%b %d").to_string()), Span::raw("today")]))
+            .y_axis(Axis::default().bounds([lo - pad, hi + pad]).style(theme.muted()).labels(vec![Span::raw(money(lo)), Span::raw(money(hi))]));
+        frame.render_widget(chart, line_area);
+    }
 }
 
 /// Mix a colour toward black: `0.0` is black, `1.0` the colour itself (for heat-map shades).

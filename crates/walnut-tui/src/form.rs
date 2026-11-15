@@ -24,6 +24,7 @@ pub enum Field {
     Title,
     Category,
     Recurrence,
+    RecurrenceEnd,
     Note,
     Rate,
 }
@@ -39,6 +40,7 @@ impl Field {
             Field::Title => "Title",
             Field::Category => "Category",
             Field::Recurrence => "Repeat",
+            Field::RecurrenceEnd => "Until / Count",
             Field::Note => "Note",
             Field::Rate => "Rate to base",
         }
@@ -55,6 +57,7 @@ impl Field {
             Field::Title => "title",
             Field::Category => "category",
             Field::Recurrence => "recurrence",
+            Field::RecurrenceEnd => "recurrence_end",
             Field::Note => "note",
             Field::Rate => "rate",
         }
@@ -109,6 +112,13 @@ impl RecurrenceFreq {
         }
     }
 
+    pub fn to_recurrence_with_end(self, start: chrono::NaiveDate, end: Option<chrono::NaiveDate>) -> Option<walnut_core::recurrence::Recurrence> {
+        self.to_recurrence(start).map(|mut r| {
+            r.end = end;
+            r
+        })
+    }
+
     pub fn from_recurrence(rec: Option<&walnut_core::recurrence::Recurrence>) -> Self {
         use walnut_core::recurrence::Unit;
         let Some(r) = rec else { return RecurrenceFreq::None };
@@ -150,6 +160,7 @@ pub struct Form {
     /// true while the category was filled in by the title rules (shown as "auto")
     pub category_auto: bool,
     pub recurrence: RecurrenceFreq,
+    pub recurrence_end: InputState,
     pub amount: InputState,
     pub date: InputState,
     pub title: InputState,
@@ -217,6 +228,7 @@ impl Form {
             category: cat_id,
             category_auto: false,
             recurrence: RecurrenceFreq::None,
+            recurrence_end: InputState::default(),
             amount: InputState::default(),
             date: InputState::new(&data.today.format("%Y-%m-%d").to_string()),
             title: InputState::new(&title_text),
@@ -245,6 +257,7 @@ impl Form {
         } else {
             0
         };
+        let rec_end = tx.recurrence.as_ref().and_then(|r| r.end).map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default();
         Form {
             editing: Some(tx.clone()),
             field: Field::Title,
@@ -255,6 +268,7 @@ impl Form {
             category: tx.category,
             category_auto: false,
             recurrence: RecurrenceFreq::from_recurrence(tx.recurrence.as_ref()),
+            recurrence_end: InputState::new(&rec_end),
             amount: InputState::new(&amount),
             date: InputState::new(&tx.date.format("%Y-%m-%d").to_string()),
             title: InputState::new(&tx.title),
@@ -301,6 +315,7 @@ impl Form {
         }
         if self.is_transfer(data) {
             self.recurrence = RecurrenceFreq::None;
+            self.recurrence_end = InputState::default();
         }
         if !self.fields(data).contains(&self.field) {
             self.field = Field::Kind;
@@ -311,6 +326,9 @@ impl Form {
         let all = RecurrenceFreq::ALL;
         let at = all.iter().position(|r| *r == self.recurrence).unwrap_or(0) as i32;
         self.recurrence = all[(at + delta).rem_euclid(all.len() as i32) as usize];
+        if self.recurrence == RecurrenceFreq::None {
+            self.recurrence_end = InputState::default();
+        }
     }
 
     pub fn selected_transfer_account<'a>(&self, data: &'a Dataset) -> Option<&'a Account> {
@@ -375,8 +393,11 @@ impl Form {
                 Field::Title,
                 Field::Category,
                 Field::Recurrence,
-                Field::Note,
             ];
+            if self.recurrence != RecurrenceFreq::None {
+                f.push(Field::RecurrenceEnd);
+            }
+            f.push(Field::Note);
             if self.needs_rate(data) {
                 f.push(Field::Rate);
             }
@@ -396,6 +417,7 @@ impl Form {
             Field::Amount => Some(&mut self.amount),
             Field::Date => Some(&mut self.date),
             Field::Title => Some(&mut self.title),
+            Field::RecurrenceEnd => Some(&mut self.recurrence_end),
             Field::Note => Some(&mut self.note),
             Field::Rate => Some(&mut self.rate),
             _ => None,
@@ -407,9 +429,44 @@ impl Form {
         match self.field {
             Field::Amount => c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '+'),
             Field::Date => c.is_ascii_digit() || c == '-',
+            Field::RecurrenceEnd => c.is_ascii_alphanumeric() || matches!(c, '-' | ' '),
             Field::Rate => c.is_ascii_digit() || c == '.',
             _ => !c.is_control(),
         }
+    }
+
+    /// Parse the end date or installment count.
+    /// Returns Ok(None) for ongoing recurrence,
+    /// Ok(Some(end_date)) if parsed, or Err(message) on invalid input.
+    pub fn parse_recurrence_end(&self, start: chrono::NaiveDate) -> Result<Option<chrono::NaiveDate>, String> {
+        let text = self.recurrence_end.value().trim();
+        if text.is_empty() {
+            return Ok(None);
+        }
+        // 1. Try installment count, e.g. "24", "24x", "24 installments"
+        let count_str = text.to_lowercase();
+        let cleaned = count_str
+            .trim_end_matches("installments")
+            .trim_end_matches("installment")
+            .trim_end_matches('x')
+            .trim();
+        if let Ok(count) = cleaned.parse::<u32>() {
+            if count == 0 {
+                return Err("Installment count must be at least 1".into());
+            }
+            if let Some(rec) = self.recurrence.to_recurrence(start) {
+                return Ok(rec.with_count(count).end);
+            }
+            return Ok(None);
+        }
+        // 2. Try explicit date YYYY-MM-DD
+        if let Ok(end_date) = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d") {
+            if end_date < start {
+                return Err("End date cannot be earlier than start date".into());
+            }
+            return Ok(Some(end_date));
+        }
+        Err("End must be YYYY-MM-DD or count (e.g. 24x)".into())
     }
 
     /// Step through the categories (None, then each in tree order) with ←/→.

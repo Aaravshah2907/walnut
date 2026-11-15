@@ -61,6 +61,26 @@ impl Recurrence {
     pub fn next_after(&self, date: NaiveDate) -> Option<NaiveDate> {
         (0..10_000).map_while(|n| self.nth(n)).find(|d| *d > date)
     }
+
+    /// End the schedule after a fixed number of installments (`count >= 1`).
+    pub fn with_count(mut self, count: u32) -> Self {
+        if count == 0 {
+            self.end = Some(self.start);
+            return self;
+        }
+        let unbounded = Recurrence { end: None, ..self };
+        self.end = unbounded.nth(count - 1);
+        self
+    }
+
+    /// Total number of installments if an end date is defined.
+    pub fn count(&self) -> Option<u32> {
+        let end = self.end?;
+        if end < self.start {
+            return Some(0);
+        }
+        Some(self.between(self.start, end).len() as u32)
+    }
 }
 // ANCHOR_END: recurrence
 
@@ -94,5 +114,15 @@ mod tests {
         assert_eq!(r.between(d(2026, 1, 1), d(2026, 12, 31)).len(), 3);
         assert_eq!(r.next_after(d(2026, 3, 10)), None);
         assert_eq!(r.next_after(d(2026, 1, 10)), Some(d(2026, 2, 10)));
+    }
+
+    #[test]
+    fn fixed_installment_count_sets_proper_end_date() {
+        let r = Recurrence::monthly(d(2026, 1, 1)).with_count(4);
+        assert_eq!(r.end, Some(d(2026, 4, 1)));
+        assert_eq!(r.count(), Some(4));
+        let occs = r.between(d(2026, 1, 1), d(2026, 12, 31));
+        assert_eq!(occs, vec![d(2026, 1, 1), d(2026, 2, 1), d(2026, 3, 1), d(2026, 4, 1)]);
+        assert_eq!(r.nth(4), None);
     }
 }

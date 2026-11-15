@@ -75,6 +75,28 @@ impl CashflowForecast {
     pub fn balance_90d(&self) -> Option<Money> {
         self.point_at(90).map(|p| p.expected_balance)
     }
+
+    /// Safe-to-spend limit before upcoming major bills or discretionary drawdowns.
+    /// Returns the lowest projected conservative balance over the next `window_days`
+    /// (e.g. 30 days), clamped to at least zero.
+    pub fn safe_to_spend(&self, window_days: u32) -> Money {
+        self.safe_to_spend_with_buffer(window_days, 0)
+    }
+
+    /// Safe-to-spend limit maintaining a safety buffer in minor currency units.
+    pub fn safe_to_spend_with_buffer(&self, window_days: u32, buffer_minor: i64) -> Money {
+        let window = (window_days.max(1) as usize).min(self.trajectory.len());
+        if window == 0 {
+            return Money::from_minor(self.starting_balance.minor().saturating_sub(buffer_minor).max(0), self.currency);
+        }
+        let mut min_minor = self.starting_balance.minor();
+        for p in self.trajectory.iter().take(window) {
+            if p.conservative_balance.minor() < min_minor {
+                min_minor = p.conservative_balance.minor();
+            }
+        }
+        Money::from_minor(min_minor.saturating_sub(buffer_minor).max(0), self.currency)
+    }
 }
 
 /// Calculate historical cashflow velocity over `lookback_days` preceding `as_of`.
@@ -353,6 +375,11 @@ mod tests {
         assert!(forecast.balance_30d().is_some());
         assert!(forecast.balance_60d().is_some());
         assert!(forecast.balance_90d().is_some());
+
+        let safe = forecast.safe_to_spend(30);
+        assert!(safe.minor() > 0);
+        // Safe to spend accounts for the upcoming Dec 1 $500 rent commitment
+        assert!(safe.minor() <= forecast.starting_balance.minor());
 
         // Check that conservative <= expected <= optimistic
         let pt = forecast.point_at(30).unwrap();

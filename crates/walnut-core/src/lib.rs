@@ -14,6 +14,7 @@ pub mod recurrence;
 pub mod repo;
 pub mod report;
 pub mod rules;
+pub mod runway;
 pub mod sample;
 pub mod scheduler;
 pub mod validate;

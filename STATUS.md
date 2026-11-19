@@ -252,7 +252,7 @@ Commit and tag small milestones as implementation proceeds. The detailed section
 Keep the app visually consistent with Walnut's selected TUI theme while using web-appropriate navigation, responsive data presentation, and accessible interaction patterns.
 
 - [ ] 12.1 — Review the current login, registration, dashboard, transaction, account, and category screens; record concrete layout inconsistencies before changing shared styles.
-- Progress on 12.1 — Chrome device emulation at 375 CSS px reports no horizontal overflow on login/authenticated dashboard. Auth forms stack vertically. The authenticated toolbar wraps a long email over two lines; account/category and transaction detail/form states still need review.
+- Progress on 12.1 — Chrome device emulation at 375 CSS px reports no horizontal overflow on login/authenticated dashboard. Auth forms stack vertically. A long authenticated email now truncates to one line while preserving its full title and accessible label. Account/category and transaction detail/form states still need review.
 - [ ] 12.2 — Define reusable CSS tokens for spacing, typography, border radius, elevation, focus rings, and semantic colors alongside the existing theme palettes.
 - [ ] 12.3 — Build a responsive authenticated app shell with clear navigation between Dashboard, Transactions, Accounts, Categories, and Settings.
 - [ ] 12.4 — Use a readable transaction table on wide screens and a compact card/list layout on narrow screens without hiding date, amount, account, or status.

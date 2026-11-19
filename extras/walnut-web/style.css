@@ -26,6 +26,8 @@ body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: var(--bg); c
 main { max-width: 54rem; margin: 0 auto; padding: 1.5rem; }
 section { background: var(--panel); border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1rem; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.account-email { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toolbar > button { flex: 0 0 auto; }
 .row-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
 .details { margin-top: 1rem; padding: .75rem; border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent); border-radius: 8px; }
 .fields-inline { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }

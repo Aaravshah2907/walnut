@@ -1095,7 +1095,7 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
 
     view! {
         <section class="toolbar">
-            <span>{user.email.clone()}</span>
+            <span class="account-email" title=user.email.clone() aria-label=user.email.clone()>{user.email.clone()}</span>
             <button type="button" on:click=sign_out>"Log out"</button>
         </section>
         <section>

@@ -269,6 +269,12 @@ async fn verify_email(token: &str) -> Result<String, String> {
     }
 }
 
+fn verification_token_from_search(search: &str) -> Option<String> {
+    url::form_urlencoded::parse(search.trim_start_matches('?').as_bytes())
+        .find(|(key, _)| key == "token")
+        .map(|(_, value)| value.into_owned())
+}
+
 async fn current_user() -> Result<Me, String> {
     let resp = Request::get("/api/me")
         .send()
@@ -1227,8 +1233,7 @@ fn App() -> impl IntoView {
     let (theme, set_theme) = signal(saved_theme);
     let verification_token = web_sys::window()
         .and_then(|window| window.location().search().ok())
-        .and_then(|search| web_sys::UrlSearchParams::new_with_str(&search).ok())
-        .and_then(|params| params.get("token"));
+        .and_then(|search| verification_token_from_search(&search));
     spawn_local(async move {
         if let Some(token) = verification_token {
             match verify_email(&token).await {
@@ -1306,6 +1311,15 @@ mod tests {
         assert!(supported_theme("catppuccin-mocha"));
         assert!(supported_theme("contrast"));
         assert!(!supported_theme("made-up-theme"));
+    }
+
+    #[test]
+    fn verification_token_is_read_from_the_initial_query_string() {
+        assert_eq!(
+            verification_token_from_search("?token=one-time%2Btoken&source=email"),
+            Some("one-time+token".into())
+        );
+        assert_eq!(verification_token_from_search("?source=email"), None);
     }
 
     #[test]

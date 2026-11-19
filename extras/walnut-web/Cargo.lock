@@ -1590,6 +1590,7 @@ dependencies = [
  "leptos",
  "serde",
  "serde_json",
+ "url",
  "web-sys",
 ]
 

@@ -39,7 +39,7 @@ All errors use:
 
 - `error` is a stable machine-readable `snake_case` identifier; `message` is for display and may change. This preserves compatibility with the snapshot browser client's current error parser.
 - `fields` is optional and contains structured validation details when relevant.
-- Use conventional statuses: `400` malformed request, `401` unauthenticated/expired session, `403` authenticated but disallowed, `404` missing record, `409` state/conflict, `422` valid JSON with invalid domain fields, `500` unexpected server failure.
+- Current v1 behavior uses `400` for malformed JSON, invalid filters/IDs/dates and invalid query parameters; `401` unauthenticated/expired session; `403` authenticated but disallowed; `404` missing record; `409` state/conflict; `422` domain validation errors; and `500` unexpected server failure. In particular, an inverted transaction date range currently returns `400` with `invalid_filter`.
 - Never return storage paths, SQL, hashes, secrets, or internal error details in the response.
 
 ## Pagination and filtering
@@ -77,12 +77,12 @@ All errors use:
   "name": "Dining",
   "parent_id": 3,
   "flow": "expense",
-  "icon": { "emoji": "🍜", "nerd": "...", "symbol": "•" },
+  "icon": { "emoji": "🍜", "nerd": "", "symbol": "•" },
   "color": "#e8a33d"
 }
 ```
 
-`parent_id` is nullable. Category tree integrity and flow compatibility follow core validation/domain rules. Delete behavior must be explicit: reject when referenced or require an explicit reassignment strategy; never silently orphan or reclassify records.
+`parent_id` is nullable. Category tree integrity and flow compatibility follow core validation/domain rules. `PATCH` distinguishes an omitted `parent_id` (preserve current parent) from `"parent_id": null` (clear it). Category creation requires an `icon` object; `emoji` and `symbol` are single characters and `nerd` is an optional string. Delete behavior must be explicit: reject when referenced or require an explicit reassignment strategy; never silently orphan or reclassify records.
 
 ### Transaction
 
@@ -105,7 +105,7 @@ All errors use:
 }
 ```
 
-The sign of `amount` carries the direction used by Walnut (`negative` spending, `positive` income); `flow` is a list filter/derived presentation field, not a second source of truth. Currency is explicit even where it can be derived from the account. Nullable fields are returned as `null`, not omitted, to keep response decoding consistent.
+The sign of `amount` carries the direction used by Walnut (`negative` spending, `positive` income); `flow` is a list filter/derived presentation field, not a second source of truth. Currency is explicit even where it can be derived from the account. Nullable fields are returned as `null`, not omitted, to keep response decoding consistent. Create accepts only a normal transaction and derives its paid/upcoming status from the transaction date. Currency and exchange rate come from the selected account/server behavior.
 
 ## Proposed endpoint matrix
 
@@ -139,17 +139,15 @@ Create transaction:
   "note": "Team meal",
   "amount": "18.50",
   "flow": "expense",
-  "date": "2026-11-19",
-  "kind": "normal",
-  "status": "paid",
-  "rate_to_base": null,
-  "recurrence": null,
-  "tags": ["work"],
-  "goal_id": null
+  "date": "2026-11-19"
 }
 ```
 
-For the first create endpoint, the server normalizes amount sign from an explicit `flow` input (`expense` or `income`) rather than expecting browser code to negate values. This maps to `TransactionInput.expense` in core validation. The initial endpoint accepts only normal transactions; transfer/debt and recurrence creation get dedicated contracts later. The response continues to use signed `amount` representation above.
+For the first create endpoint, the server normalizes amount sign from an explicit `flow` input (`expense` or `income`) rather than expecting browser code to negate values. This maps to `TransactionInput.expense` in core validation. The accepted fields are exactly `account_id`, optional `category_id`, `title`, optional `note`, positive decimal `amount`, `flow`, and `date`. Fields shown in the earlier example such as `kind`, `status`, `rate_to_base`, `recurrence`, `tags`, and `goal_id` are response fields or future capabilities and are not accepted on create. The initial endpoint accepts only normal transactions; transfer/debt and recurrence creation get dedicated contracts later. The response continues to use signed `amount` representation above. Serde currently ignores unknown JSON object fields; clients should send only documented fields.
+
+For PATCH, omitted fields preserve their current value. `category_id` accepts an integer to set a category or JSON `null` to clear it. `note` currently accepts a string to replace the note; omission preserves it. Account currency may be changed only when the account has no transactions. If a transaction is moved to a different account, the amount must be explicitly provided when currencies differ; same-currency moves preserve the amount.
+
+Category flow values are `expense`, `income`, or `both` for category resources. Transaction list `flow` filters are only `expense` and `income`.
 
 ## Compatibility notes for the current snapshot API
 

@@ -1,155 +1,170 @@
-# Walnut: project status
+# Walnut Project Status
 
-A Cashew-inspired expense tracker written in Rust, used as the running project for Volumes 7 and 8
-of the "Rust from Scratch" notes. Everything below was checked with Rust 1.88+ (edition 2024):
-`cargo check --workspace --all-targets` and `cargo clippy --workspace` are 100% clean with zero warnings,
-and `cargo test --workspace` passes 103 tests.
+Updated: 2026-11-19
 
-Run it:  `cargo run -p walnut-tui`   (demo data, in memory)
-Test it: `cargo test --workspace`
-Regenerate the book's screenshots: `cargo run -p walnut-tui --example screens -- book/gen/frames`
+Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQLite and Diesel backends, and a newly integrated Axum API. The original core and CLI/TUI remain canonical. The web API is being added as a separate crate and must reuse the existing domain validation and repository behavior.
 
-## Implemented and verified
+## Current baseline
 
-| Area | Where | What exists | Tests |
-|---|---|---|---|
-| Currencies | `crates/walnut-core/src/currency.rs` | 16 ISO currencies, minor units (USD 2, JPY 0, KWD 3), serde as code | 3 |
-| Money | `walnut-core/src/money.rs` | integer minor units, exact parse/format, checked add/sub, 3 rounding modes, conversion, bill splitting (`allocate`), `Neg` trait | 9 |
-| Exchange rates | `walnut-core/src/rates.rs` | `RateTable`, cross rates via base currency, `RateProvider` trait, parser for open ExchangeRate-API JSON, staleness, attribution constants, blocking HTTP provider behind `http` feature | 5 |
-| Data model | `walnut-core/src/model.rs` | typed ids, `entity!` macro (New/stored pairs), accounts, categories + icons (emoji / Nerd Font / symbol), transactions (kinds: normal, subscription, repeating, borrowed, lent, transfer; status paid/upcoming), budgets, goals, settings | 2 |
-| Recurrence | `walnut-core/src/recurrence.rs` | daily/weekly/monthly/yearly schedules, month-end clamping without drift | 3 |
-| Scheduler | `walnut-core/src/scheduler.rs` | automated recurrence materializer: generates due occurrences without duplicates; `recurring skip` and `postpone` exclusions preserve the original anchor | 1 |
-| Import / Export | `walnut-core/src/impex.rs` | CSV and JSON transaction export and import with quoted value support | 1 |
-| Budgets and goals | `walnut-core/src/budget.rs` | periods (with custom fiscal year start months 1..12), progress, pace, daily allowance, projection, status; goal progress and monthly target calculations | 3 |
-| Reports | `walnut-core/src/report.rs` | base-currency conversion with stored rates, spending by category (with roll-up), monthly totals, daily spending, balances, net worth, balance series | via examples |
-| Auto-category rules | `walnut-core/src/rules.rs` | learn from titles, suggest, autocomplete, CLI title rules retraining | 2 |
-| Validation | `walnut-core/src/validate.rs` | raw form input to trusted `NewTransaction`, structured error codes | 4 |
-| Repository trait | `walnut-core/src/repo.rs` | `Repository`, `TxFilter`, `MemoryRepo`, atomic transaction batch insert, reusable conformance suite (`repo::testing::run_all`) | 2 |
-| Row codec | `walnut-core/src/codec.rs` | shared enum/JSON/date/decimal/money text conversions for SQL backends | 2 |
-| Demo & clean seeding | `walnut-core/src/sample.rs` | deterministic demo generator (~600 txs) and `seed_starter_categories` for clean real databases | 2 |
-| Runnable examples | `walnut-core/examples/` | `money_tour`, `recurrence_tour`, `rates_tour`, `budget_tour` (outputs in `book/gen/out/`) | n/a |
-| SQLite backend | `crates/walnut-sqlite/` | `rusqlite` repository, migration runner (`user_version`), WAL + foreign keys, FTS5 search with triggers, re-entrant transactions (savepoints), safe filter-to-SQL, `VACUUM INTO` backup, integrity check; passes conformance suite | 9 |
-| Diesel ORM backend | `crates/walnut-diesel/` | `DieselRepo` implementing `Repository`, models (`Queryable`/`Insertable`/`AsChangeset`), embedded migrations runner, FTS5 search, down-migrations round-trip, migration compatibility bridge with `SqliteRepo`, and aggregate/join queries | 3 |
-| CLI & Subcommands | `crates/walnut-tui/src/cli.rs`, `cli_handler.rs` | `clap`-powered CLI: `add`, `export`, `import`, `backup`, `search` (with `--flow` & `--account`), `summary`, `account` (CRUD + `--force`), `category` (CRUD + `learn` + `--force`), `budget` (CRUD), `goal` (CRUD), `transfer`, `theme` (list/install/set), `settings` (interactive popup & headless get/set), `doctor`, `vacuum`, and `completions` (zsh, bash, fish) | manual / verified |
-| Configuration | `crates/walnut-tui/src/config.rs` | TOML config loading (`~/.config/walnut/config.toml` or `--config`): default flow, fiscal year start, account sort order, privacy mode, archived accounts visibility, themes, icon styles, database path, keymap overrides | 1 |
-| Theme Engine | `crates/walnut-tui/src/theme.rs`, `themes/` | 17 standalone `.toml` theme files (auto-installed to `~/.config/walnut/themes/`), including `kaladin-sylphrena`, `catppuccin-mocha`, `catppuccin-latte`, `nord`, `dracula`, `tokyo-night`, `gruvbox`, `contrast`, `mono`. Colors parsed strictly from theme files with dynamic discovery for user-added themes | 5 |
-| TUI screens & Navigation | `walnut-tui/src/ui/` | 8 dedicated tabs: Dashboard, Transactions, Budgets, Goals, Accounts (with sort `s` & archived toggle `v`), Categories (with tree branch folding `Space` and inline budget gauge), Reports, and Settings (11 editable rows + Mascot graphic + Exchange rates attribution) | 23 integration tests |
-| Privacy Mode & Formatting | `walnut-tui/src/fmt.rs`, `keymap.rs` | Global privacy mode toggle (`F2`/`P`) masking balances with `••••••`, configurable regional date formatting (`YYYY-MM-DD`, `DD/MM/YYYY`, `MM/DD/YYYY`) | 2 |
-| Transfers & Pairing | `walnut-tui/src/form.rs`, `app.rs`, `cli_handler.rs` | atomic paired transfer legs plus optional fee expense; CLI accepts `--fee` / `--fee-category`; TUI lets users choose an expense category for its optional fee | 2 |
-| Terminal Lifecycle & Runner | `walnut-tui/src/runner.rs`, `main.rs`, `logging.rs` | Dedicated terminal runner module with signal handling, alternate screen, mouse capture, background tick thread, and rolling file logging | verified |
+- Current commit: `70bf528` — `test(server): cover v1 financial API contract`.
+- Latest milestone tag: `walnut-web-v1-api-tests-2026-11-19`.
+- Pre-integration reference: `walnut-pre-web-integration-2026-11-19` → `119c90bc2b99d5bf7fbb0c1c21949ac0b3282b7c`.
+- The downloaded comparison project is a divergent source snapshot without Git metadata. It is not a replacement for this repository's newer core/TUI work.
+- Detailed codebase review: [`CODEBASE_COMPARISON_REPORT.md`](CODEBASE_COMPARISON_REPORT.md).
+- Web API contract: [`WEB_API_CONTRACT.md`](WEB_API_CONTRACT.md). It is partially implemented and has several details to reconcile with the actual handlers.
 
-## Pending Roadmap
+## Verification record
 
-### Current integration baseline (2026-11-19)
+Latest web milestone checks:
 
-* Reference tag: `walnut-pre-web-integration-2026-11-19` at `119c90bc2b99d5bf7fbb0c1c21949ac0b3282b7c` (original repository before web integration work).
-* Codebase comparison and staged web integration plan: [`CODEBASE_COMPARISON_REPORT.md`](CODEBASE_COMPARISON_REPORT.md).
-* The updated project in `~/Downloads/walnut-project-updated` is a divergent snapshot without Git metadata. Treat it as a source for selected web, deployment, and learning materials; do not replace original core/TUI/storage files wholesale.
-* Recommended direction: keep this repository's core and CLI/TUI as canonical; integrate the Axum server as a separate crate, then build web feature parity against the existing domain/repository APIs.
+- `cargo test -p walnut-server --offline` — passed: 7 unit tests and 12 API tests.
+- `cargo test -p walnut-core --features http --offline` — passed: 51 tests, including deterministic HTTP response parsing and status mapping.
+- `cargo check --workspace --all-targets --offline` — passed.
+- `cargo test --workspace --offline` — core, Diesel, server, SQLite, and TUI library suites passed; six `walnut-tui/tests/app_flow.rs` tests failed. Four attempt writes under the home config directory and hit sandbox `Operation not permitted`; two depend on persisted config state and have UI assertions that fail. Keep these tests intact and isolate their configuration in a future TUI test-isolation task.
+- `cargo fmt --all -- --check` — reports extensive pre-existing formatting differences across the workspace; touched Rust files were formatted directly.
+- `git diff --check` — passed before the latest commit.
+- Full workspace tests and Clippy have not been rerun since adding the server crate. Before web integration, the project status recorded 103 passing workspace tests and a clean Clippy run; that is historical baseline information, not a current post-integration result.
 
-### Active milestone: Web API contract and integration preparation
+Useful commands:
 
-Detailed tracker. `[x]` means completed for this design milestone; `[ ]` means outstanding. Contract items are proposals until reviewed and accepted during implementation.
+```sh
+cargo run -p walnut-tui
+cargo test --workspace
+cargo test -p walnut-server
+cargo check --workspace --all-targets
+cargo run -p walnut-tui --example screens -- book/gen/frames
+```
 
-#### A. Baseline and scope
+## Implemented capabilities
 
-- [x] A01 — Record the original repository reference tag and commit.
-- [x] A02 — Confirm the comparison snapshot is not a Git checkout; compare by source tree.
-- [x] A03 — Identify original core, storage, CLI, and TUI as canonical.
-- [x] A04 — Inventory the web snapshot's current API routes and browser screens.
-- [x] A05 — Confirm original analytics implementations and note stale roadmap entries.
-- [x] A06 — Bound this milestone to API contract design, not server implementation.
+### Shared core and storage
 
-#### B. Contract conventions
+- Exact currency-aware money, supported currencies, exchange-rate conversion, transaction validation, typed domain IDs, and serializable models.
+- Accounts, categories, transactions, recurrence, budgets, goals, settings, reports, search, and auto-category rules.
+- Recurrence schedules, materialization, skip/postpone behavior, and recurring/subscription transaction data.
+- Financial analytics in `walnut-core`: cashflow velocity and forecasts, runway/burn rate, subscription auditing, and anomaly detection.
+- CSV/JSON import/export, including the original project's atomic and previewable Cashew import work.
+- Memory, SQLite, and Diesel repository implementations. The SQLite backend includes migrations, FTS5, backups, integrity checks, and atomic batches.
 
-- [x] B01 — Propose versioned `/api/v1` routes for new stable contracts.
-- [x] B02 — Define compatibility expectations for existing unversioned `/api` routes.
-- [x] B03 — Define authenticated-resource boundary: identity comes from session, never a client-supplied user ID.
-- [x] B04 — Define ISO date and RFC 3339 UTC timestamp formats.
-- [x] B05 — Define typed IDs as opaque positive integers.
-- [x] B06 — Define enum spelling and unknown-value handling.
-- [x] B07 — Define exact money serialization as decimal strings plus currency codes.
-- [x] B08 — Define a stable machine-readable error envelope and status mapping.
-- [x] B09 — Propose bounded limit/offset pagination and deterministic transaction ordering.
-- [x] B10 — Define composable transaction filter names and validation behavior.
+### CLI and terminal UI
 
-#### C. First-slice resources and routes
+- CLI workflows for transactions, search, import/export, backup, accounts, categories, budgets, goals, transfers, recurrence, analytics, settings, themes, database maintenance, and shell completion.
+- Eight TUI areas: Dashboard, Transactions, Budgets, Goals, Accounts, Categories, Reports, and Settings.
+- Configurable themes, privacy mode, regional date formatting, file picker, clipboard support, editor integration, and paired transfers with optional fees.
+- Analytics forecast display in Dashboard and Reports.
 
-- [x] C01 — Specify account representation and computed balance semantics.
-- [x] C02 — Specify category representation and parent relationships.
-- [x] C03 — Specify full transaction response shape against the original core model.
-- [x] C04 — Inventory list/create/update/delete route needs for accounts.
-- [x] C05 — Inventory list/create/update/delete route needs for categories.
-- [x] C06 — Inventory list/read/create/update/delete route needs for transactions.
-- [x] C07 — Specify that account selection is explicit for transaction creation.
-- [x] C08 — Specify safe category/account delete semantics as required behavior, with policy detail still open.
-- [x] C09 — Identify transfer creation as a dedicated atomic operation for a later slice.
-- [x] C10 — Document current snapshot DTO omissions and compatibility differences.
+### Web server and API
 
-#### D. Decisions and implementation readiness
+- `crates/walnut-server` is part of the Cargo workspace and uses Axum, `walnut-core`, and `walnut-sqlite`.
+- Authentication endpoints: registration, email verification, login/logout, current-user lookup, TOTP setup/enable, hashed session tokens, and per-user financial SQLite files.
+- Financial API v1 routes:
+  - Accounts: list, create, update/archive. Account deletion is deliberately not exposed because SQLite cascades it to transactions.
+  - Categories: list, create, update. Parent existence and hierarchy cycles are checked; deletion is not exposed because category deletion clears transaction classification.
+  - Transactions: list/filter, read, create, update, delete. Create uses an explicit account and expense/income flow. Update preserves recurrence/tags/goals and rejects editing one leg of a transfer.
+- Transaction listing filters by date, account, category, kind, status, flow, and text. List sizes and offsets are bounded.
+- New web users receive one empty Cash account. They do not receive demo transactions or seeded template records.
+- Legacy `/api` routes remain available during client migration.
 
-- [x] D01 — Record unresolved choices rather than presenting them as implemented behavior.
-- [x] D02 — Link contract and integration report from the tracker.
-- [x] D03 — Review and settle the first-slice contract choices; future feature-specific behavior remains deferred.
-- [x] D04 — Choose explicit `flow: expense|income` for normal transaction creation; map to core's `TransactionInput.expense` and normalize sign server-side.
-- [x] D05 — Exclude account deletion from the first slice because SQLite cascades it to transactions; archive via PATCH. Defer category deletion because it nulls category references.
-- [x] D06 — Choose bounded limit/offset pagination for the first release; cursor pagination remains a future scaling option.
-- [x] D07 — Keep legacy `/api` routes during migration; add `/api/v1` as the new contract surface.
-- [ ] D08 — Define API contract examples as executable fixtures or schema once implementation starts.
-- [x] D09a — Add the snapshot's standalone `walnut-server` crate without replacing shared crates.
-- [x] D09b — Confirm Cargo workspace metadata discovers the server package.
-- [x] D09c — Compile the server crate and resolve initial integration issues; `cargo check -p walnut-server --all-targets` passes after fetching dependencies.
-- [x] D10a — Add versioned read routes for accounts and categories.
-- [x] D10b — Add a full transaction response DTO and versioned transaction list/read routes.
-- [x] D10c — Add versioned normal transaction creation using an explicit account and `flow`.
-- [x] D10d — Bound list sizes and offsets; return a page envelope with `has_more`.
-- [x] D10e — Add transaction-list filters for date range, account/category, kind/status, flow, and text query `q`.
-- [x] D10f — Add account create/update/archive routes; currency changes require an empty ledger and a replacement opening balance.
-- [x] D10g — Add category create/update routes with name/color/flow validation and cycle-safe parent handling.
-- [x] D10h — Add transaction update route using shared validation; preserve recurrence/tags/goal and reject single-leg transfer edits.
-- [x] D10i — Add API-level checks for v1 responses, auth boundaries, validation, and core financial workflows.
-- [x] D10j — Run `cargo check --workspace --all-targets --offline`; workspace compilation passes. Server tests are tracked in section E.
+## Next steps
 
-Contract: [`WEB_API_CONTRACT.md`](WEB_API_CONTRACT.md). V1 account/category reads and writes plus transaction list/read/create/update are implemented and compile-checked. Server tests pass: 7 unit tests and 11 API tests.
+Items are ordered by dependency. Keep the checklist updated as work lands. Commit and tag after each small milestone.
 
-#### E. V1 API regression tests (active)
+### 1. Reconcile the API contract with the implementation
 
-- [x] E01 — Confirm unauthenticated requests to v1 financial routes return 401.
-- [x] E02 — Check account page envelope, fields, and active/archive filtering.
-- [x] E03 — Check account create, exact opening balance, and archive update.
-- [x] E04 — Check account currency update constraints when ledger entries exist.
-- [x] E05 — Check category listing by flow and page envelope.
-- [x] E06 — Check category creation, parent clearing, and update behavior.
-- [x] E07 — Check category cycle rejection.
-- [x] E08 — Check transaction creation uses explicit account and signed exact amount.
-- [x] E09 — Check transaction responses include account/category, tags, and other core model fields.
-- [x] E10 — Check transaction filters for dates, account/category, kind/status, flow, and text.
-- [x] E11 — Check transaction pagination bounds and `has_more` semantics.
-- [x] E12 — Check transaction patch preserves recurrence/tags and rejects paired-transfer edits.
-- [x] E13 — Check invalid filters, amounts/dates, and category colors return the documented error shape.
-- [x] E14 — Run `cargo test -p walnut-server --offline`: 7 unit tests and 11 API tests pass.
-- [x] E15 — Run `cargo check --workspace --all-targets --offline` after test additions.
-- [x] E16 — Commit and tag the completed API test milestone.
-- [x] E17 — Ensure per-user database initialization creates one empty Cash account, not demo accounts or template transactions.
+- [x] 1.1 — Make the transaction create example match the actual accepted `V1NewTx` fields.
+- [x] 1.2 — Decide behavior for extra JSON fields: current Serde DTOs ignore them; document clients to send only supported fields.
+- [x] 1.3 — Replace the invalid category icon example with valid single-character icon fields.
+- [x] 1.4 — Align documented status codes for invalid filters and date ranges with actual handler responses.
+- [x] 1.5 — Document transaction create behavior: only normal transactions; date-derived status; account-derived currency; flow-normalized sign; optional note/category.
+- [x] 1.6 — Document PATCH omission and explicit-null behavior for category and parent IDs.
+- [x] 1.7 — Document account currency update restrictions and cross-currency transaction move amount requirement.
+- [x] 1.8 — Clarify category resource flows (`expense`, `income`, `both`) versus transaction filter flows (`expense`, `income`).
+- [ ] 1.9 — Add an API schema or request/response fixtures from the reconciled contract.
+- [x] 1.10 — Update `WEB_API_CONTRACT.md` and this tracker together.
 
-* [x] **Option A: Interactive CLI Wizard for `walnut add`**: Interactive terminal prompts for title, amount, category suggestion, and account selection when arguments are omitted.
-* [x] **Option B: Live Exchange-Rate Network Verification & Disk Cache**: Live HTTP testing under `--features http` against ExchangeRate-API with persistent local rate caching, dual purchase/today rates view, and user-configured currency lists.
-* [x] **Option C: Database Maintenance & Integrity CLI**: `walnut doctor` / `walnut vacuum` to verify SQLite foreign-key integrity, PRAGMA checks, optimize WAL, and rebuild FTS5 indexes.
-* [x] **Terminal Image & Mascot Graphic Display**: 24-bit ANSI half-block pixel display (`TerminalGraphic` widget) rendering the Walnut chestnut mascot inside the Settings view.
-* [x] **Interactive File Browser Widget**: Full terminal directory navigator for imports, exports, and database file picking.
-* [x] **Dedicated Accounts & Categories Screens**: Independent full-page views with CRUD, sorting, and collapsible tree hierarchy.
-* [x] **File-Based Themes & Kaladin-Sylphrena Aesthetic**: Complete migration away from hard-coded colors to editable `.toml` theme files with automatic installation into `~/.config/walnut/themes/` and CLI theme manager.
-* [x] **Interactive `walnut settings` Popup**: CLI command to pop up the interactive Settings editor in terminal or query/update properties headlessly.
-* [x] **Financial Analytics, Forecasting & Burn-Rate Engine (implemented in source)**:
-  * Cashflow velocity & 30/60/90-day trajectory forecasting.
-  * Zero-cash runway calculator & operational burn rate.
-  * Subscription auditor (creeping price hikes & annualized impact).
-  * Statistical anomaly & outlier detector (Z-score > 2.5σ).
-  * CLI analytics commands and forecast views in Dashboard/Reports are implemented. Reconcile this status against current verification results when next running the full workspace checks.
-* [ ] **Web architecture and feature parity**: Integrate the updated snapshot's Axum API and Leptos browser client without replacing newer original code. Complete auth UX and review production boundaries, then expose accounts/categories, transactions/transfers, recurring schedules, budgets/goals, reports/settings, and shared analytics through the web API/UI. See the staged plan in `CODEBASE_COMPARISON_REPORT.md`.
-* [ ] **Web deployment and learning materials**: Review and adapt the snapshot's Docker/Caddy/backup files after server configuration and storage paths are settled; bring in `book/rustnotes` independently from runtime code. Keep the Leptos and SQLx demos in their own workspaces as needed.
+### 2. Strengthen API behavior coverage
+
+- [ ] 2.1 — Test account name/kind changes and currency changes on an account with no transactions.
+- [ ] 2.2 — Test category name, flow, icon, color, and parent updates.
+- [ ] 2.3 — Test rejection of missing category parents and non-positive resource IDs.
+- [x] 2.4 — Test transaction account changes across same-currency accounts.
+- [x] 2.5 — Test that changing transaction account currency requires an explicit replacement amount.
+- [ ] 2.6 — Test empty/oversized text filters and all invalid enum values.
+- [ ] 2.7 — Test maximum offset and pagination behavior when the result count is exactly the page size.
+- [ ] 2.8 — Test access isolation for v1 list, read, create, update, and delete routes.
+- [ ] 2.9 — Add a test for every stable API error code and status used by the first slice.
+- [x] 2.10 — Run server tests and workspace all-target check after additions; both passed. Full workspace test run found six unrelated TUI integration failures; preserve and resolve them in a dedicated TUI test-isolation/fix pass.
+
+### 3. Complete the browser authentication experience
+
+- [ ] 3.1 — Bring the Leptos app into this repository as a separate workspace; do not edit the Downloads reference copy.
+- [ ] 3.2 — Add registration form and password validation feedback.
+- [ ] 3.3 — Add email-verification token handling and confirmation state.
+- [ ] 3.4 — Restore session state through `/api/me` on page load.
+- [ ] 3.5 — Add logout and expired-session handling.
+- [ ] 3.6 — Add TOTP setup, QR/URI display, enable confirmation, and login code entry.
+- [ ] 3.7 — Make browser error parsing compatible with the server's stable error shape.
+- [ ] 3.8 — Check keyboard navigation, labels, loading states, and empty/error states.
+
+### 4. Build web financial workflows on the existing API
+
+- [ ] 4.1 — Add account list/create/edit/archive screens.
+- [ ] 4.2 — Add category list/create/edit screens with tree display and parent selection.
+- [ ] 4.3 — Add transaction list, search, filters, pagination, and details view.
+- [ ] 4.4 — Add transaction create/edit forms with explicit account, category, amount, flow, and date.
+- [ ] 4.5 — Add transaction deletion confirmation and clear success/error feedback.
+- [ ] 4.6 — Design a dedicated atomic transfer endpoint with optional fee and category.
+- [ ] 4.7 — Add tests for paired transfer creation and prevent one-sided changes.
+- [ ] 4.8 — Add recurring schedule create/edit/list and occurrence materialization controls.
+- [ ] 4.9 — Define safe account/category deletion only if needed; include preview and explicit reassignment semantics.
+
+### 5. Expose the rest of the original finance features
+
+- [ ] 5.1 — Add budget API list/create/update/delete and progress summaries.
+- [ ] 5.2 — Add goal API list/create/update/delete and progress summaries.
+- [ ] 5.3 — Add CSV/JSON import preview, validation report, and atomic commit behavior.
+- [ ] 5.4 — Add CSV/JSON export with filters.
+- [ ] 5.5 — Add reports for balances, net worth, category spending, and cashflow.
+- [ ] 5.6 — Add exchange-rate read/refresh behavior and attribution.
+- [ ] 5.7 — Expose forecast, runway, subscription audit, and anomaly results by calling shared core functions.
+- [ ] 5.8 — Add browser pages for budgets, goals, reports, and analytics.
+- [ ] 5.9 — Add profile settings for base currency, date/number formatting, and privacy preferences.
+
+### 6. Production operations and security
+
+- [ ] 6.1 — Replace `LogMailer` for deployed environments with a real mail adapter; retain it only for local development.
+- [ ] 6.2 — Protect TOTP secrets at rest and define recovery/rotation behavior.
+- [ ] 6.3 — Define CSRF/origin policy, login/registration rate limits, and session revocation behavior.
+- [ ] 6.4 — Define database file permissions, migration policy, cleanup, backup, and restore procedures.
+- [ ] 6.5 — Add operational configuration validation and fail safely on missing production secrets.
+- [ ] 6.6 — Review cookie Secure/SameSite behavior behind the chosen HTTPS proxy.
+- [ ] 6.7 — Add deployment health checks, persistent volumes, and documented environment variables.
+- [ ] 6.8 — Validate backup restoration, not only backup creation.
+
+### 7. Optional project materials
+
+- [ ] 7.1 — Add the Rust notes and builder independently from runtime crates.
+- [ ] 7.2 — Keep the Leptos and SQLx examples in separate workspaces where native/WASM dependencies require it.
+- [ ] 7.3 — Reconcile TUI snapshot tests with the original project's current screens before adopting them.
+
+### 8. Repair and isolate the pre-existing TUI integration suite
+
+- [ ] 8.1 — Give app tests an explicit in-memory/default config instead of reading the developer's `~/.config/walnut/config.toml`.
+- [ ] 8.2 — Route config persistence in CLI tests to a per-test temporary directory; do not write to a real user home.
+- [ ] 8.3 — Make parallel app-flow tests independent of persisted settings and each other's state.
+- [ ] 8.4 — Recheck the transaction form kind-cycle sequence from a deterministic initial `default_flow`.
+- [ ] 8.5 — Recheck privacy toggle behavior with persistence isolated and assert both state transitions.
+- [ ] 8.6 — Debug the transaction form submit/undo and base-currency header failures after configuration isolation.
+- [ ] 8.7 — Run the full workspace suite serially and in normal parallel mode; retain all behavior assertions.
 
 ## Known limitations
 
-* Screenshots are rendered by a custom tool from ratatui's off-screen buffer: colours and layout are exact, but your terminal's font will differ. Emoji icons show as images in the book.
-* `MemoryRepo` and SQLite match on ASCII case-insensitive text search; non-ASCII case folding can differ.
+- The browser UI has not yet been integrated into this repository; current web work is server/API only.
+- Authentication uses a development `LogMailer` in the current executable. It is not suitable for production verification email.
+- TOTP secrets are currently stored in the authentication database without encryption at rest.
+- Account/category deletion is not exposed in v1. Account deletion can cascade transaction removal; category deletion can erase classification.
+- Transfer update is rejected until a dedicated atomic paired-transfer API exists.
+- Clippy has not been rerun since web integration began; the latest workspace test run is recorded above.
+- The latest full workspace test run exposed six failing TUI integration tests. Four are blocked writing to the home config directory in this sandbox; two UI tests observe persisted configuration. The failures are tracked in phase 8 and their assertions remain unchanged.
+- `MemoryRepo` and SQLite search can differ for non-ASCII case folding.
+- Screenshot rendering matches layout/color data but terminal fonts and emoji presentation vary by environment.

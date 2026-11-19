@@ -7,16 +7,16 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
+use chrono::NaiveDate;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
-use chrono::NaiveDate;
 use walnut_core::model::{TransactionId, TxKind};
 use walnut_core::recurrence::{Recurrence, Unit};
 use walnut_core::repo::Repository;
-use walnut_sqlite::SqliteRepo;
 use walnut_server::mailer::MemoryMailer;
 use walnut_server::{ServerConfig, build_state, router, totp};
+use walnut_sqlite::SqliteRepo;
 
 struct Harness {
     app: Router,
@@ -26,15 +26,31 @@ struct Harness {
 }
 
 fn harness(name: &str) -> Harness {
-    let dir = std::env::temp_dir().join(format!("walnut-server-test-{name}-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("walnut-server-test-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mailer = MemoryMailer::default();
     // 2026-11-19 12:00:00 UTC
     let clock = Arc::new(AtomicI64::new(1_795_089_600));
     let c = clock.clone();
-    let config = ServerConfig { base_url: "http://test.local".into(), secure_cookies: false, fast_hashing: true };
-    let state = build_state(dir.clone(), Arc::new(mailer.clone()), config, Arc::new(move || c.load(Ordering::SeqCst))).unwrap();
-    Harness { app: router(state), mailer, clock, _dir: dir }
+    let config = ServerConfig {
+        base_url: "http://test.local".into(),
+        secure_cookies: false,
+        fast_hashing: true,
+    };
+    let state = build_state(
+        dir.clone(),
+        Arc::new(mailer.clone()),
+        config,
+        Arc::new(move || c.load(Ordering::SeqCst)),
+    )
+    .unwrap();
+    Harness {
+        app: router(state),
+        mailer,
+        clock,
+        _dir: dir,
+    }
 }
 
 /// A browser stand-in: remembers the session cookie between requests.
@@ -45,10 +61,18 @@ struct Client {
 
 impl Client {
     fn new(app: &Router) -> Client {
-        Client { app: app.clone(), cookie: None }
+        Client {
+            app: app.clone(),
+            cookie: None,
+        }
     }
 
-    async fn send(&mut self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    async fn send(
+        &mut self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         let mut req = Request::builder().method(method).uri(path);
         if let Some(c) = &self.cookie {
             req = req.header(header::COOKIE, c);
@@ -60,15 +84,31 @@ impl Client {
             }
             None => Body::empty(),
         };
-        let resp = self.app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+        let resp = self
+            .app
+            .clone()
+            .oneshot(req.body(body).unwrap())
+            .await
+            .unwrap();
         let status = resp.status();
-        if let Some(set) = resp.headers().get(header::SET_COOKIE).and_then(|v| v.to_str().ok()) {
+        if let Some(set) = resp
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+        {
             let pair = set.split(';').next().unwrap().to_string();
             // A removal cookie has an empty value: forget it.
-            self.cookie = if pair.ends_with('=') { None } else { Some(pair) };
+            self.cookie = if pair.ends_with('=') {
+                None
+            } else {
+                Some(pair)
+            };
         }
         let bytes = resp.into_body().collect().await.unwrap().to_bytes();
-        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
     }
 
     async fn get(&mut self, path: &str) -> (StatusCode, Value) {
@@ -87,16 +127,43 @@ const PASSWORD: &str = "correct horse battery";
 
 /// Register, read the email, click the link.
 async fn register_and_verify(h: &Harness, c: &mut Client, email: &str) {
-    let (status, _) = c.post("/api/register", json!({ "email": email, "password": PASSWORD })).await;
+    let (status, _) = c
+        .post(
+            "/api/register",
+            json!({ "email": email, "password": PASSWORD }),
+        )
+        .await;
     assert_eq!(status, StatusCode::CREATED);
-    let body = h.mailer.sent.lock().unwrap().iter().rev().find(|m| m.to == email).expect("verification mail").body.clone();
-    let token = body.split("token=").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
+    let body = h
+        .mailer
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|m| m.to == email)
+        .expect("verification mail")
+        .body
+        .clone();
+    let token = body
+        .split("token=")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string();
     let (status, _) = c.post("/api/verify-email", json!({ "token": token })).await;
     assert_eq!(status, StatusCode::OK);
 }
 
 async fn login(c: &mut Client, email: &str) -> StatusCode {
-    c.post("/api/login", json!({ "email": email, "password": PASSWORD })).await.0
+    c.post(
+        "/api/login",
+        json!({ "email": email, "password": PASSWORD }),
+    )
+    .await
+    .0
 }
 
 #[tokio::test]
@@ -113,18 +180,36 @@ async fn full_journey_register_verify_login_and_use_the_api() {
     let (status, tx) = c.post("/api/transactions", json!({ "title": "Coffee beans", "amount": "12.50", "date": "2026-11-15", "expense": true })).await;
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(tx["amount"], "-12.50");
-    c.post("/api/transactions", json!({ "title": "Salary", "amount": "3000", "date": "2026-11-01" })).await;
+    c.post(
+        "/api/transactions",
+        json!({ "title": "Salary", "amount": "3000", "date": "2026-11-01" }),
+    )
+    .await;
 
     let (_, list) = c.get("/api/transactions").await;
     assert_eq!(list.as_array().unwrap().len(), 2);
     let (_, found) = c.get("/api/transactions?q=coff").await;
-    assert_eq!(found.as_array().unwrap().len(), 1, "prefix full-text search");
+    assert_eq!(
+        found.as_array().unwrap().len(),
+        1,
+        "prefix full-text search"
+    );
     let (_, accounts) = c.get("/api/accounts").await;
     assert_eq!(accounts[0]["balance"], "2987.50");
 
     let id = tx["id"].as_i64().unwrap();
-    assert_eq!(c.send(Method::DELETE, &format!("/api/transactions/{id}"), None).await.0, StatusCode::NO_CONTENT);
-    assert_eq!(c.send(Method::DELETE, &format!("/api/transactions/{id}"), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        c.send(Method::DELETE, &format!("/api/transactions/{id}"), None)
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        c.send(Method::DELETE, &format!("/api/transactions/{id}"), None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
 
     assert_eq!(c.post("/api/logout", json!({})).await.0, StatusCode::OK);
     assert_eq!(c.get("/api/me").await.0, StatusCode::UNAUTHORIZED);
@@ -134,13 +219,38 @@ async fn full_journey_register_verify_login_and_use_the_api() {
 async fn login_needs_a_verified_email_and_never_reveals_which_part_was_wrong() {
     let h = harness("verified");
     let mut c = Client::new(&h.app);
-    c.post("/api/register", json!({ "email": EMAIL, "password": PASSWORD })).await;
-    let (status, body) = c.post("/api/login", json!({ "email": EMAIL, "password": PASSWORD })).await;
-    assert_eq!((status, &body["error"]), (StatusCode::FORBIDDEN, &json!("email_not_verified")));
+    c.post(
+        "/api/register",
+        json!({ "email": EMAIL, "password": PASSWORD }),
+    )
+    .await;
+    let (status, body) = c
+        .post(
+            "/api/login",
+            json!({ "email": EMAIL, "password": PASSWORD }),
+        )
+        .await;
+    assert_eq!(
+        (status, &body["error"]),
+        (StatusCode::FORBIDDEN, &json!("email_not_verified"))
+    );
 
-    let wrong_password = c.post("/api/login", json!({ "email": EMAIL, "password": "not the password" })).await;
-    let unknown_email = c.post("/api/login", json!({ "email": "nobody@example.org", "password": "whatever it is" })).await;
-    assert_eq!(wrong_password, unknown_email, "identical status and body: no account enumeration");
+    let wrong_password = c
+        .post(
+            "/api/login",
+            json!({ "email": EMAIL, "password": "not the password" }),
+        )
+        .await;
+    let unknown_email = c
+        .post(
+            "/api/login",
+            json!({ "email": "nobody@example.org", "password": "whatever it is" }),
+        )
+        .await;
+    assert_eq!(
+        wrong_password, unknown_email,
+        "identical status and body: no account enumeration"
+    );
     assert_eq!(wrong_password.0, StatusCode::UNAUTHORIZED);
 }
 
@@ -151,15 +261,60 @@ async fn verification_links_work_once_and_duplicates_are_refused() {
     register_and_verify(&h, &mut c, EMAIL).await;
     let token = {
         // Register a second account so we have a fresh link to reuse.
-        c.post("/api/register", json!({ "email": "b@example.org", "password": PASSWORD })).await;
+        c.post(
+            "/api/register",
+            json!({ "email": "b@example.org", "password": PASSWORD }),
+        )
+        .await;
         let body = h.mailer.sent.lock().unwrap().last().unwrap().body.clone();
-        body.split("token=").nth(1).unwrap().split_whitespace().next().unwrap().to_string()
+        body.split("token=")
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .to_string()
     };
-    assert_eq!(c.post("/api/verify-email", json!({ "token": token })).await.0, StatusCode::OK);
-    assert_eq!(c.post("/api/verify-email", json!({ "token": token })).await.0, StatusCode::BAD_REQUEST, "second use fails");
-    assert_eq!(c.post("/api/register", json!({ "email": " ADA@example.org ", "password": PASSWORD })).await.0, StatusCode::CONFLICT);
-    assert_eq!(c.post("/api/register", json!({ "email": "nonsense", "password": PASSWORD })).await.0, StatusCode::BAD_REQUEST);
-    assert_eq!(c.post("/api/register", json!({ "email": "c@example.org", "password": "short" })).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        c.post("/api/verify-email", json!({ "token": token }))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        c.post("/api/verify-email", json!({ "token": token }))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST,
+        "second use fails"
+    );
+    assert_eq!(
+        c.post(
+            "/api/register",
+            json!({ "email": " ADA@example.org ", "password": PASSWORD })
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        c.post(
+            "/api/register",
+            json!({ "email": "nonsense", "password": PASSWORD })
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        c.post(
+            "/api/register",
+            json!({ "email": "c@example.org", "password": "short" })
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
 }
 
 #[tokio::test]
@@ -188,29 +343,73 @@ async fn two_factor_setup_login_and_replay_protection() {
     let (status, setup) = c.post("/api/totp/setup", json!({})).await;
     assert_eq!(status, StatusCode::OK);
     let secret = setup["secret"].as_str().unwrap().to_string();
-    assert!(setup["otpauth_uri"].as_str().unwrap().starts_with("otpauth://totp/Walnut:ada%40example.org?secret="));
+    assert!(
+        setup["otpauth_uri"]
+            .as_str()
+            .unwrap()
+            .starts_with("otpauth://totp/Walnut:ada%40example.org?secret=")
+    );
     let now = h.clock.load(Ordering::SeqCst);
 
     // Enabling needs a correct code, which proves the user really scanned the secret.
-    assert_eq!(c.post("/api/totp/enable", json!({ "code": "000000" })).await.0, StatusCode::BAD_REQUEST);
-    assert_eq!(c.post("/api/totp/enable", json!({ "code": code_for(&secret, now) })).await.0, StatusCode::OK);
-    assert_eq!(c.post("/api/totp/setup", json!({})).await.0, StatusCode::CONFLICT);
+    assert_eq!(
+        c.post("/api/totp/enable", json!({ "code": "000000" }))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        c.post(
+            "/api/totp/enable",
+            json!({ "code": code_for(&secret, now) })
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        c.post("/api/totp/setup", json!({})).await.0,
+        StatusCode::CONFLICT
+    );
     c.post("/api/logout", json!({})).await;
 
     // From now on a password alone is not enough.
-    let (status, body) = c.post("/api/login", json!({ "email": EMAIL, "password": PASSWORD })).await;
-    assert_eq!((status, &body["error"]), (StatusCode::UNAUTHORIZED, &json!("totp_required")));
+    let (status, body) = c
+        .post(
+            "/api/login",
+            json!({ "email": EMAIL, "password": PASSWORD }),
+        )
+        .await;
+    assert_eq!(
+        (status, &body["error"]),
+        (StatusCode::UNAUTHORIZED, &json!("totp_required"))
+    );
 
     // The step used to enable 2FA is burnt, so the same code cannot be replayed...
-    let replay = c.post("/api/login", json!({ "email": EMAIL, "password": PASSWORD, "code": code_for(&secret, now) })).await;
+    let replay = c
+        .post(
+            "/api/login",
+            json!({ "email": EMAIL, "password": PASSWORD, "code": code_for(&secret, now) }),
+        )
+        .await;
     assert_eq!(replay.1["error"], "invalid_totp");
     // ...but the next 30-second code works.
     h.clock.fetch_add(30, Ordering::SeqCst);
-    let ok = c.post("/api/login", json!({ "email": EMAIL, "password": PASSWORD, "code": code_for(&secret, now + 30) })).await;
+    let ok = c
+        .post(
+            "/api/login",
+            json!({ "email": EMAIL, "password": PASSWORD, "code": code_for(&secret, now + 30) }),
+        )
+        .await;
     assert_eq!(ok.0, StatusCode::OK);
     c.post("/api/logout", json!({})).await;
     // Using that same code again is refused.
-    let again = c.post("/api/login", json!({ "email": EMAIL, "password": PASSWORD, "code": code_for(&secret, now + 30) })).await;
+    let again = c
+        .post(
+            "/api/login",
+            json!({ "email": EMAIL, "password": PASSWORD, "code": code_for(&secret, now + 30) }),
+        )
+        .await;
     assert_eq!(again.0, StatusCode::UNAUTHORIZED);
 }
 
@@ -224,11 +423,27 @@ async fn every_user_has_a_private_database() {
     login(&mut b, "b@example.org").await;
 
     let (_, tx) = a.post("/api/transactions", json!({ "title": "Secret gift", "amount": "99", "date": "2026-11-10", "expense": true })).await;
-    assert_eq!(a.get("/api/transactions").await.1.as_array().unwrap().len(), 1);
-    assert_eq!(b.get("/api/transactions").await.1.as_array().unwrap().len(), 0, "B sees nothing of A's data");
+    assert_eq!(
+        a.get("/api/transactions").await.1.as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(
+        b.get("/api/transactions").await.1.as_array().unwrap().len(),
+        0,
+        "B sees nothing of A's data"
+    );
     let id = tx["id"].as_i64().unwrap();
-    assert_eq!(b.send(Method::DELETE, &format!("/api/transactions/{id}"), None).await.0, StatusCode::NOT_FOUND);
-    assert_eq!(a.get("/api/transactions").await.1.as_array().unwrap().len(), 1, "and cannot delete it");
+    assert_eq!(
+        b.send(Method::DELETE, &format!("/api/transactions/{id}"), None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        a.get("/api/transactions").await.1.as_array().unwrap().len(),
+        1,
+        "and cannot delete it"
+    );
 }
 
 #[tokio::test]
@@ -237,12 +452,31 @@ async fn bad_input_is_reported_field_by_field() {
     let mut c = Client::new(&h.app);
     register_and_verify(&h, &mut c, EMAIL).await;
     login(&mut c, EMAIL).await;
-    let (status, body) = c.post("/api/transactions", json!({ "title": "  ", "amount": "12.345", "date": "yesterday" })).await;
+    let (status, body) = c
+        .post(
+            "/api/transactions",
+            json!({ "title": "  ", "amount": "12.345", "date": "yesterday" }),
+        )
+        .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    let fields: Vec<&str> = body["fields"].as_array().unwrap().iter().map(|f| f["field"].as_str().unwrap()).collect();
-    assert!(fields.contains(&"title") && fields.contains(&"amount") && fields.contains(&"date"), "{body}");
+    let fields: Vec<&str> = body["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["field"].as_str().unwrap())
+        .collect();
+    assert!(
+        fields.contains(&"title") && fields.contains(&"amount") && fields.contains(&"date"),
+        "{body}"
+    );
     // Malformed JSON never reaches the handler.
-    let (status, _) = c.send(Method::POST, "/api/transactions", Some(json!("just a string"))).await;
+    let (status, _) = c
+        .send(
+            Method::POST,
+            "/api/transactions",
+            Some(json!("just a string")),
+        )
+        .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
@@ -254,11 +488,41 @@ async fn list_limit_is_clamped_to_a_sane_range() {
     register_and_verify(&h, &mut c, EMAIL).await;
     login(&mut c, EMAIL).await;
     for i in 1..=3 {
-        c.post("/api/transactions", json!({ "title": format!("Item {i}"), "amount": "1", "date": "2026-11-10" })).await;
+        c.post(
+            "/api/transactions",
+            json!({ "title": format!("Item {i}"), "amount": "1", "date": "2026-11-10" }),
+        )
+        .await;
     }
-    assert_eq!(c.get("/api/transactions?limit=2").await.1.as_array().unwrap().len(), 2);
-    assert_eq!(c.get("/api/transactions?limit=0").await.1.as_array().unwrap().len(), 1, "0 is raised to 1");
-    assert_eq!(c.get("/api/transactions?limit=99999").await.1.as_array().unwrap().len(), 3, "huge limits are capped at 500");
+    assert_eq!(
+        c.get("/api/transactions?limit=2")
+            .await
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        c.get("/api/transactions?limit=0")
+            .await
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "0 is raised to 1"
+    );
+    assert_eq!(
+        c.get("/api/transactions?limit=99999")
+            .await
+            .1
+            .as_array()
+            .unwrap()
+            .len(),
+        3,
+        "huge limits are capped at 500"
+    );
 }
 // ANCHOR_END: limit_test
 #[tokio::test]
@@ -484,7 +748,13 @@ async fn v1_pagination_and_invalid_filters_are_bounded_and_reported() {
     })).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(invalid_amount["error"], "validation_failed");
-    assert!(invalid_amount["fields"].as_array().unwrap().iter().any(|field| field["field"] == "amount"));
+    assert!(
+        invalid_amount["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|field| field["field"] == "amount")
+    );
 }
 
 #[tokio::test]
@@ -533,4 +803,97 @@ async fn v1_patch_preserves_unedited_schedule_and_rejects_single_transfer_leg_ed
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(error["error"], "transfer_update_not_supported");
+}
+
+#[tokio::test]
+async fn v1_transaction_create_and_account_move_follow_currency_and_date_rules() {
+    let h = harness("v1-create-move-rules");
+    let mut c = Client::new(&h.app);
+    register_and_verify(&h, &mut c, EMAIL).await;
+    login(&mut c, EMAIL).await;
+
+    // New accounts can change currency before they hold transactions.
+    let (status, eur_account) = c
+        .post(
+            "/api/v1/accounts",
+            json!({
+                "name": "Euro wallet", "kind": "cash", "currency": "EUR", "opening_balance": "0.00"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let eur_id = eur_account["id"].as_i64().unwrap();
+    let (status, same_currency_account) = c
+        .post(
+            "/api/v1/accounts",
+            json!({
+                "name": "Euro reserve", "kind": "cash", "currency": "EUR", "opening_balance": "0.00"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let same_currency_id = same_currency_account["id"].as_i64().unwrap();
+    let (status, usd_account) = c
+        .post(
+            "/api/v1/accounts",
+            json!({
+                "name": "USD wallet", "kind": "cash", "currency": "USD", "opening_balance": "0.00"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let usd_id = usd_account["id"].as_i64().unwrap();
+
+    // A date after the server's injected clock yields upcoming status, and flow normalizes sign.
+    let (status, future) = c
+        .post(
+            "/api/v1/transactions",
+            json!({
+                "account_id": eur_id, "title": "Future income", "amount": "25.00",
+                "flow": "income", "date": "2026-11-20"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(future["amount"], "25.00");
+    assert_eq!(future["currency"], "EUR");
+    assert_eq!(future["status"], "upcoming");
+    let id = future["id"].as_i64().unwrap();
+
+    // Same-currency movement keeps the amount; changing currency requires the client
+    // to supply an explicit replacement amount so the server never guesses an FX rate.
+    let (status, moved) = c
+        .patch(
+            &format!("/api/v1/transactions/{id}"),
+            json!({
+                "account_id": same_currency_id
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(moved["amount"], "25.00");
+
+    let (status, moved) = c
+        .patch(
+            &format!("/api/v1/transactions/{id}"),
+            json!({
+                "account_id": usd_id
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(moved["error"], "amount_required_for_currency_change");
+
+    let (status, moved) = c
+        .patch(
+            &format!("/api/v1/transactions/{id}"),
+            json!({
+                "account_id": usd_id, "amount": "30.00"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(moved["currency"], "USD");
+    assert_eq!(moved["amount"], "30.00");
+    assert_eq!(moved["status"], "upcoming");
 }

@@ -45,7 +45,12 @@ impl RateTable {
     pub fn new(base: Currency) -> RateTable {
         let mut rates = BTreeMap::new();
         rates.insert(base, Decimal::ONE);
-        RateTable { base, rates, fetched_at: None, next_update: None }
+        RateTable {
+            base,
+            rates,
+            fetched_at: None,
+            next_update: None,
+        }
     }
 
     /// Builder-style insert, handy in tests and demos.
@@ -103,9 +108,10 @@ impl RateTable {
     }
 
     pub fn convert(&self, money: Money, to: Currency, mode: Rounding) -> Result<Money, RateError> {
-        let rate = self
-            .rate(money.currency(), to)
-            .ok_or(RateError::NoRate { from: money.currency(), to })?;
+        let rate = self.rate(money.currency(), to).ok_or(RateError::NoRate {
+            from: money.currency(),
+            to,
+        })?;
         Ok(money.convert(to, rate, mode)?)
     }
 
@@ -144,16 +150,25 @@ fn decimal_from_f64(x: f64) -> Option<Decimal> {
 impl RateTable {
     pub fn from_response(resp: ApiResponse) -> Result<RateTable, RateError> {
         if resp.result != "success" {
-            return Err(RateError::Api(resp.error_type.unwrap_or_else(|| resp.result.clone())));
+            return Err(RateError::Api(
+                resp.error_type.unwrap_or_else(|| resp.result.clone()),
+            ));
         }
-        let base_code = resp.base_code.ok_or_else(|| RateError::Malformed("missing base_code".into()))?;
-        let base = Currency::from_code(&base_code).map_err(|e| RateError::Malformed(e.to_string()))?;
-        let raw = resp.rates.ok_or_else(|| RateError::Malformed("missing rates".into()))?;
+        let base_code = resp
+            .base_code
+            .ok_or_else(|| RateError::Malformed("missing base_code".into()))?;
+        let base =
+            Currency::from_code(&base_code).map_err(|e| RateError::Malformed(e.to_string()))?;
+        let raw = resp
+            .rates
+            .ok_or_else(|| RateError::Malformed("missing rates".into()))?;
 
         let mut table = RateTable::new(base);
         for (code, value) in raw {
             // The service lists ~160 currencies; we keep only the ones Walnut supports.
-            if let (Ok(currency), Some(rate)) = (Currency::from_code(&code), decimal_from_f64(value)) {
+            if let (Ok(currency), Some(rate)) =
+                (Currency::from_code(&code), decimal_from_f64(value))
+            {
                 table.rates.insert(currency, rate);
             }
         }
@@ -207,7 +222,10 @@ mod http {
 
         /// Point the client somewhere else (a local test server, a mirror).
         pub fn with_base_url(url: &str) -> Self {
-            ExchangeRateApi { base_url: url.trim_end_matches('/').to_string(), agent: ureq::Agent::new_with_defaults() }
+            ExchangeRateApi {
+                base_url: url.trim_end_matches('/').to_string(),
+                agent: ureq::Agent::new_with_defaults(),
+            }
         }
     }
 
@@ -215,6 +233,16 @@ mod http {
         fn default() -> Self {
             Self::new()
         }
+    }
+
+    pub(super) fn parse_http_response(status: u16, body: &str) -> Result<RateTable, RateError> {
+        if status == 429 {
+            return Err(RateError::RateLimited);
+        }
+        if !(200..300).contains(&status) {
+            return Err(RateError::Http(format!("HTTP status {status}")));
+        }
+        RateTable::from_json(body)
     }
 
     impl RateProvider for ExchangeRateApi {
@@ -225,11 +253,12 @@ mod http {
                 Err(ureq::Error::StatusCode(429)) => return Err(RateError::RateLimited),
                 Err(e) => return Err(RateError::Http(e.to_string())),
             };
-            let body: ApiResponse = response
+            let status = response.status().as_u16();
+            let body = response
                 .into_body()
-                .read_json()
+                .read_to_string()
                 .map_err(|e| RateError::Malformed(e.to_string()))?;
-            RateTable::from_response(body)
+            parse_http_response(status, &body)
         }
     }
 }
@@ -274,14 +303,21 @@ mod tests {
         let usd = Money::from_minor(10_000, Currency::USD);
         let yen = t.convert(usd, Currency::JPY, Rounding::HalfUp).unwrap();
         assert_eq!(yen.minor(), 14_950);
-        assert!(matches!(t.convert(usd, Currency::INR, Rounding::HalfUp), Err(RateError::NoRate { .. })));
+        assert!(matches!(
+            t.convert(usd, Currency::INR, Rounding::HalfUp),
+            Err(RateError::NoRate { .. })
+        ));
     }
 
     #[test]
     fn api_errors_are_reported() {
-        let err = RateTable::from_json(r#"{"result":"error","error-type":"unsupported-code"}"#).unwrap_err();
+        let err = RateTable::from_json(r#"{"result":"error","error-type":"unsupported-code"}"#)
+            .unwrap_err();
         assert_eq!(err, RateError::Api("unsupported-code".into()));
-        assert!(matches!(RateTable::from_json("not json"), Err(RateError::Malformed(_))));
+        assert!(matches!(
+            RateTable::from_json("not json"),
+            Err(RateError::Malformed(_))
+        ));
     }
 
     #[test]
@@ -296,18 +332,27 @@ mod tests {
 
     #[cfg(feature = "http")]
     #[test]
-    fn live_api_fetches_real_rates() {
-        let api = ExchangeRateApi::new();
-        match api.latest(Currency::USD) {
-            Ok(table) => {
-                assert_eq!(table.base(), Currency::USD);
-                assert!(table.rate(Currency::USD, Currency::EUR).is_some());
-                assert!(table.rate(Currency::USD, Currency::INR).is_some());
-            }
-            Err(RateError::RateLimited) => {
-                // Rate limited in CI/sandbox is acceptable
-            }
-            Err(e) => panic!("Live API test failed: {e}"),
-        }
+    fn http_response_parser_handles_success_and_bad_payloads() {
+        let table = http::parse_http_response(200, SAMPLE).unwrap();
+        assert_eq!(table.base(), Currency::USD);
+        assert_eq!(table.rate(Currency::USD, Currency::EUR), Some(dec!(0.919)));
+        assert_eq!(table.rate(Currency::USD, Currency::INR), None);
+        assert!(matches!(
+            http::parse_http_response(200, "not json"),
+            Err(RateError::Malformed(_))
+        ));
+    }
+
+    #[cfg(feature = "http")]
+    #[test]
+    fn http_provider_maps_rate_limit_responses() {
+        assert_eq!(
+            http::parse_http_response(429, ""),
+            Err(RateError::RateLimited)
+        );
+        assert_eq!(
+            http::parse_http_response(503, ""),
+            Err(RateError::Http("HTTP status 503".into()))
+        );
     }
 }

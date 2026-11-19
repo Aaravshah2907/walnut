@@ -7,7 +7,7 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 ## Current baseline
 
 - Resume baseline for this work: `a319746` — `test(web): reconcile contract and expand regression coverage`.
-- Current tagged checkpoint: `fe68a05` — `fix(server): reject nonpositive v1 transaction ids` (`walnut-web-v1-id-validation-2026-11-19`).
+- Current tagged checkpoint: `1b0d954` — `docs: refresh project checkpoint in status tracker` (`walnut-status-checkpoint-2026-11-19`).
 - Pre-integration reference: `walnut-pre-web-integration-2026-11-19` → `119c90bc2b99d5bf7fbb0c1c21949ac0b3282b7c`.
 - The downloaded comparison project is a divergent source snapshot without Git metadata. It is not a replacement for this repository's newer core/TUI work.
 - Detailed codebase review: [`CODEBASE_COMPARISON_REPORT.md`](CODEBASE_COMPARISON_REPORT.md).
@@ -17,7 +17,7 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 
 Latest web milestone checks:
 
-- `cargo test -p walnut-server --offline` — passed: 7 unit tests and 14 API tests.
+- `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API tests, including validation of the published OpenAPI JSON document.
 - `cargo test -p walnut-core --features http --offline` — passed: 51 tests, including deterministic HTTP response parsing and status mapping.
 - `cargo check --workspace --all-targets --offline` — passed.
 - `cargo test --workspace --offline` — core, Diesel, server, SQLite, and TUI library suites passed; six `walnut-tui/tests/app_flow.rs` tests failed. Four attempt writes under the home config directory and hit sandbox `Operation not permitted`; two depend on persisted config state and have UI assertions that fail. Keep these tests intact and isolate their configuration in a future TUI test-isolation task.
@@ -79,7 +79,7 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 - [x] 1.6 — Document PATCH omission and explicit-null behavior for category and parent IDs.
 - [x] 1.7 — Document account currency update restrictions and cross-currency transaction move amount requirement.
 - [x] 1.8 — Clarify category resource flows (`expense`, `income`, `investment`, `transfer`) versus transaction filter flows (`expense`, `income`).
-- [ ] 1.9 — Add an API schema or request/response fixtures from the reconciled contract.
+- [x] 1.9 — Add `crates/walnut-server/openapi-v1.json` and a regression test checking document validity, route coverage, and string money representation.
 - [x] 1.10 — Update `WEB_API_CONTRACT.md` and this tracker together.
 
 ### 2. Strengthen API behavior coverage

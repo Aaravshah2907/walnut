@@ -1,0 +1,119 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Walnut Financial API",
+    "version": "1.0.0",
+    "description": "Authenticated financial resources. Monetary values are decimal strings; session authentication uses the HttpOnly walnut_session cookie."
+  },
+  "servers": [{ "url": "/api/v1" }],
+  "security": [{ "sessionCookie": [] }],
+  "paths": {
+    "/accounts": {
+      "get": {
+        "summary": "List accounts",
+        "parameters": [
+          { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/Offset" },
+          { "name": "include_archived", "in": "query", "schema": { "type": "boolean", "default": false } }
+        ],
+        "responses": { "200": { "description": "Account page", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountPage" } } } }, "401": { "$ref": "#/components/responses/Error" } }
+      },
+      "post": {
+        "summary": "Create account",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewAccount" } } } },
+        "responses": { "201": { "description": "Created account", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Account" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/accounts/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "patch": {
+        "summary": "Update account or archive state",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PatchAccount" } } } },
+        "responses": { "200": { "description": "Updated account", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Account" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/categories": {
+      "get": {
+        "summary": "List categories",
+        "parameters": [
+          { "$ref": "#/components/parameters/Limit" },
+          { "$ref": "#/components/parameters/Offset" },
+          { "name": "flow", "in": "query", "schema": { "type": "string", "enum": ["expense", "income", "investment", "transfer"] } }
+        ],
+        "responses": { "200": { "description": "Category page", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryPage" } } } }, "401": { "$ref": "#/components/responses/Error" } }
+      },
+      "post": {
+        "summary": "Create category",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewCategory" } } } },
+        "responses": { "201": { "description": "Created category", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Category" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/categories/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "patch": {
+        "summary": "Update category",
+        "description": "Omitted parent_id preserves the parent; explicit null clears it.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PatchCategory" } } } },
+        "responses": { "200": { "description": "Updated category", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Category" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/transactions": {
+      "get": {
+        "summary": "List and filter transactions",
+        "parameters": [
+          { "$ref": "#/components/parameters/Limit" }, { "$ref": "#/components/parameters/Offset" },
+          { "name": "from", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "to", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "account_id", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "category_id", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "kind", "in": "query", "schema": { "type": "string", "enum": ["normal", "subscription", "repeating", "borrowed", "lent", "transfer"] } },
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["paid", "upcoming"] } },
+          { "name": "flow", "in": "query", "schema": { "type": "string", "enum": ["expense", "income"] } },
+          { "name": "q", "in": "query", "schema": { "type": "string", "maxLength": 200 } }
+        ],
+        "responses": { "200": { "description": "Transaction page", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransactionPage" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" } }
+      },
+      "post": {
+        "summary": "Create a normal transaction",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewTransaction" } } } },
+        "responses": { "201": { "description": "Created transaction", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transaction" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "422": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/transactions/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "get": { "summary": "Read transaction", "responses": { "200": { "description": "Transaction", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transaction" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } } },
+      "patch": {
+        "summary": "Update transaction",
+        "description": "Omitted fields are preserved. Explicit null clears category_id. Transfer edits are rejected until an atomic paired transfer operation is available.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PatchTransaction" } } } },
+        "responses": { "200": { "description": "Updated transaction", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transaction" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" }, "422": { "$ref": "#/components/responses/Error" } }
+      },
+      "delete": { "summary": "Delete transaction", "responses": { "204": { "description": "Deleted" }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } } }
+    }
+  },
+  "components": {
+    "securitySchemes": { "sessionCookie": { "type": "apiKey", "in": "cookie", "name": "walnut_session" } },
+    "parameters": {
+      "Id": { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } },
+      "Limit": { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 } },
+      "Offset": { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 1000000, "default": 0 } }
+    },
+    "responses": { "Error": { "description": "Structured API error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } } },
+    "schemas": {
+      "Error": { "type": "object", "required": ["error", "message"], "properties": { "error": { "type": "string" }, "message": { "type": "string" }, "fields": { "type": "array", "items": { "type": "object", "required": ["field", "code", "message"], "properties": { "field": { "type": "string" }, "code": { "type": "string" }, "message": { "type": "string" } } } } } },
+      "PageInfo": { "type": "object", "required": ["limit", "offset", "has_more"], "properties": { "limit": { "type": "integer" }, "offset": { "type": "integer" }, "has_more": { "type": "boolean" } } },
+      "Account": { "type": "object", "required": ["id", "name", "kind", "currency", "opening_balance", "balance", "archived"], "properties": { "id": { "type": "integer", "minimum": 1 }, "name": { "type": "string" }, "kind": { "type": "string" }, "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }, "opening_balance": { "type": "string" }, "balance": { "type": "string" }, "archived": { "type": "boolean" } } },
+      "Category": { "type": "object", "required": ["id", "name", "parent_id", "flow", "icon", "color"], "properties": { "id": { "type": "integer", "minimum": 1 }, "name": { "type": "string" }, "parent_id": { "type": ["integer", "null"] }, "flow": { "type": "string", "enum": ["expense", "income", "investment", "transfer"] }, "icon": { "type": "object", "required": ["emoji", "nerd", "symbol"], "properties": { "emoji": { "type": "string" }, "nerd": { "type": "string", "maxLength": 1 }, "symbol": { "type": "string", "maxLength": 1 } } }, "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" } } },
+      "Transaction": { "type": "object", "required": ["id", "account_id", "category_id", "title", "note", "amount", "currency", "date", "kind", "status", "rate_to_base", "recurrence", "tags", "goal_id"], "properties": { "id": { "type": "integer", "minimum": 1 }, "account_id": { "type": "integer", "minimum": 1 }, "category_id": { "type": ["integer", "null"] }, "title": { "type": "string" }, "note": { "type": "string" }, "amount": { "type": "string" }, "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }, "date": { "type": "string", "format": "date" }, "kind": { "type": "string" }, "status": { "type": "string", "enum": ["paid", "upcoming"] }, "rate_to_base": { "type": ["string", "null"] }, "recurrence": { "type": ["object", "null"] }, "tags": { "type": "array", "items": { "type": "string" } }, "goal_id": { "type": ["integer", "null"] } } },
+      "NewAccount": { "type": "object", "required": ["name", "kind", "currency", "opening_balance"], "properties": { "name": { "type": "string" }, "kind": { "type": "string" }, "currency": { "type": "string" }, "opening_balance": { "type": "string" } } },
+      "PatchAccount": { "type": "object", "properties": { "name": { "type": "string" }, "kind": { "type": "string" }, "currency": { "type": "string" }, "opening_balance": { "type": "string" }, "archived": { "type": "boolean" } } },
+      "NewCategory": { "type": "object", "required": ["name", "flow", "icon", "color"], "properties": { "name": { "type": "string" }, "flow": { "type": "string", "enum": ["expense", "income", "investment", "transfer"] }, "parent_id": { "type": ["integer", "null"] }, "icon": { "$ref": "#/components/schemas/Category/properties/icon" }, "color": { "type": "string" } } },
+      "PatchCategory": { "type": "object", "properties": { "name": { "type": "string" }, "flow": { "type": "string" }, "parent_id": { "type": ["integer", "null"] }, "icon": { "$ref": "#/components/schemas/Category/properties/icon" }, "color": { "type": "string" } } },
+      "NewTransaction": { "type": "object", "required": ["account_id", "title", "amount", "flow", "date"], "properties": { "account_id": { "type": "integer", "minimum": 1 }, "category_id": { "type": ["integer", "null"] }, "title": { "type": "string" }, "note": { "type": ["string", "null"] }, "amount": { "type": "string" }, "flow": { "type": "string", "enum": ["expense", "income"] }, "date": { "type": "string", "format": "date" } } },
+      "PatchTransaction": { "type": "object", "properties": { "account_id": { "type": "integer", "minimum": 1 }, "category_id": { "type": ["integer", "null"] }, "title": { "type": "string" }, "note": { "type": "string" }, "amount": { "type": "string" }, "flow": { "type": "string", "enum": ["expense", "income"] }, "date": { "type": "string", "format": "date" } } },
+      "AccountPage": { "type": "object", "required": ["data", "page"], "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } }, "page": { "$ref": "#/components/schemas/PageInfo" } } },
+      "CategoryPage": { "type": "object", "required": ["data", "page"], "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Category" } }, "page": { "$ref": "#/components/schemas/PageInfo" } } },
+      "TransactionPage": { "type": "object", "required": ["data", "page"], "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Transaction" } }, "page": { "$ref": "#/components/schemas/PageInfo" } } }
+    }
+  }
+}

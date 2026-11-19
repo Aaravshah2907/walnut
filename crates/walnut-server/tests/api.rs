@@ -25,6 +25,34 @@ struct Harness {
     _dir: std::path::PathBuf,
 }
 
+#[test]
+fn published_openapi_schema_tracks_the_v1_surface_and_money_representation() {
+    let schema: Value = serde_json::from_str(include_str!("../openapi-v1.json"))
+        .expect("OpenAPI document must be valid JSON");
+    assert_eq!(schema["openapi"], "3.1.0");
+    for path in [
+        "/accounts",
+        "/accounts/{id}",
+        "/categories",
+        "/categories/{id}",
+        "/transactions",
+        "/transactions/{id}",
+    ] {
+        assert!(schema["paths"][path].is_object(), "missing path {path}");
+    }
+    assert_eq!(
+        schema["components"]["schemas"]["NewTransaction"]["properties"]["amount"]["type"],
+        "string"
+    );
+    assert!(
+        schema["components"]["schemas"]["Transaction"]["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|field| field == "rate_to_base")
+    );
+}
+
 fn harness(name: &str) -> Harness {
     let dir =
         std::env::temp_dir().join(format!("walnut-server-test-{name}-{}", std::process::id()));
@@ -1111,4 +1139,109 @@ async fn v1_pagination_edges_and_user_data_isolation_hold() {
         1,
         "another user's create must not enter the owner's ledger"
     );
+}
+
+#[tokio::test]
+async fn v1_resource_errors_have_stable_codes_and_http_statuses() {
+    let h = harness("v1-stable-errors");
+    let mut c = Client::new(&h.app);
+    register_and_verify(&h, &mut c, EMAIL).await;
+    login(&mut c, EMAIL).await;
+
+    let invalid_account_requests = [
+        (
+            json!({ "name": "x", "kind": "unknown", "currency": "USD", "opening_balance": "0" }),
+            "invalid_account_kind",
+        ),
+        (
+            json!({ "name": "x", "kind": "cash", "currency": "ZZZ", "opening_balance": "0" }),
+            "invalid_currency",
+        ),
+        (
+            json!({ "name": "x", "kind": "cash", "currency": "USD", "opening_balance": "abc" }),
+            "invalid_amount",
+        ),
+        (
+            json!({ "name": " ", "kind": "cash", "currency": "USD", "opening_balance": "0" }),
+            "invalid_field",
+        ),
+    ];
+    for (body, error_code) in invalid_account_requests {
+        let (status, body) = c.post("/api/v1/accounts", body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "error={error_code}");
+        assert_eq!(body["error"], error_code);
+        assert!(body["message"].is_string());
+    }
+
+    let (status, account) = c
+        .post(
+            "/api/v1/accounts",
+            json!({ "name": "Wallet", "kind": "cash", "currency": "USD", "opening_balance": "0" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let account_id = account["id"].as_i64().unwrap();
+    let (status, error) = c
+        .patch(
+            &format!("/api/v1/accounts/{account_id}"),
+            json!({ "currency": "EUR" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["error"], "opening_balance_required");
+
+    let (status, bad_flow) = c
+        .post(
+            "/api/v1/categories",
+            json!({
+                "name": "Bad flow", "flow": "mystery",
+                "icon": { "emoji": "x", "nerd": "x", "symbol": "x" }, "color": "#123456"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(bad_flow["error"], "invalid_flow");
+    let (status, bad_color) = c
+        .post(
+            "/api/v1/categories",
+            json!({
+                "name": "Bad color", "flow": "expense",
+                "icon": { "emoji": "x", "nerd": "x", "symbol": "x" }, "color": "red"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(bad_color["error"], "invalid_color");
+
+    let create = |flow: &str| {
+        json!({
+            "account_id": account_id, "title": "Valid title", "amount": "2.00",
+            "flow": flow, "date": "2026-11-10"
+        })
+    };
+    let (status, bad_create_flow) = c.post("/api/v1/transactions", create("other")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(bad_create_flow["error"], "invalid_flow");
+    let (status, tx) = c.post("/api/v1/transactions", create("expense")).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = tx["id"].as_i64().unwrap();
+    let (status, bad_patch_flow) = c
+        .patch(
+            &format!("/api/v1/transactions/{id}"),
+            json!({ "flow": "other" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(bad_patch_flow["error"], "invalid_flow");
+
+    for (method, path) in [
+        (Method::GET, "/api/v1/transactions/99999"),
+        (Method::PATCH, "/api/v1/transactions/99999"),
+        (Method::DELETE, "/api/v1/transactions/99999"),
+    ] {
+        let body = (method == Method::PATCH).then(|| json!({ "title": "missing" }));
+        let (status, error) = c.send(method, path, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(error["error"], "not_found");
+    }
 }

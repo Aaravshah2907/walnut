@@ -7,7 +7,7 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 ## Current baseline
 
 - Resume baseline for this work: `a319746` — `test(web): reconcile contract and expand regression coverage`.
-- Current tagged checkpoint: `1b0d954` — `docs: refresh project checkpoint in status tracker` (`walnut-status-checkpoint-2026-11-19`).
+- Starting tagged checkpoint for the browser integration: `d4060c4` — `docs(server): publish v1 OpenAPI schema` (`walnut-web-v1-openapi-2026-11-19`).
 - Pre-integration reference: `walnut-pre-web-integration-2026-11-19` → `119c90bc2b99d5bf7fbb0c1c21949ac0b3282b7c`.
 - The downloaded comparison project is a divergent source snapshot without Git metadata. It is not a replacement for this repository's newer core/TUI work.
 - Detailed codebase review: [`CODEBASE_COMPARISON_REPORT.md`](CODEBASE_COMPARISON_REPORT.md).
@@ -18,6 +18,9 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 Latest web milestone checks:
 
 - `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API tests, including validation of the published OpenAPI JSON document.
+- `cargo test --offline` in `extras/walnut-web` — passed: 3 frontend tests for v1 transaction serialization, server error parsing, and paginated transaction decoding.
+- `cargo check --target wasm32-unknown-unknown --offline` in `extras/walnut-web` — passed.
+- `trunk build --offline` in `extras/walnut-web` — passed; generated assets are ignored under `extras/walnut-web/dist`.
 - `cargo test -p walnut-core --features http --offline` — passed: 51 tests, including deterministic HTTP response parsing and status mapping.
 - `cargo check --workspace --all-targets --offline` — passed.
 - `cargo test --workspace --offline` — core, Diesel, server, SQLite, and TUI library suites passed; six `walnut-tui/tests/app_flow.rs` tests failed. Four attempt writes under the home config directory and hit sandbox `Operation not permitted`; two depend on persisted config state and have UI assertions that fail. Keep these tests intact and isolate their configuration in a future TUI test-isolation task.
@@ -98,14 +101,14 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 
 ### 3. Complete the browser authentication experience
 
-- [ ] 3.1 — Bring the Leptos app into this repository as a separate workspace; do not edit the Downloads reference copy.
-- [ ] 3.2 — Add registration form and password validation feedback.
-- [ ] 3.3 — Add email-verification token handling and confirmation state.
-- [ ] 3.4 — Restore session state through `/api/me` on page load.
-- [ ] 3.5 — Add logout and expired-session handling.
-- [ ] 3.6 — Add TOTP setup, QR/URI display, enable confirmation, and login code entry.
-- [ ] 3.7 — Make browser error parsing compatible with the server's stable error shape.
-- [ ] 3.8 — Check keyboard navigation, labels, loading states, and empty/error states.
+- [x] 3.1 — Copy the Leptos client into `extras/walnut-web` as a nested workspace; the Downloads reference copy remains untouched.
+- [x] 3.2 — Add registration UI with browser password length constraints and server validation feedback.
+- [x] 3.3 — Read a verification token from the URL, submit it, and show success/error status.
+- [x] 3.4 — Restore an existing session by calling `/api/me` when the app starts.
+- [ ] 3.5 — Logout is implemented. Still handle a session expiring while the dashboard remains open by returning the user to login after any `401`.
+- [x] 3.6 — Add TOTP setup, display the secret and `otpauth` URI, confirm enablement, and accept a login code.
+- [x] 3.7 — Parse the server's stable `{ error, message, fields? }` response envelope; cover it with a client test.
+- [ ] 3.8 — Add labels, visible empty/error states, and keyboard focus styles. Still add loading/disabled states and verify navigation in a browser.
 
 ### 4. Build web financial workflows on the existing API
 
@@ -160,7 +163,7 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 
 ## Known limitations
 
-- The browser UI has not yet been integrated into this repository; current web work is server/API only.
+- The Leptos browser client is now integrated under `extras/walnut-web`; account/category management and full transaction search/edit/delete workflows remain pending.
 - Authentication uses a development `LogMailer` in the current executable. It is not suitable for production verification email.
 - TOTP secrets are currently stored in the authentication database without encryption at rest.
 - Account/category deletion is not exposed in v1. Account deletion can cascade transaction removal; category deletion can erase classification.

@@ -381,6 +381,17 @@ These are acceptance-test notes, not claims that the listed features already exi
 - [ ] 9.7.6 — Run browser tests without network access and record any platform-specific assumptions.
 - [ ] 9.7.7 — Add a guard that fails the test setup if a fixture resolves to a real Walnut database path.
 
+#### Responsive visual and accessibility checks
+
+- [ ] 9.8.1 — Capture baseline screenshots for login/registration, authenticated shell, transaction list/detail/form, accounts, and categories.
+- [ ] 9.8.2 — Review the screens at 320, 375, 768, 1024, and 1440 CSS-pixel widths; fix overflow and clipped controls.
+- [ ] 9.8.3 — Verify 200% browser zoom and larger system text do not hide actions or break forms/tables.
+- [ ] 9.8.4 — Check all 17 theme palettes for text/control contrast, focus visibility, error/success distinction, and disabled-state clarity.
+- [ ] 9.8.5 — Run keyboard-only checks for navigation, forms, pagination, dialogs, and delete confirmation.
+- [ ] 9.8.6 — Verify labels, accessible names, status announcements, and error association with form fields.
+- [ ] 9.8.7 — Respect reduced-motion preferences and avoid relying on color alone to communicate transaction flow/status.
+- [ ] 9.8.8 — Review screenshot diffs after each shared CSS/token change and update baselines only for intentional visual changes.
+
 ### 10. Add an opt-in no-login browser mode for the TUI's local database
 
 Purpose: let the browser on the same computer view and edit the SQLite file already used by the TUI. This is a separate **local mode**, not an authentication bypass for the hosted/multi-user web app. The local API must stay bound to loopback and must never accept a database path supplied by an HTTP request.
@@ -419,6 +430,23 @@ Purpose: let the browser on the same computer view and edit the SQLite file alre
 - [ ] 11.14 — Run backup/restore against a database edited in local browser mode and verify restored values in the TUI.
 - [ ] 11.15 — In read-only preview mode, assert all write routes are unavailable and the source database remains byte-for-byte/data-equivalent unchanged.
 - [ ] 11.16 — In edit mode, assert create/update/delete use the same file and that the read-only mode cannot be enabled accidentally by a browser request.
+
+### 12. Improve the browser visual system and responsive layout
+
+Keep the app visually consistent with Walnut's selected TUI theme while using web-appropriate navigation, responsive data presentation, and accessible interaction patterns.
+
+- [ ] 12.1 — Review the current login, registration, dashboard, transaction, account, and category screens; record concrete layout inconsistencies before changing shared styles.
+- [ ] 12.2 — Define reusable CSS tokens for spacing, typography, border radius, elevation, focus rings, and semantic colors alongside the existing theme palettes.
+- [ ] 12.3 — Build a responsive authenticated app shell with clear navigation between Dashboard, Transactions, Accounts, Categories, and Settings.
+- [ ] 12.4 — Use a readable transaction table on wide screens and a compact card/list layout on narrow screens without hiding date, amount, account, or status.
+- [ ] 12.5 — Group transaction search and filters into a clear desktop toolbar and a usable narrow-screen control panel; preserve filter state while paging.
+- [ ] 12.6 — Standardize form controls, help text, field-level errors, success notices, loading states, and destructive-action confirmation.
+- [ ] 12.7 — Improve dashboard hierarchy so balances, recent activity, and charts are scannable without competing for attention.
+- [ ] 12.8 — Ensure account/category hierarchy and edit actions remain understandable on touch-sized screens.
+- [ ] 12.9 — Validate contrast and semantic color meaning across every built-in theme; retain explicit text/icons for income, expense, pending, and error states.
+- [ ] 12.10 — Check the responsive layout on current Safari, Firefox, and Chromium-based browsers on macOS, Windows, and Linux.
+- [ ] 12.11 — Keep theme selection persistent per browser and ensure theme changes update controls, dialogs, charts, and focus states consistently.
+- [ ] 12.12 — Review each visual change at representative viewport sizes before merging; keep screenshot changes explainable and intentional.
 
 ## Known limitations
 

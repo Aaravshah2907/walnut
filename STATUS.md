@@ -24,7 +24,7 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 - [x] W7 — Verify the local runner proxies registration to Axum and returns an API response rather than 405.
 - [x] W8 — Run focused CLI/server/web checks, `cargo build --workspace`, and review generated assets.
 - [x] W9 — Update comparison, API contract, status, setup script, and README with implementation boundaries and next milestones.
-- [ ] W10 — Commit and tag this milestone after verification.
+- [x] W10 — Commit `3d70425` and tag it `walnut-web-local-runner-2026-11-19` after verification.
 
 Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown-unknown` Rust target. Run `walnut web` to start the local app (`http://127.0.0.1:8087`) and API (`127.0.0.1:3000`).
 

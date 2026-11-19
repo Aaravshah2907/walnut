@@ -11,8 +11,8 @@ use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use chrono::DateTime;
 use serde::{Deserialize, Serialize};
 use walnut_core::model::TransactionId;
-use walnut_core::report::account_balance;
 use walnut_core::repo::{Repository, TxFilter};
+use walnut_core::report::account_balance;
 use walnut_core::validate::{Context, TransactionInput, validate_transaction};
 
 use crate::error::ApiError;
@@ -37,9 +37,24 @@ pub fn router(state: Shared) -> Router {
         .route("/api/me", get(me))
         .route("/api/totp/setup", post(totp_setup))
         .route("/api/totp/enable", post(totp_enable))
-        .route("/api/transactions", get(list_transactions).post(add_transaction))
+        .route(
+            "/api/transactions",
+            get(list_transactions).post(add_transaction),
+        )
         .route("/api/transactions/{id}", delete(delete_transaction))
         .route("/api/accounts", get(accounts))
+        // Versioned routes are the contract for new browser-client work. Legacy routes above
+        // remain available while the snapshot client is migrated.
+        .route("/api/v1/accounts", get(v1_accounts))
+        .route("/api/v1/categories", get(v1_categories))
+        .route(
+            "/api/v1/transactions",
+            get(v1_list_transactions).post(v1_add_transaction),
+        )
+        .route(
+            "/api/v1/transactions/{id}",
+            get(v1_get_transaction).delete(delete_transaction),
+        )
         .with_state(state)
 }
 // ANCHOR_END: router
@@ -51,7 +66,9 @@ where
     T: Send + 'static,
 {
     let state = state.clone();
-    tokio::task::spawn_blocking(move || f(&state)).await.map_err(|e| ApiError::Internal(e.to_string()))?
+    tokio::task::spawn_blocking(move || f(&state))
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
 }
 
 // ANCHOR: extractor
@@ -64,12 +81,20 @@ impl FromRequestParts<Shared> for CurrentUser {
 
     async fn from_request_parts(parts: &mut Parts, state: &Shared) -> Result<Self, ApiError> {
         let jar = CookieJar::from_headers(&parts.headers);
-        let token = jar.get(SESSION_COOKIE).map(|c| c.value().to_owned()).ok_or(ApiError::Unauthorized("not_logged_in", "Log in first"))?;
+        let token = jar
+            .get(SESSION_COOKIE)
+            .map(|c| c.value().to_owned())
+            .ok_or(ApiError::Unauthorized("not_logged_in", "Log in first"))?;
         let st = state.clone();
-        let user = tokio::task::spawn_blocking(move || st.store.session_user(&auth::token_hash(&token), st.now()))
-            .await
-            .map_err(|e| ApiError::Internal(e.to_string()))??;
-        user.map(CurrentUser).ok_or(ApiError::Unauthorized("not_logged_in", "Session expired, log in again"))
+        let user = tokio::task::spawn_blocking(move || {
+            st.store.session_user(&auth::token_hash(&token), st.now())
+        })
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))??;
+        user.map(CurrentUser).ok_or(ApiError::Unauthorized(
+            "not_logged_in",
+            "Session expired, log in again",
+        ))
     }
 }
 // ANCHOR_END: extractor
@@ -88,9 +113,16 @@ struct Message {
 }
 
 // ANCHOR: register
-async fn register(State(state): State<Shared>, Json(body): Json<Credentials>) -> Result<(StatusCode, Json<Message>), ApiError> {
-    let email = auth::normalise_email(&body.email).ok_or(ApiError::BadRequest("invalid_email", "Enter a valid email address".into()))?;
-    auth::password_acceptable(&body.password).map_err(|m| ApiError::BadRequest("weak_password", m.into()))?;
+async fn register(
+    State(state): State<Shared>,
+    Json(body): Json<Credentials>,
+) -> Result<(StatusCode, Json<Message>), ApiError> {
+    let email = auth::normalise_email(&body.email).ok_or(ApiError::BadRequest(
+        "invalid_email",
+        "Enter a valid email address".into(),
+    ))?;
+    auth::password_acceptable(&body.password)
+        .map_err(|m| ApiError::BadRequest("weak_password", m.into()))?;
     blocking(&state, move |st| {
         let hash = auth::hash_password(&body.password, st.config.fast_hashing); // deliberately slow
         let now = st.now();
@@ -104,7 +136,12 @@ async fn register(State(state): State<Shared>, Json(body): Json<Credentials>) ->
         Ok(())
     })
     .await?;
-    Ok((StatusCode::CREATED, Json(Message { message: "Check your email to confirm your address" })))
+    Ok((
+        StatusCode::CREATED,
+        Json(Message {
+            message: "Check your email to confirm your address",
+        }),
+    ))
 }
 // ANCHOR_END: register
 
@@ -113,43 +150,83 @@ struct TokenBody {
     token: String,
 }
 
-async fn verify_email(State(state): State<Shared>, Json(body): Json<TokenBody>) -> Result<Json<Message>, ApiError> {
+async fn verify_email(
+    State(state): State<Shared>,
+    Json(body): Json<TokenBody>,
+) -> Result<Json<Message>, ApiError> {
     blocking(&state, move |st| {
-        let user = st.store.consume_token(&auth::token_hash(&body.token), PURPOSE_VERIFY, st.now())?;
-        let user = user.ok_or(ApiError::BadRequest("invalid_token", "This link is invalid or has expired".into()))?;
+        let user =
+            st.store
+                .consume_token(&auth::token_hash(&body.token), PURPOSE_VERIFY, st.now())?;
+        let user = user.ok_or(ApiError::BadRequest(
+            "invalid_token",
+            "This link is invalid or has expired".into(),
+        ))?;
         st.store.mark_verified(user)?;
         Ok(())
     })
     .await?;
-    Ok(Json(Message { message: "Email confirmed. You can log in now." }))
+    Ok(Json(Message {
+        message: "Email confirmed. You can log in now.",
+    }))
 }
 
 // ANCHOR: login
-async fn login(State(state): State<Shared>, jar: CookieJar, Json(body): Json<Credentials>) -> Result<(CookieJar, Json<Message>), ApiError> {
+async fn login(
+    State(state): State<Shared>,
+    jar: CookieJar,
+    Json(body): Json<Credentials>,
+) -> Result<(CookieJar, Json<Message>), ApiError> {
     let secure = state.config.secure_cookies;
     let token = blocking(&state, move |st| {
         let email = auth::normalise_email(&body.email).unwrap_or_default();
         let user = st.store.user_by_email(&email)?;
         // Always do one password verification, even for an unknown email, so response time does not reveal who has an account.
-        let hash = user.as_ref().map_or(st.dummy_hash.as_str(), |u| u.password_hash.as_str());
+        let hash = user
+            .as_ref()
+            .map_or(st.dummy_hash.as_str(), |u| u.password_hash.as_str());
         let password_ok = auth::verify_password(&body.password, hash, st.config.fast_hashing);
         let user = match user {
             Some(u) if password_ok => u,
-            _ => return Err(ApiError::Unauthorized("invalid_credentials", "Wrong email or password")),
+            _ => {
+                return Err(ApiError::Unauthorized(
+                    "invalid_credentials",
+                    "Wrong email or password",
+                ));
+            }
         };
         if !user.email_verified {
-            return Err(ApiError::Forbidden("email_not_verified", "Confirm your email address first"));
+            return Err(ApiError::Forbidden(
+                "email_not_verified",
+                "Confirm your email address first",
+            ));
         }
         if user.totp_enabled {
-            let code = body.code.as_deref().ok_or(ApiError::Unauthorized("totp_required", "Enter the 6-digit code from your authenticator app"))?;
-            let secret = user.totp_secret.as_deref().ok_or_else(|| ApiError::Internal("totp enabled without a secret".into()))?;
-            let step = totp::verify(secret, code, st.now() as u64).ok_or(ApiError::Unauthorized("invalid_totp", "That code is not valid"))?;
+            let code = body.code.as_deref().ok_or(ApiError::Unauthorized(
+                "totp_required",
+                "Enter the 6-digit code from your authenticator app",
+            ))?;
+            let secret = user
+                .totp_secret
+                .as_deref()
+                .ok_or_else(|| ApiError::Internal("totp enabled without a secret".into()))?;
+            let step = totp::verify(secret, code, st.now() as u64).ok_or(
+                ApiError::Unauthorized("invalid_totp", "That code is not valid"),
+            )?;
             if !st.store.use_totp_step(user.id, step)? {
-                return Err(ApiError::Unauthorized("invalid_totp", "That code was already used; wait for the next one"));
+                return Err(ApiError::Unauthorized(
+                    "invalid_totp",
+                    "That code was already used; wait for the next one",
+                ));
             }
         }
         let token = auth::new_token();
-        st.store.add_token(&auth::token_hash(&token), user.id, PURPOSE_SESSION, st.now() + SESSION_SECONDS)?;
+        st.store.add_token(
+            &auth::token_hash(&token),
+            user.id,
+            PURPOSE_SESSION,
+            st.now() + SESSION_SECONDS,
+        )?;
         Ok(token)
     })
     .await?;
@@ -160,7 +237,12 @@ async fn login(State(state): State<Shared>, jar: CookieJar, Json(body): Json<Cre
         .path("/")
         .max_age(time_duration(SESSION_SECONDS))
         .build();
-    Ok((jar.add(cookie), Json(Message { message: "Logged in" })))
+    Ok((
+        jar.add(cookie),
+        Json(Message {
+            message: "Logged in",
+        }),
+    ))
 }
 // ANCHOR_END: login
 
@@ -168,12 +250,20 @@ fn time_duration(seconds: i64) -> time::Duration {
     time::Duration::seconds(seconds)
 }
 
-async fn logout(State(state): State<Shared>, jar: CookieJar) -> Result<(CookieJar, Json<Message>), ApiError> {
+async fn logout(
+    State(state): State<Shared>,
+    jar: CookieJar,
+) -> Result<(CookieJar, Json<Message>), ApiError> {
     if let Some(c) = jar.get(SESSION_COOKIE) {
         let hash = auth::token_hash(c.value());
         blocking(&state, move |st| Ok(st.store.delete_token(&hash)?)).await?;
     }
-    Ok((jar.remove(Cookie::build(SESSION_COOKIE).path("/").build()), Json(Message { message: "Logged out" })))
+    Ok((
+        jar.remove(Cookie::build(SESSION_COOKIE).path("/").build()),
+        Json(Message {
+            message: "Logged out",
+        }),
+    ))
 }
 
 #[derive(Serialize)]
@@ -183,7 +273,10 @@ struct MeResponse {
 }
 
 async fn me(CurrentUser(user): CurrentUser) -> Json<MeResponse> {
-    Json(MeResponse { email: user.email, totp_enabled: user.totp_enabled })
+    Json(MeResponse {
+        email: user.email,
+        totp_enabled: user.totp_enabled,
+    })
 }
 
 #[derive(Serialize)]
@@ -192,15 +285,27 @@ struct TotpSetup {
     otpauth_uri: String,
 }
 
-async fn totp_setup(State(state): State<Shared>, CurrentUser(user): CurrentUser) -> Result<Json<TotpSetup>, ApiError> {
+async fn totp_setup(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+) -> Result<Json<TotpSetup>, ApiError> {
     if user.totp_enabled {
-        return Err(ApiError::Conflict("totp_already_enabled", "Two-factor is already on"));
+        return Err(ApiError::Conflict(
+            "totp_already_enabled",
+            "Two-factor is already on",
+        ));
     }
     let secret = totp::generate_secret();
     let uri = totp::otpauth_uri("Walnut", &user.email, &secret);
     let stored = secret.clone();
-    blocking(&state, move |st| Ok(st.store.set_totp_secret(user.id, &stored)?)).await?;
-    Ok(Json(TotpSetup { secret, otpauth_uri: uri }))
+    blocking(&state, move |st| {
+        Ok(st.store.set_totp_secret(user.id, &stored)?)
+    })
+    .await?;
+    Ok(Json(TotpSetup {
+        secret,
+        otpauth_uri: uri,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -208,15 +313,26 @@ struct CodeBody {
     code: String,
 }
 
-async fn totp_enable(State(state): State<Shared>, CurrentUser(user): CurrentUser, Json(body): Json<CodeBody>) -> Result<Json<Message>, ApiError> {
+async fn totp_enable(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Json(body): Json<CodeBody>,
+) -> Result<Json<Message>, ApiError> {
     blocking(&state, move |st| {
-        let secret = user.totp_secret.as_deref().ok_or(ApiError::BadRequest("no_setup", "Start two-factor setup first".into()))?;
-        let step = totp::verify(secret, &body.code, st.now() as u64).ok_or(ApiError::BadRequest("invalid_totp", "That code is not valid".into()))?;
+        let secret = user.totp_secret.as_deref().ok_or(ApiError::BadRequest(
+            "no_setup",
+            "Start two-factor setup first".into(),
+        ))?;
+        let step = totp::verify(secret, &body.code, st.now() as u64).ok_or(
+            ApiError::BadRequest("invalid_totp", "That code is not valid".into()),
+        )?;
         st.store.enable_totp(user.id, step)?;
         Ok(())
     })
     .await?;
-    Ok(Json(Message { message: "Two-factor is on" }))
+    Ok(Json(Message {
+        message: "Two-factor is on",
+    }))
 }
 
 #[derive(Serialize)]
@@ -235,21 +351,42 @@ struct ListQuery {
     limit: Option<usize>,
 }
 
-async fn list_transactions(State(state): State<Shared>, CurrentUser(user): CurrentUser, Query(query): Query<ListQuery>) -> Result<Json<Vec<TxDto>>, ApiError> {
+async fn list_transactions(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Query(query): Query<ListQuery>,
+) -> Result<Json<Vec<TxDto>>, ApiError> {
     let limit = query.limit.unwrap_or(50).clamp(1, 500);
     let txs = blocking(&state, move |st| {
         let repo = st.user_repo(user.id)?;
-        Ok(match query.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
-            Some(q) => repo.search(q, limit)?.into_iter().map(|id| repo.transaction(id)).collect::<Result<Vec<_>, _>>()?,
-            None => repo.transactions(&TxFilter::default())?.into_iter().take(limit).collect(),
-        })
+        Ok(
+            match query.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+                Some(q) => repo
+                    .search(q, limit)?
+                    .into_iter()
+                    .map(|id| repo.transaction(id))
+                    .collect::<Result<Vec<_>, _>>()?,
+                None => repo
+                    .transactions(&TxFilter::default())?
+                    .into_iter()
+                    .take(limit)
+                    .collect(),
+            },
+        )
     })
     .await?;
     Ok(Json(txs.iter().map(to_dto).collect()))
 }
 
 fn to_dto(t: &walnut_core::model::Transaction) -> TxDto {
-    TxDto { id: t.id.0, date: t.date.to_string(), title: t.title.clone(), amount: t.amount.to_decimal().to_string(), currency: t.amount.currency().to_string(), category: t.category.map(|c| c.0) }
+    TxDto {
+        id: t.id.0,
+        date: t.date.to_string(),
+        title: t.title.clone(),
+        amount: t.amount.to_decimal().to_string(),
+        currency: t.amount.currency().to_string(),
+        category: t.category.map(|c| c.0),
+    }
 }
 
 #[derive(Deserialize)]
@@ -266,12 +403,18 @@ struct NewTx {
 }
 
 // ANCHOR: add
-async fn add_transaction(State(state): State<Shared>, CurrentUser(user): CurrentUser, Json(body): Json<NewTx>) -> Result<(StatusCode, Json<TxDto>), ApiError> {
+async fn add_transaction(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Json(body): Json<NewTx>,
+) -> Result<(StatusCode, Json<TxDto>), ApiError> {
     let created = blocking(&state, move |st| {
         let mut repo = st.user_repo(user.id)?;
         let accounts = repo.accounts()?;
         let categories = repo.categories()?;
-        let today = DateTime::from_timestamp(st.now(), 0).map(|d| d.date_naive()).unwrap_or_default();
+        let today = DateTime::from_timestamp(st.now(), 0)
+            .map(|d| d.date_naive())
+            .unwrap_or_default();
         let input = TransactionInput {
             account: accounts.first().map(|a| a.id),
             category: body.category.map(walnut_core::model::CategoryId),
@@ -283,7 +426,15 @@ async fn add_transaction(State(state): State<Shared>, CurrentUser(user): Current
             rate: String::new(),
         };
         // The very same validation the terminal app uses.
-        let new = validate_transaction(&input, &Context { today, accounts: &accounts, categories: &categories }).map_err(ApiError::Validation)?;
+        let new = validate_transaction(
+            &input,
+            &Context {
+                today,
+                accounts: &accounts,
+                categories: &categories,
+            },
+        )
+        .map_err(ApiError::Validation)?;
         Ok(repo.add_transaction(new)?)
     })
     .await?;
@@ -291,7 +442,11 @@ async fn add_transaction(State(state): State<Shared>, CurrentUser(user): Current
 }
 // ANCHOR_END: add
 
-async fn delete_transaction(State(state): State<Shared>, CurrentUser(user): CurrentUser, Path(id): Path<i64>) -> Result<StatusCode, ApiError> {
+async fn delete_transaction(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
     blocking(&state, move |st| {
         let mut repo = st.user_repo(user.id)?;
         Ok(repo.delete_transaction(TransactionId(id))?)
@@ -307,16 +462,355 @@ struct AccountDto {
     balance: String,
 }
 
-async fn accounts(State(state): State<Shared>, CurrentUser(user): CurrentUser) -> Result<Json<Vec<AccountDto>>, ApiError> {
+async fn accounts(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+) -> Result<Json<Vec<AccountDto>>, ApiError> {
     let list = blocking(&state, move |st| {
         let repo = st.user_repo(user.id)?;
         let accounts = repo.accounts()?;
         let txs = repo.transactions(&TxFilter::default())?;
         Ok(accounts
             .iter()
-            .map(|a| AccountDto { name: a.name.clone(), currency: a.currency.to_string(), balance: account_balance(a, &txs).to_decimal().to_string() })
+            .map(|a| AccountDto {
+                name: a.name.clone(),
+                currency: a.currency.to_string(),
+                balance: account_balance(a, &txs).to_decimal().to_string(),
+            })
             .collect::<Vec<_>>())
     })
     .await?;
     Ok(Json(list))
+}
+
+// Version 1 read/write DTOs. These deliberately live in the HTTP layer rather than serializing
+// repository structs directly, so the contract can evolve without changing storage formats.
+#[derive(Serialize)]
+struct Page<T> {
+    data: Vec<T>,
+    page: PageInfo,
+}
+
+#[derive(Serialize)]
+struct PageInfo {
+    limit: usize,
+    offset: usize,
+    has_more: bool,
+}
+
+fn page<T>(mut data: Vec<T>, limit: usize, offset: usize) -> Page<T> {
+    let has_more = data.len() > limit;
+    data.truncate(limit);
+    Page {
+        data,
+        page: PageInfo {
+            limit,
+            offset,
+            has_more,
+        },
+    }
+}
+
+#[derive(Serialize)]
+struct V1Account {
+    id: i64,
+    name: String,
+    kind: String,
+    currency: String,
+    opening_balance: String,
+    balance: String,
+    archived: bool,
+}
+
+fn account_kind_name(kind: walnut_core::model::AccountKind) -> &'static str {
+    use walnut_core::model::AccountKind::*;
+    match kind {
+        Cash => "cash",
+        Checking => "checking",
+        Savings => "savings",
+        CreditCard => "credit_card",
+        Investment => "investment",
+        Loan => "loan",
+        Mortgage => "mortgage",
+        Other => "other",
+    }
+}
+
+async fn v1_accounts(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Query(query): Query<PageQuery>,
+) -> Result<Json<Page<V1Account>>, ApiError> {
+    let (limit, offset, include_archived) = query.validate()?;
+    let items = blocking(&state, move |st| {
+        let repo = st.user_repo(user.id)?;
+        let accounts = repo.accounts()?;
+        let txs = repo.transactions(&TxFilter::default())?;
+        let mut items = accounts
+            .into_iter()
+            .filter(|a| include_archived || !a.archived)
+            .map(|a| {
+                let balance = account_balance(&a, &txs);
+                V1Account {
+                    id: a.id.0,
+                    name: a.name,
+                    kind: account_kind_name(a.kind).into(),
+                    currency: a.currency.to_string(),
+                    opening_balance: a.opening_balance.to_decimal().to_string(),
+                    balance: balance.to_decimal().to_string(),
+                    archived: a.archived,
+                }
+            })
+            .collect::<Vec<_>>();
+        items.sort_by_key(|a| a.id);
+        Ok(items.into_iter().skip(offset).take(limit + 1).collect())
+    })
+    .await?;
+    Ok(Json(page(items, limit, offset)))
+}
+
+#[derive(Deserialize)]
+struct PageQuery {
+    limit: Option<usize>,
+    offset: Option<usize>,
+    include_archived: Option<bool>,
+}
+
+impl PageQuery {
+    fn validate(&self) -> Result<(usize, usize, bool), ApiError> {
+        let limit = self.limit.unwrap_or(50);
+        let offset = self.offset.unwrap_or(0);
+        if !(1..=200).contains(&limit) || offset > 1_000_000 {
+            return Err(ApiError::BadRequest(
+                "invalid_pagination",
+                "Use limit 1–200 and offset 0–1000000".into(),
+            ));
+        }
+        Ok((limit, offset, self.include_archived.unwrap_or(false)))
+    }
+}
+
+#[derive(Serialize)]
+struct V1Icon {
+    emoji: String,
+    nerd: char,
+    symbol: char,
+}
+
+#[derive(Serialize)]
+struct V1Category {
+    id: i64,
+    name: String,
+    parent_id: Option<i64>,
+    flow: String,
+    icon: V1Icon,
+    color: String,
+}
+
+async fn v1_categories(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Query(query): Query<PageQuery>,
+) -> Result<Json<Page<V1Category>>, ApiError> {
+    let (limit, offset, _) = query.validate()?;
+    let items = blocking(&state, move |st| {
+        let repo = st.user_repo(user.id)?;
+        let mut items = repo
+            .categories()?
+            .into_iter()
+            .map(|c| V1Category {
+                id: c.id.0,
+                name: c.name,
+                parent_id: c.parent.map(|p| p.0),
+                flow: match c.flow {
+                    walnut_core::model::Flow::Expense => "expense",
+                    walnut_core::model::Flow::Income => "income",
+                    walnut_core::model::Flow::Investment => "investment",
+                    walnut_core::model::Flow::Transfer => "transfer",
+                }
+                .into(),
+                icon: V1Icon {
+                    emoji: c.icon.emoji,
+                    nerd: c.icon.nerd,
+                    symbol: c.icon.symbol,
+                },
+                color: c.color.to_hex(),
+            })
+            .collect::<Vec<_>>();
+        items.sort_by_key(|c| c.id);
+        Ok(items.into_iter().skip(offset).take(limit + 1).collect())
+    })
+    .await?;
+    Ok(Json(page(items, limit, offset)))
+}
+
+#[derive(Deserialize)]
+struct V1TxQuery {
+    limit: Option<usize>,
+    offset: Option<usize>,
+    q: Option<String>,
+}
+
+#[derive(Serialize)]
+struct V1Transaction {
+    id: i64,
+    account_id: i64,
+    category_id: Option<i64>,
+    title: String,
+    note: String,
+    amount: String,
+    currency: String,
+    date: String,
+    kind: String,
+    status: String,
+    rate_to_base: Option<String>,
+    recurrence: Option<walnut_core::recurrence::Recurrence>,
+    tags: Vec<String>,
+    goal_id: Option<i64>,
+}
+
+fn v1_transaction(t: walnut_core::model::Transaction) -> V1Transaction {
+    use walnut_core::model::{TxKind::*, TxStatus::*};
+    let kind = match t.kind {
+        Normal => "normal",
+        Subscription => "subscription",
+        Repeating => "repeating",
+        Borrowed => "borrowed",
+        Lent => "lent",
+        Transfer => "transfer",
+    };
+    let status = match t.status {
+        Paid => "paid",
+        Upcoming => "upcoming",
+    };
+    V1Transaction {
+        id: t.id.0,
+        account_id: t.account.0,
+        category_id: t.category.map(|v| v.0),
+        title: t.title,
+        note: t.note,
+        amount: t.amount.to_decimal().to_string(),
+        currency: t.amount.currency().to_string(),
+        date: t.date.to_string(),
+        kind: kind.into(),
+        status: status.into(),
+        rate_to_base: t.rate_to_base.map(|r| r.to_string()),
+        recurrence: t.recurrence,
+        tags: t.tags,
+        goal_id: t.goal.map(|v| v.0),
+    }
+}
+
+async fn v1_list_transactions(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Query(query): Query<V1TxQuery>,
+) -> Result<Json<Page<V1Transaction>>, ApiError> {
+    let limit = query.limit.unwrap_or(50);
+    let offset = query.offset.unwrap_or(0);
+    if !(1..=200).contains(&limit) || offset > 1_000_000 {
+        return Err(ApiError::BadRequest(
+            "invalid_pagination",
+            "Use limit 1–200 and offset 0–1000000".into(),
+        ));
+    }
+    if query.q.as_ref().is_some_and(|q| q.len() > 200) {
+        return Err(ApiError::BadRequest(
+            "query_too_long",
+            "Search text must be 200 characters or fewer".into(),
+        ));
+    }
+    let txs = blocking(&state, move |st| {
+        let repo = st.user_repo(user.id)?;
+        let text = query
+            .q
+            .as_deref()
+            .map(str::trim)
+            .filter(|q| !q.is_empty())
+            .map(str::to_owned);
+        let mut txs = repo.transactions(&TxFilter {
+            text,
+            ..TxFilter::default()
+        })?;
+        txs.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
+        Ok(txs
+            .into_iter()
+            .skip(offset)
+            .take(limit + 1)
+            .map(v1_transaction)
+            .collect())
+    })
+    .await?;
+    Ok(Json(page(txs, limit, offset)))
+}
+
+async fn v1_get_transaction(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<Json<V1Transaction>, ApiError> {
+    let tx = blocking(&state, move |st| {
+        let repo = st.user_repo(user.id)?;
+        Ok(v1_transaction(repo.transaction(TransactionId(id))?))
+    })
+    .await?;
+    Ok(Json(tx))
+}
+
+#[derive(Deserialize)]
+struct V1NewTx {
+    account_id: i64,
+    category_id: Option<i64>,
+    title: String,
+    note: Option<String>,
+    amount: String,
+    flow: String,
+    date: String,
+}
+
+async fn v1_add_transaction(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Json(body): Json<V1NewTx>,
+) -> Result<(StatusCode, Json<V1Transaction>), ApiError> {
+    let expense = match body.flow.as_str() {
+        "expense" => true,
+        "income" => false,
+        _ => {
+            return Err(ApiError::BadRequest(
+                "invalid_flow",
+                "Flow must be expense or income".into(),
+            ));
+        }
+    };
+    let created = blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let accounts = repo.accounts()?;
+        let categories = repo.categories()?;
+        let today = DateTime::from_timestamp(st.now(), 0)
+            .map(|d| d.date_naive())
+            .unwrap_or_default();
+        let input = TransactionInput {
+            account: Some(walnut_core::model::AccountId(body.account_id)),
+            category: body.category_id.map(walnut_core::model::CategoryId),
+            title: body.title,
+            amount: body.amount,
+            date: body.date,
+            note: body.note.unwrap_or_default(),
+            expense,
+            rate: String::new(),
+        };
+        let new = validate_transaction(
+            &input,
+            &Context {
+                today,
+                accounts: &accounts,
+                categories: &categories,
+            },
+        )
+        .map_err(ApiError::Validation)?;
+        Ok(v1_transaction(repo.add_transaction(new)?))
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(created)))
 }

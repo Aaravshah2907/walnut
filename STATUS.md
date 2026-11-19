@@ -50,7 +50,8 @@ Latest web milestone checks:
 - `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline` — passed after adding the platform-neutral query parser.
 - `walnut web` with isolated `/tmp` data — registration returned `201` and generated verification links using the selected browser port. Valid, invalid, expired, and consumed-token-reuse links were opened in headless Chrome. The valid page displayed the success notice and login form; invalid, expired, and reused links displayed “This link is invalid or has expired”. Terminal outcomes matched, and API/web health stayed `200`. The fresh browser profile showed login rather than an authenticated dashboard after verification. All temporary profiles, accounts, and servers were removed; the original 3000/8087 instance remained running.
 - `cargo test -p walnut-tui --test app_flow --offline` — passed: all 38 tests in normal parallel mode after isolating app config, settings persistence, and theme installation.
-- `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API tests, including validation of the published OpenAPI JSON document.
+- `cargo test -p walnut-server --test api --offline` — passed: all 18 API integration tests, including temp fixture path safety, cleanup, expiry, and OpenAPI coverage.
+- `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API tests in the earlier run, including validation of the published OpenAPI JSON document.
 - `cargo test --offline` in `extras/walnut-web` — passed: 3 frontend tests for v1 transaction serialization, server error parsing, and paginated transaction decoding.
 - Latest frontend regression suite: `cargo test --offline` in `extras/walnut-web` — passed: 6 tests, including account/category payload shape and 401 session-expiry handling.
 - `cargo check --target wasm32-unknown-unknown --offline` in `extras/walnut-web` — passed.
@@ -211,7 +212,7 @@ cargo run -p walnut-tui --example screens -- book/gen/frames
 Build in this order. Each step establishes a usable, tested base for the next one. Checklists below retain their original IDs so existing notes and test references remain stable. Do not mark runtime or browser checks complete from code inspection alone.
 
 1. **Close the local-runner verification loop.** Runtime checks W12, W15, W16, and W17a pass. Verification URL, success/error notices, no-auto-login behavior, expiry, token reuse, and direct navigation checks D5–D7 and D9–D12b now pass in headless Chrome.
-2. **Make the test environment reliable.** TUI config isolation and full-suite checks (8) are complete. Build the isolated browser/API harness (9.7) next so browser tests can safely cover registration, verification, and authenticated workflows.
+2. **Make the test environment reliable.** TUI isolation and full-suite checks (8) are complete. The in-process API harness now has temp-path guards, cleanup, a memory mailer, and a fixed clock (9.7.1, .2, .4, .7). Still needed: process-level browser/API port allocation, child cleanup, and offline browser execution (9.7.3, .5, .6).
 3. **Finish the current browser foundation.** Complete visual/responsive/accessibility work (12), then auth and session UX (3).
 4. **Finish and verify existing browser finance workflows.** Complete the API behavior coverage (2) and browser workflow/interaction coverage (4), including transfer safety and recurrence controls.
 5. **Add opt-in local TUI database access.** Agree and document the mode boundary, deliver read-only preview first, then guarded editing (10); verify isolation and shared-file behavior (11).
@@ -436,13 +437,13 @@ These are acceptance-test notes, not claims that the listed features already exi
 
 #### Isolated browser/API test harness
 
-- [ ] 9.7.1 — Create a temporary workspace data directory and SQLite database per end-to-end run; never point tests at `data/` or the user's configured TUI database.
-- [ ] 9.7.2 — Provide a test mailer that captures verification links without writing tokens to persistent logs or calling an external mail provider.
+- [x] 9.7.1 — Create a unique temporary data directory and SQLite database per API harness run; never point tests at `data/` or the user's configured TUI database. The fixture is removed after its SQLite handles close.
+- [x] 9.7.2 — Use the existing `MemoryMailer` to capture verification links without persistent logs or external mail.
 - [ ] 9.7.3 — Allocate ephemeral API and browser ports and wait for readiness instead of relying on fixed developer ports.
-- [ ] 9.7.4 — Give each test a deterministic clock and isolated user/session state.
+- [x] 9.7.4 — Give each API harness a fixed test clock and unique auth/user data directory.
 - [ ] 9.7.5 — Ensure teardown stops browser/API child processes and removes only that test's temporary directory.
 - [ ] 9.7.6 — Run browser tests without network access and record any platform-specific assumptions.
-- [ ] 9.7.7 — Add a guard that fails the test setup if a fixture resolves to a real Walnut database path.
+- [x] 9.7.7 — Assert each fixture resolves under the canonical system temp directory and cannot resolve under the project `data/` directory.
 
 #### Responsive visual and accessibility checks
 

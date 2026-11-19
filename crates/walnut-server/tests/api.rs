@@ -22,7 +22,50 @@ struct Harness {
     app: Router,
     mailer: MemoryMailer,
     clock: Arc<AtomicI64>,
-    _dir: std::path::PathBuf,
+    // Keep this after `app` so the SQLite handles drop before the directory is removed.
+    _dir: TemporaryDataDir,
+}
+
+struct TemporaryDataDir(std::path::PathBuf);
+
+impl TemporaryDataDir {
+    fn new(label: &str) -> Self {
+        let temp_root = std::fs::canonicalize(std::env::temp_dir())
+            .expect("system temp directory must be accessible");
+        let project_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .expect("project root must be accessible");
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock must be after the epoch")
+            .as_nanos();
+        let path = temp_root.join(format!(
+            "walnut-server-test-{label}-{}-{nonce}",
+            std::process::id()
+        ));
+
+        assert!(
+            path.starts_with(&temp_root),
+            "test data must stay under the system temp directory"
+        );
+        assert!(
+            !path.starts_with(project_root.join("data")),
+            "API tests must never use the project's local data directory"
+        );
+        std::fs::create_dir(&path).expect("create isolated API test data directory");
+        Self(path)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TemporaryDataDir {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).expect("remove isolated API test data directory");
+    }
 }
 
 #[test]
@@ -54,9 +97,7 @@ fn published_openapi_schema_tracks_the_v1_surface_and_money_representation() {
 }
 
 fn harness(name: &str) -> Harness {
-    let dir =
-        std::env::temp_dir().join(format!("walnut-server-test-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = TemporaryDataDir::new(name);
     let mailer = MemoryMailer::default();
     // 2026-11-19 12:00:00 UTC
     let clock = Arc::new(AtomicI64::new(1_795_089_600));
@@ -67,7 +108,7 @@ fn harness(name: &str) -> Harness {
         fast_hashing: true,
     };
     let state = build_state(
-        dir.clone(),
+        dir.path().to_path_buf(),
         Arc::new(mailer.clone()),
         config,
         Arc::new(move || c.load(Ordering::SeqCst)),
@@ -79,6 +120,21 @@ fn harness(name: &str) -> Harness {
         clock,
         _dir: dir,
     }
+}
+
+#[test]
+fn api_test_data_is_temp_scoped_and_removed_after_use() {
+    let temp_root = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let fixture = TemporaryDataDir::new("fixture-safety");
+    let path = fixture.path().to_path_buf();
+    assert!(path.starts_with(temp_root));
+    assert!(path.exists());
+
+    drop(fixture);
+    assert!(
+        !path.exists(),
+        "isolated fixture data must be removed after use"
+    );
 }
 
 /// A browser stand-in: remembers the session cookie between requests.
@@ -381,9 +437,7 @@ async fn expired_verification_links_are_rejected() {
 
     // Verification tokens expire after 24 hours. Advance beyond that boundary.
     h.clock.fetch_add(24 * 60 * 60 + 1, Ordering::SeqCst);
-    let (status, body) = c
-        .post("/api/verify-email", json!({ "token": token }))
-        .await;
+    let (status, body) = c.post("/api/verify-email", json!({ "token": token })).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], "invalid_token");
     assert_eq!(body["message"], "This link is invalid or has expired");
@@ -842,7 +896,7 @@ async fn v1_patch_preserves_unedited_schedule_and_rejects_single_transfer_leg_ed
     let id = created["id"].as_i64().unwrap();
 
     // Seed fields the current HTTP form intentionally does not edit, then ensure PATCH keeps them.
-    let mut repo = SqliteRepo::open(&h._dir.join("user-1.db")).unwrap();
+    let mut repo = SqliteRepo::open(&h._dir.path().join("user-1.db")).unwrap();
     let mut tx = repo.transaction(TransactionId(id)).unwrap();
     tx.recurrence = Some(Recurrence {
         every: 1,

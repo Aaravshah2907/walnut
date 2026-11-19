@@ -6,6 +6,7 @@ body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: var(--bg); c
 main { max-width: 54rem; margin: 0 auto; padding: 1.5rem; }
 section { background: var(--panel); border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1rem; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.fields-inline { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 h1, h2 { margin: 0 0 .75rem; }
 h1 { color: var(--accent); }
 label { display: block; margin: .5rem 0 .15rem; color: var(--muted); font-size: .85rem; }

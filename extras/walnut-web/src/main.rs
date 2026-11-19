@@ -25,6 +25,23 @@ struct Account {
     archived: bool,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct Category {
+    id: i64,
+    name: String,
+    parent_id: Option<i64>,
+    flow: String,
+    icon: CategoryIcon,
+    color: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+struct CategoryIcon {
+    emoji: String,
+    nerd: char,
+    symbol: char,
+}
+
 #[derive(Deserialize)]
 struct Page<T> {
     data: Vec<T>,
@@ -69,6 +86,24 @@ struct PatchAccount<'a> {
     currency: &'a str,
     opening_balance: &'a str,
     archived: bool,
+}
+
+#[derive(Serialize)]
+struct NewCategory<'a> {
+    name: &'a str,
+    flow: &'a str,
+    parent_id: Option<i64>,
+    icon: &'a CategoryIcon,
+    color: &'a str,
+}
+
+#[derive(Serialize)]
+struct PatchCategory<'a> {
+    name: &'a str,
+    flow: &'a str,
+    parent_id: Option<i64>,
+    icon: &'a CategoryIcon,
+    color: &'a str,
 }
 
 #[derive(Deserialize)]
@@ -264,6 +299,52 @@ async fn create_account(
 async fn update_account(id: i64, patch: &PatchAccount<'_>) -> Result<(), String> {
     let resp = Request::patch(&format!("/api/v1/accounts/{id}"))
         .json(patch)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        Ok(())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn categories() -> Result<Vec<Category>, String> {
+    let resp = Request::get("/api/v1/categories?limit=200")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        resp.json::<Page<Category>>()
+            .await
+            .map(|page| page.data)
+            .map_err(|e| e.to_string())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn create_category(input: &NewCategory<'_>) -> Result<(), String> {
+    let resp = Request::post("/api/v1/categories")
+        .json(input)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        Ok(())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn update_category(id: i64, input: &PatchCategory<'_>) -> Result<(), String> {
+    let resp = Request::patch(&format!("/api/v1/categories/{id}"))
+        .json(input)
         .map_err(|e| e.to_string())?
         .send()
         .await
@@ -571,6 +652,155 @@ fn AccountsPanel(on_change: Callback<()>) -> impl IntoView {
     }
 }
 
+fn category_depth(category: &Category, all: &[Category]) -> usize {
+    let mut depth = 0;
+    let mut parent = category.parent_id;
+    while let Some(id) = parent {
+        let Some(found) = all.iter().find(|candidate| candidate.id == id) else {
+            break;
+        };
+        depth += 1;
+        parent = found.parent_id;
+        if depth > all.len() {
+            break;
+        }
+    }
+    depth
+}
+
+#[component]
+fn CategoriesPanel() -> impl IntoView {
+    let (items, set_items) = signal(Vec::<Category>::new());
+    let (error, set_error) = signal(None::<String>);
+    let (editing, set_editing) = signal(None::<i64>);
+    let (name, set_name) = signal(String::new());
+    let (flow, set_flow) = signal("expense".to_owned());
+    let (parent, set_parent) = signal(None::<i64>);
+    let (emoji, set_emoji) = signal("📦".to_owned());
+    let (nerd, set_nerd) = signal("C".to_owned());
+    let (symbol, set_symbol) = signal("•".to_owned());
+    let (color, set_color) = signal("#e8a33d".to_owned());
+
+    let reload = move || {
+        spawn_local(async move {
+            match categories().await {
+                Ok(list) => {
+                    set_items.set(list);
+                    set_error.set(None);
+                }
+                Err(problem) => set_error.set(Some(problem)),
+            }
+        });
+    };
+    reload();
+
+    let save = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let name_value = name.get_untracked();
+        let flow_value = flow.get_untracked();
+        let parent_value = parent.get_untracked();
+        let icon_value = CategoryIcon {
+            emoji: emoji.get_untracked(),
+            nerd: nerd.get_untracked().chars().next().unwrap_or('C'),
+            symbol: symbol.get_untracked().chars().next().unwrap_or('•'),
+        };
+        let color_value = color.get_untracked();
+        let edit_id = editing.get_untracked();
+        spawn_local(async move {
+            let result = if let Some(id) = edit_id {
+                let patch = PatchCategory {
+                    name: &name_value,
+                    flow: &flow_value,
+                    parent_id: parent_value,
+                    icon: &icon_value,
+                    color: &color_value,
+                };
+                update_category(id, &patch).await
+            } else {
+                let input = NewCategory {
+                    name: &name_value,
+                    flow: &flow_value,
+                    parent_id: parent_value,
+                    icon: &icon_value,
+                    color: &color_value,
+                };
+                create_category(&input).await
+            };
+            match result {
+                Ok(()) => {
+                    set_editing.set(None);
+                    set_name.set(String::new());
+                    set_parent.set(None);
+                    reload();
+                }
+                Err(problem) => set_error.set(Some(problem)),
+            }
+        });
+    };
+
+    view! {
+        <section>
+            <h2>"Categories"</h2>
+            <ul>
+                <For each=move || items.get() key=|category| category.id let:category>
+                    <li>
+                        <span>{"  ".repeat(category_depth(&category, &items.get()))}{category.icon.emoji.clone()} " " {category.name.clone()} " · " {category.flow.clone()}</span>
+                        <button type="button" on:click={
+                            let selected = category.clone();
+                            move |_| {
+                                set_editing.set(Some(selected.id));
+                                set_name.set(selected.name.clone());
+                                set_flow.set(selected.flow.clone());
+                                set_parent.set(selected.parent_id);
+                                set_emoji.set(selected.icon.emoji.clone());
+                                set_nerd.set(selected.icon.nerd.to_string());
+                                set_symbol.set(selected.icon.symbol.to_string());
+                                set_color.set(selected.color.clone());
+                            }
+                        }>{"Edit"}</button>
+                    </li>
+                </For>
+            </ul>
+        </section>
+        <section>
+            <h2>{move || if editing.get().is_some() { "Edit category" } else { "Add category" }}</h2>
+            <form on:submit=save>
+                <label for="category-name">"Name"</label>
+                <input id="category-name" required maxlength="80" prop:value=move || name.get() on:input:target=move |ev| set_name.set(ev.target().value()) />
+                <label for="category-flow">"Flow"</label>
+                <select id="category-flow" prop:value=move || flow.get() on:change:target=move |ev| set_flow.set(ev.target().value())>
+                    <option value="expense">"Expense"</option><option value="income">"Income"</option>
+                    <option value="investment">"Investment"</option><option value="transfer">"Transfer"</option>
+                </select>
+                <label for="category-parent">"Parent category"</label>
+                <select id="category-parent" prop:value=move || parent.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
+                    set_parent.set(ev.target().value().parse::<i64>().ok());
+                }>
+                    <option value="">"No parent"</option>
+                    <For each=move || items.get() key=|category| category.id let:category>
+                        <option value=category.id>{category.name.clone()}</option>
+                    </For>
+                </select>
+                <label for="category-emoji">"Emoji"</label>
+                <input id="category-emoji" required prop:value=move || emoji.get() on:input:target=move |ev| set_emoji.set(ev.target().value()) />
+                <div class="fields-inline">
+                    <div><label for="category-nerd">"Nerd glyph"</label><input id="category-nerd" required maxlength="1" prop:value=move || nerd.get() on:input:target=move |ev| set_nerd.set(ev.target().value()) /></div>
+                    <div><label for="category-symbol">"Symbol"</label><input id="category-symbol" required maxlength="1" prop:value=move || symbol.get() on:input:target=move |ev| set_symbol.set(ev.target().value()) /></div>
+                </div>
+                <label for="category-color">"Color"</label>
+                <input id="category-color" type="color" prop:value=move || color.get() on:input:target=move |ev| set_color.set(ev.target().value()) />
+                <button type="submit">{move || if editing.get().is_some() { "Save category" } else { "Create category" }}</button>
+                <Show when=move || editing.get().is_some()>
+                    <button type="button" on:click=move |_| set_editing.set(None)>"Cancel edit"</button>
+                </Show>
+            </form>
+            <Show when=move || error.get().is_some()>
+                <p class="error" role="alert">{move || error.get().unwrap_or_default()}</p>
+            </Show>
+        </section>
+    }
+}
+
 #[component]
 fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
     let (txs, set_txs) = signal(Vec::<Tx>::new());
@@ -729,6 +959,7 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
             <p class="error" role="alert">{move || error.get().unwrap_or_default()}</p>
         </Show>
         <AccountsPanel on_change=refresh_accounts />
+        <CategoriesPanel />
     }
 }
 
@@ -829,6 +1060,37 @@ mod tests {
         .unwrap();
         assert_eq!(patch["opening_balance"], "15.00");
         assert_eq!(patch["archived"], true);
+    }
+
+    #[test]
+    fn category_payloads_include_hierarchy_icon_flow_and_color() {
+        let icon = CategoryIcon {
+            emoji: "🍜".into(),
+            nerd: 'F',
+            symbol: 'F',
+        };
+        let create = serde_json::to_value(NewCategory {
+            name: "Food",
+            flow: "expense",
+            parent_id: None,
+            icon: &icon,
+            color: "#e8a33d",
+        })
+        .unwrap();
+        assert!(create["parent_id"].is_null());
+        assert_eq!(create["icon"]["emoji"], "🍜");
+        assert_eq!(create["icon"]["nerd"], "F");
+
+        let patch = serde_json::to_value(PatchCategory {
+            name: "Restaurants",
+            flow: "expense",
+            parent_id: Some(3),
+            icon: &icon,
+            color: "#123456",
+        })
+        .unwrap();
+        assert_eq!(patch["parent_id"], 3);
+        assert_eq!(patch["color"], "#123456");
     }
 
     #[test]

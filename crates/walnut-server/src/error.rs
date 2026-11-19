@@ -22,16 +22,37 @@ pub enum ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, body) = match self {
-            ApiError::BadRequest(code, msg) => (StatusCode::BAD_REQUEST, json!({ "error": code, "message": msg })),
-            ApiError::Validation(errs) => (StatusCode::UNPROCESSABLE_ENTITY, json!({ "error": "validation_failed", "fields": errs.0 })),
-            ApiError::Unauthorized(code, msg) => (StatusCode::UNAUTHORIZED, json!({ "error": code, "message": msg })),
-            ApiError::Forbidden(code, msg) => (StatusCode::FORBIDDEN, json!({ "error": code, "message": msg })),
-            ApiError::NotFound => (StatusCode::NOT_FOUND, json!({ "error": "not_found", "message": "No such record" })),
-            ApiError::Conflict(code, msg) => (StatusCode::CONFLICT, json!({ "error": code, "message": msg })),
+            ApiError::BadRequest(code, msg) => (
+                StatusCode::BAD_REQUEST,
+                json!({ "error": code, "message": msg }),
+            ),
+            ApiError::Validation(errs) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({ "error": "validation_failed", "message": "Check the submitted fields.", "fields": errs.0 }),
+            ),
+            ApiError::Unauthorized(code, msg) => (
+                StatusCode::UNAUTHORIZED,
+                json!({ "error": code, "message": msg }),
+            ),
+            ApiError::Forbidden(code, msg) => (
+                StatusCode::FORBIDDEN,
+                json!({ "error": code, "message": msg }),
+            ),
+            ApiError::NotFound => (
+                StatusCode::NOT_FOUND,
+                json!({ "error": "not_found", "message": "No such record" }),
+            ),
+            ApiError::Conflict(code, msg) => (
+                StatusCode::CONFLICT,
+                json!({ "error": code, "message": msg }),
+            ),
             ApiError::Internal(detail) => {
                 // Log the detail for the operator; tell the client nothing that could help an attacker.
                 tracing::error!("internal error: {detail}");
-                (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "internal", "message": "Something went wrong" }))
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({ "error": "internal", "message": "Something went wrong" }),
+                )
             }
         };
         (status, Json(body)).into_response()
@@ -51,7 +72,9 @@ impl From<RepoError> for ApiError {
 impl From<crate::store::StoreError> for ApiError {
     fn from(e: crate::store::StoreError) -> Self {
         match e {
-            crate::store::StoreError::EmailTaken => ApiError::Conflict("email_taken", "That email address is already registered"),
+            crate::store::StoreError::EmailTaken => {
+                ApiError::Conflict("email_taken", "That email address is already registered")
+            }
             other => ApiError::Internal(other.to_string()),
         }
     }

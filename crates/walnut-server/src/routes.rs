@@ -5,7 +5,7 @@ use std::sync::Arc;
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use chrono::DateTime;
@@ -45,15 +45,22 @@ pub fn router(state: Shared) -> Router {
         .route("/api/accounts", get(accounts))
         // Versioned routes are the contract for new browser-client work. Legacy routes above
         // remain available while the snapshot client is migrated.
-        .route("/api/v1/accounts", get(v1_accounts))
-        .route("/api/v1/categories", get(v1_categories))
+        .route("/api/v1/accounts", get(v1_accounts).post(v1_add_account))
+        .route("/api/v1/accounts/{id}", patch(v1_update_account))
+        .route(
+            "/api/v1/categories",
+            get(v1_categories).post(v1_add_category),
+        )
+        .route("/api/v1/categories/{id}", patch(v1_update_category))
         .route(
             "/api/v1/transactions",
             get(v1_list_transactions).post(v1_add_transaction),
         )
         .route(
             "/api/v1/transactions/{id}",
-            get(v1_get_transaction).delete(delete_transaction),
+            get(v1_get_transaction)
+                .patch(v1_update_transaction)
+                .delete(delete_transaction),
         )
         .with_state(state)
 }
@@ -522,6 +529,18 @@ struct V1Account {
     archived: bool,
 }
 
+fn v1_account(a: walnut_core::model::Account, balance: walnut_core::Money) -> V1Account {
+    V1Account {
+        id: a.id.0,
+        name: a.name,
+        kind: account_kind_name(a.kind).into(),
+        currency: a.currency.to_string(),
+        opening_balance: a.opening_balance.to_decimal().to_string(),
+        balance: balance.to_decimal().to_string(),
+        archived: a.archived,
+    }
+}
+
 fn account_kind_name(kind: walnut_core::model::AccountKind) -> &'static str {
     use walnut_core::model::AccountKind::*;
     match kind {
@@ -551,15 +570,7 @@ async fn v1_accounts(
             .filter(|a| include_archived || !a.archived)
             .map(|a| {
                 let balance = account_balance(&a, &txs);
-                V1Account {
-                    id: a.id.0,
-                    name: a.name,
-                    kind: account_kind_name(a.kind).into(),
-                    currency: a.currency.to_string(),
-                    opening_balance: a.opening_balance.to_decimal().to_string(),
-                    balance: balance.to_decimal().to_string(),
-                    archived: a.archived,
-                }
+                v1_account(a, balance)
             })
             .collect::<Vec<_>>();
         items.sort_by_key(|a| a.id);
@@ -569,11 +580,153 @@ async fn v1_accounts(
     Ok(Json(page(items, limit, offset)))
 }
 
+fn parse_account_kind(kind: &str) -> Result<walnut_core::model::AccountKind, ApiError> {
+    use walnut_core::model::AccountKind::*;
+    match kind {
+        "cash" => Ok(Cash),
+        "checking" => Ok(Checking),
+        "savings" => Ok(Savings),
+        "credit_card" => Ok(CreditCard),
+        "investment" => Ok(Investment),
+        "loan" => Ok(Loan),
+        "mortgage" => Ok(Mortgage),
+        "other" => Ok(Other),
+        _ => Err(ApiError::BadRequest(
+            "invalid_account_kind",
+            "Unknown account kind".into(),
+        )),
+    }
+}
+
+#[derive(Deserialize)]
+struct V1NewAccount {
+    name: String,
+    kind: String,
+    currency: String,
+    opening_balance: String,
+}
+
+fn clean_name(name: &str, field: &'static str) -> Result<String, ApiError> {
+    let value = name.trim();
+    if value.is_empty() || value.chars().count() > 80 {
+        return Err(ApiError::BadRequest(
+            "invalid_field",
+            format!("{field} must be 1–80 characters"),
+        ));
+    }
+    Ok(value.to_owned())
+}
+
+fn parse_currency(code: &str) -> Result<walnut_core::Currency, ApiError> {
+    walnut_core::Currency::from_code(code)
+        .map_err(|_| ApiError::BadRequest("invalid_currency", "Unknown currency code".into()))
+}
+
+async fn v1_add_account(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Json(body): Json<V1NewAccount>,
+) -> Result<(StatusCode, Json<V1Account>), ApiError> {
+    let name = clean_name(&body.name, "name")?;
+    let kind = parse_account_kind(&body.kind)?;
+    let currency = parse_currency(&body.currency)?;
+    let opening = walnut_core::Money::parse(&body.opening_balance, currency).map_err(|_| {
+        ApiError::BadRequest(
+            "invalid_amount",
+            "Opening balance is invalid for this currency".into(),
+        )
+    })?;
+    let account = blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let account = repo.add_account(walnut_core::model::NewAccount {
+            name,
+            kind,
+            currency,
+            opening_balance: opening,
+            archived: false,
+        })?;
+        Ok(v1_account(account.clone(), account_balance(&account, &[])))
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(account)))
+}
+
+#[derive(Deserialize)]
+struct V1PatchAccount {
+    name: Option<String>,
+    kind: Option<String>,
+    currency: Option<String>,
+    opening_balance: Option<String>,
+    archived: Option<bool>,
+}
+
+async fn v1_update_account(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+    Json(body): Json<V1PatchAccount>,
+) -> Result<Json<V1Account>, ApiError> {
+    if id <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_id",
+            "ID must be positive".into(),
+        ));
+    }
+    let name = body.name.map(|v| clean_name(&v, "name")).transpose()?;
+    let kind = body.kind.as_deref().map(parse_account_kind).transpose()?;
+    let currency = body.currency.as_deref().map(parse_currency).transpose()?;
+    let result = blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let mut account = repo
+            .accounts()?
+            .into_iter()
+            .find(|a| a.id.0 == id)
+            .ok_or(ApiError::NotFound)?;
+        if let Some(name) = name {
+            account.name = name;
+        }
+        if let Some(kind) = kind {
+            account.kind = kind;
+        }
+        if let Some(archived) = body.archived {
+            account.archived = archived;
+        }
+        let txs = repo.transactions(&TxFilter::default())?;
+        let currency = currency.unwrap_or(account.currency);
+        if currency != account.currency && txs.iter().any(|t| t.account == account.id) {
+            return Err(ApiError::Conflict(
+                "account_currency_in_use",
+                "Currency cannot change while the account has transactions",
+            ));
+        }
+        if let Some(opening) = body.opening_balance.as_deref() {
+            account.opening_balance =
+                walnut_core::Money::parse(opening, currency).map_err(|_| {
+                    ApiError::BadRequest(
+                        "invalid_amount",
+                        "Opening balance is invalid for this currency".into(),
+                    )
+                })?;
+        } else if currency != account.currency {
+            return Err(ApiError::BadRequest(
+                "opening_balance_required",
+                "Provide opening_balance when changing currency".into(),
+            ));
+        }
+        account.currency = currency;
+        repo.update_account(&account)?;
+        Ok(v1_account(account.clone(), account_balance(&account, &txs)))
+    })
+    .await?;
+    Ok(Json(result))
+}
+
 #[derive(Deserialize)]
 struct PageQuery {
     limit: Option<usize>,
     offset: Option<usize>,
     include_archived: Option<bool>,
+    flow: Option<String>,
 }
 
 impl PageQuery {
@@ -597,6 +750,208 @@ struct V1Icon {
     symbol: char,
 }
 
+#[derive(Deserialize)]
+struct V1NewCategory {
+    name: String,
+    flow: String,
+    parent_id: Option<i64>,
+    icon: V1Icon,
+    color: String,
+}
+
+fn deserialize_nullable<'de, D>(deserializer: D) -> Result<Option<Option<i64>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Some(Option::<i64>::deserialize(deserializer)?))
+}
+
+impl<'de> Deserialize<'de> for V1Icon {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Input {
+            emoji: String,
+            nerd: char,
+            symbol: char,
+        }
+        let input = Input::deserialize(deserializer)?;
+        Ok(Self {
+            emoji: input.emoji,
+            nerd: input.nerd,
+            symbol: input.symbol,
+        })
+    }
+}
+
+fn parse_flow(flow: &str) -> Result<walnut_core::model::Flow, ApiError> {
+    use walnut_core::model::Flow::*;
+    match flow {
+        "expense" => Ok(Expense),
+        "income" => Ok(Income),
+        "investment" => Ok(Investment),
+        "transfer" => Ok(Transfer),
+        _ => Err(ApiError::BadRequest(
+            "invalid_flow",
+            "Unknown category flow".into(),
+        )),
+    }
+}
+
+fn parse_color(color: &str) -> Result<walnut_core::model::Rgb, ApiError> {
+    walnut_core::model::Rgb::from_hex(color).ok_or_else(|| {
+        ApiError::BadRequest(
+            "invalid_color",
+            "Color must be a six-digit hex value".into(),
+        )
+    })
+}
+
+fn validate_parent(
+    categories: &[walnut_core::model::Category],
+    id: Option<i64>,
+    self_id: Option<i64>,
+) -> Result<Option<walnut_core::model::CategoryId>, ApiError> {
+    let Some(parent_id) = id else {
+        return Ok(None);
+    };
+    if parent_id <= 0 || Some(parent_id) == self_id {
+        return Err(ApiError::BadRequest(
+            "invalid_parent",
+            "Category parent is invalid".into(),
+        ));
+    }
+    let by_id = categories
+        .iter()
+        .map(|c| (c.id.0, c.parent.map(|p| p.0)))
+        .collect::<std::collections::HashMap<_, _>>();
+    if !by_id.contains_key(&parent_id) {
+        return Err(ApiError::BadRequest(
+            "invalid_parent",
+            "Parent category does not exist".into(),
+        ));
+    }
+    let mut current = Some(parent_id);
+    let mut seen = std::collections::HashSet::new();
+    while let Some(next) = current {
+        if !seen.insert(next) || Some(next) == self_id {
+            return Err(ApiError::BadRequest(
+                "category_cycle",
+                "Category hierarchy cannot contain a cycle".into(),
+            ));
+        }
+        current = by_id.get(&next).copied().flatten();
+    }
+    Ok(Some(walnut_core::model::CategoryId(parent_id)))
+}
+
+async fn v1_add_category(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Json(body): Json<V1NewCategory>,
+) -> Result<(StatusCode, Json<V1Category>), ApiError> {
+    let name = clean_name(&body.name, "name")?;
+    let flow = parse_flow(&body.flow)?;
+    let color = parse_color(&body.color)?;
+    let category = blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let categories = repo.categories()?;
+        let parent = validate_parent(&categories, body.parent_id, None)?;
+        let category = repo.add_category(walnut_core::model::NewCategory {
+            name,
+            parent,
+            flow,
+            icon: walnut_core::model::Icon::new(&body.icon.emoji, body.icon.nerd, body.icon.symbol),
+            color,
+        })?;
+        Ok(V1Category {
+            id: category.id.0,
+            name: category.name,
+            parent_id: category.parent.map(|p| p.0),
+            flow: body.flow,
+            icon: body.icon,
+            color: category.color.to_hex(),
+        })
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(category)))
+}
+
+#[derive(Deserialize)]
+struct V1PatchCategory {
+    name: Option<String>,
+    flow: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    parent_id: Option<Option<i64>>,
+    icon: Option<V1Icon>,
+    color: Option<String>,
+}
+
+async fn v1_update_category(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+    Json(body): Json<V1PatchCategory>,
+) -> Result<Json<V1Category>, ApiError> {
+    if id <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_id",
+            "ID must be positive".into(),
+        ));
+    }
+    let name = body
+        .name
+        .as_deref()
+        .map(|v| clean_name(v, "name"))
+        .transpose()?;
+    let flow = body.flow.as_deref().map(parse_flow).transpose()?;
+    let color = body.color.as_deref().map(parse_color).transpose()?;
+    let result = blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let categories = repo.categories()?;
+        let mut category = categories
+            .iter()
+            .find(|c| c.id.0 == id)
+            .cloned()
+            .ok_or(ApiError::NotFound)?;
+        if let Some(parent_id) = body.parent_id {
+            category.parent = validate_parent(&categories, parent_id, Some(id))?;
+        }
+        if let Some(name) = name {
+            category.name = name;
+        }
+        if let Some(flow) = flow {
+            category.flow = flow;
+        }
+        if let Some(icon) = body.icon {
+            category.icon = walnut_core::model::Icon::new(&icon.emoji, icon.nerd, icon.symbol);
+        }
+        if let Some(color) = color {
+            category.color = color;
+        }
+        repo.update_category(&category)?;
+        Ok(V1Category {
+            id: category.id.0,
+            name: category.name,
+            parent_id: category.parent.map(|p| p.0),
+            flow: match category.flow {
+                walnut_core::model::Flow::Expense => "expense",
+                walnut_core::model::Flow::Income => "income",
+                walnut_core::model::Flow::Investment => "investment",
+                walnut_core::model::Flow::Transfer => "transfer",
+            }
+            .into(),
+            icon: V1Icon {
+                emoji: category.icon.emoji,
+                nerd: category.icon.nerd,
+                symbol: category.icon.symbol,
+            },
+            color: category.color.to_hex(),
+        })
+    })
+    .await?;
+    Ok(Json(result))
+}
+
 #[derive(Serialize)]
 struct V1Category {
     id: i64,
@@ -613,11 +968,13 @@ async fn v1_categories(
     Query(query): Query<PageQuery>,
 ) -> Result<Json<Page<V1Category>>, ApiError> {
     let (limit, offset, _) = query.validate()?;
+    let flow_filter = query.flow.as_deref().map(parse_flow).transpose()?;
     let items = blocking(&state, move |st| {
         let repo = st.user_repo(user.id)?;
         let mut items = repo
             .categories()?
             .into_iter()
+            .filter(|c| flow_filter.is_none_or(|flow| c.flow == flow))
             .map(|c| V1Category {
                 id: c.id.0,
                 name: c.name,
@@ -649,6 +1006,15 @@ struct V1TxQuery {
     limit: Option<usize>,
     offset: Option<usize>,
     q: Option<String>,
+    #[serde(rename = "from")]
+    from_date: Option<String>,
+    #[serde(rename = "to")]
+    to_date: Option<String>,
+    account_id: Option<i64>,
+    category_id: Option<i64>,
+    kind: Option<String>,
+    status: Option<String>,
+    flow: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -720,6 +1086,73 @@ async fn v1_list_transactions(
             "Search text must be 200 characters or fewer".into(),
         ));
     }
+    let parse_date = |field: &'static str,
+                      value: &Option<String>|
+     -> Result<Option<chrono::NaiveDate>, ApiError> {
+        value
+            .as_deref()
+            .map(|s| {
+                chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| {
+                    ApiError::BadRequest("invalid_filter", format!("{field} must use YYYY-MM-DD"))
+                })
+            })
+            .transpose()
+    };
+    let from = parse_date("from", &query.from_date)?;
+    let to = parse_date("to", &query.to_date)?;
+    if from.zip(to).is_some_and(|(from, to)| from > to) {
+        return Err(ApiError::BadRequest(
+            "invalid_filter",
+            "from must be on or before to".into(),
+        ));
+    }
+    if query.account_id.is_some_and(|id| id <= 0) || query.category_id.is_some_and(|id| id <= 0) {
+        return Err(ApiError::BadRequest(
+            "invalid_filter",
+            "IDs must be positive integers".into(),
+        ));
+    }
+    let kind = query
+        .kind
+        .as_deref()
+        .map(|s| match s {
+            "normal" => Ok(walnut_core::model::TxKind::Normal),
+            "subscription" => Ok(walnut_core::model::TxKind::Subscription),
+            "repeating" => Ok(walnut_core::model::TxKind::Repeating),
+            "borrowed" => Ok(walnut_core::model::TxKind::Borrowed),
+            "lent" => Ok(walnut_core::model::TxKind::Lent),
+            "transfer" => Ok(walnut_core::model::TxKind::Transfer),
+            _ => Err(ApiError::BadRequest(
+                "invalid_filter",
+                "Unknown transaction kind".into(),
+            )),
+        })
+        .transpose()?;
+    let status = query
+        .status
+        .as_deref()
+        .map(|s| match s {
+            "paid" => Ok(walnut_core::model::TxStatus::Paid),
+            "upcoming" => Ok(walnut_core::model::TxStatus::Upcoming),
+            _ => Err(ApiError::BadRequest(
+                "invalid_filter",
+                "Status must be paid or upcoming".into(),
+            )),
+        })
+        .transpose()?;
+    let flow = match query.flow.as_deref() {
+        None => None,
+        Some("expense") => Some(true),
+        Some("income") => Some(false),
+        Some(_) => {
+            return Err(ApiError::BadRequest(
+                "invalid_filter",
+                "Flow must be expense or income".into(),
+            ));
+        }
+    };
+    let account_id = query.account_id.map(walnut_core::model::AccountId);
+    let category_id = query.category_id.map(walnut_core::model::CategoryId);
     let txs = blocking(&state, move |st| {
         let repo = st.user_repo(user.id)?;
         let text = query
@@ -729,9 +1162,17 @@ async fn v1_list_transactions(
             .filter(|q| !q.is_empty())
             .map(str::to_owned);
         let mut txs = repo.transactions(&TxFilter {
+            from,
+            to,
+            account: account_id,
+            category: category_id,
+            kind,
+            status,
             text,
-            ..TxFilter::default()
         })?;
+        if let Some(expense) = flow {
+            txs.retain(|tx| tx.amount.is_negative() == expense);
+        }
         txs.sort_by(|a, b| b.date.cmp(&a.date).then(b.id.cmp(&a.id)));
         Ok(txs
             .into_iter()
@@ -766,6 +1207,120 @@ struct V1NewTx {
     amount: String,
     flow: String,
     date: String,
+}
+
+#[derive(Deserialize)]
+struct V1PatchTx {
+    account_id: Option<i64>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    category_id: Option<Option<i64>>,
+    title: Option<String>,
+    note: Option<String>,
+    amount: Option<String>,
+    flow: Option<String>,
+    date: Option<String>,
+}
+
+async fn v1_update_transaction(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+    Json(body): Json<V1PatchTx>,
+) -> Result<Json<V1Transaction>, ApiError> {
+    if id <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_id",
+            "ID must be positive".into(),
+        ));
+    }
+    if body
+        .flow
+        .as_deref()
+        .is_some_and(|f| !matches!(f, "expense" | "income"))
+    {
+        return Err(ApiError::BadRequest(
+            "invalid_flow",
+            "Flow must be expense or income".into(),
+        ));
+    }
+    let updated = blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let mut tx = repo.transaction(TransactionId(id))?;
+        if tx.kind == walnut_core::model::TxKind::Transfer {
+            return Err(ApiError::Conflict(
+                "transfer_update_not_supported",
+                "Transfers must be edited through the paired transfer operation",
+            ));
+        }
+        let accounts = repo.accounts()?;
+        let categories = repo.categories()?;
+        let account_id = body.account_id.unwrap_or(tx.account.0);
+        let category_id = body.category_id.unwrap_or(tx.category.map(|c| c.0));
+        let account = accounts
+            .iter()
+            .find(|a| a.id.0 == account_id)
+            .ok_or_else(|| {
+                ApiError::Validation(walnut_core::validate::ValidationErrors(vec![
+                    walnut_core::validate::FieldError {
+                        field: "account",
+                        code: walnut_core::validate::Code::UnknownAccount,
+                        message: "Choose an account".into(),
+                    },
+                ]))
+            })?;
+        let old_currency = accounts
+            .iter()
+            .find(|a| a.id == tx.account)
+            .map(|a| a.currency);
+        if old_currency.is_some_and(|c| c != account.currency) && body.amount.is_none() {
+            return Err(ApiError::BadRequest(
+                "amount_required_for_currency_change",
+                "Provide amount when moving a transaction to an account with another currency"
+                    .into(),
+            ));
+        }
+        let expense = body
+            .flow
+            .as_deref()
+            .map(|f| f == "expense")
+            .unwrap_or_else(|| tx.amount.is_negative());
+        let input = TransactionInput {
+            account: Some(account.id),
+            category: category_id.map(walnut_core::model::CategoryId),
+            title: body.title.unwrap_or_else(|| tx.title.clone()),
+            amount: body
+                .amount
+                .unwrap_or_else(|| tx.amount.abs().to_decimal().to_string()),
+            date: body.date.unwrap_or_else(|| tx.date.to_string()),
+            note: body.note.unwrap_or_else(|| tx.note.clone()),
+            expense,
+            rate: tx.rate_to_base.map(|r| r.to_string()).unwrap_or_default(),
+        };
+        let today = DateTime::from_timestamp(st.now(), 0)
+            .map(|d| d.date_naive())
+            .unwrap_or_default();
+        let new = validate_transaction(
+            &input,
+            &Context {
+                today,
+                accounts: &accounts,
+                categories: &categories,
+            },
+        )
+        .map_err(ApiError::Validation)?;
+        tx.account = new.account;
+        tx.category = new.category;
+        tx.title = new.title;
+        tx.note = new.note;
+        tx.amount = new.amount;
+        tx.date = new.date;
+        tx.status = new.status;
+        tx.rate_to_base = new.rate_to_base;
+        repo.update_transaction(&tx)?;
+        Ok(v1_transaction(tx))
+    })
+    .await?;
+    Ok(Json(updated))
 }
 
 async fn v1_add_transaction(

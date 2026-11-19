@@ -90,7 +90,7 @@ Detailed tracker. `[x]` means completed for this design milestone; `[ ]` means o
 
 - [x] D01 — Record unresolved choices rather than presenting them as implemented behavior.
 - [x] D02 — Link contract and integration report from the tracker.
-- [ ] D03 — Review proposed contract choices before treating them as implementation requirements.
+- [x] D03 — Review and settle the first-slice contract choices; future feature-specific behavior remains deferred.
 - [x] D04 — Choose explicit `flow: expense|income` for normal transaction creation; map to core's `TransactionInput.expense` and normalize sign server-side.
 - [x] D05 — Exclude account deletion from the first slice because SQLite cascades it to transactions; archive via PATCH. Defer category deletion because it nulls category references.
 - [x] D06 — Choose bounded limit/offset pagination for the first release; cursor pagination remains a future scaling option.
@@ -98,19 +98,19 @@ Detailed tracker. `[x]` means completed for this design milestone; `[ ]` means o
 - [ ] D08 — Define API contract examples as executable fixtures or schema once implementation starts.
 - [x] D09a — Add the snapshot's standalone `walnut-server` crate without replacing shared crates.
 - [x] D09b — Confirm Cargo workspace metadata discovers the server package.
-- [ ] D09c — Compile the server crate and resolve integration issues (blocked: crates.io DNS unavailable; `argon2` is not cached for offline resolution).
+- [x] D09c — Compile the server crate and resolve initial integration issues; `cargo check -p walnut-server --all-targets` passes after fetching dependencies.
 - [x] D10a — Add versioned read routes for accounts and categories.
 - [x] D10b — Add a full transaction response DTO and versioned transaction list/read routes.
 - [x] D10c — Add versioned normal transaction creation using an explicit account and `flow`.
 - [x] D10d — Bound list sizes and offsets; return a page envelope with `has_more`.
-- [ ] D10e — Add transaction-list filters for date range, account/category, kind/status, and flow; text query `q` is implemented.
-- [ ] D10f — Add account create/update/archive routes.
-- [ ] D10g — Add category create/update routes with validation and safe parent handling.
-- [ ] D10h — Add transaction update route.
+- [x] D10e — Add transaction-list filters for date range, account/category, kind/status, flow, and text query `q`.
+- [x] D10f — Add account create/update/archive routes; currency changes require an empty ledger and a replacement opening balance.
+- [x] D10g — Add category create/update routes with name/color/flow validation and cycle-safe parent handling.
+- [x] D10h — Add transaction update route using shared validation; preserve recurrence/tags/goal and reject single-leg transfer edits.
 - [ ] D10i — Define and add API-level contract checks once the build can resolve dependencies.
-- [ ] D10j — Re-run server compile and workspace verification when dependency access is available.
+- [x] D10j — Run `cargo check --workspace --all-targets --offline`; workspace compilation passes. Tests were not run.
 
-Contract: [`WEB_API_CONTRACT.md`](WEB_API_CONTRACT.md). Initial server routes are implemented, but remain compile-unverified because Cargo cannot resolve crates.io and `argon2` is not cached offline.
+Contract: [`WEB_API_CONTRACT.md`](WEB_API_CONTRACT.md). V1 account/category reads and writes plus transaction list/read/create/update are implemented and workspace compile-checked. API-level contract tests remain outstanding.
 
 * [x] **Option A: Interactive CLI Wizard for `walnut add`**: Interactive terminal prompts for title, amount, category suggestion, and account selection when arguments are omitted.
 * [x] **Option B: Live Exchange-Rate Network Verification & Disk Cache**: Live HTTP testing under `--features http` against ExchangeRate-API with persistent local rate caching, dual purchase/today rates view, and user-configured currency lists.

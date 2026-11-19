@@ -1,6 +1,6 @@
 # Walnut Web API Contract Proposal
 
-Status: **Design proposal — not implemented**  
+Status: **Partially implemented**
 Scope: first web parity slice (accounts, categories, transactions); authentication routes from the updated snapshot are documented as existing behavior, not re-specified here.
 
 ## Contract goals
@@ -29,17 +29,15 @@ All errors use:
 
 ```json
 {
-  "error": {
-    "code": "validation_failed",
-    "message": "Check the highlighted fields.",
-    "fields": [
-      { "field": "amount", "code": "invalid_amount", "message": "Enter a valid amount." }
-    ]
-  }
+  "error": "validation_failed",
+  "message": "Check the submitted fields.",
+  "fields": [
+    { "field": "amount", "code": "invalid_amount", "message": "Enter a valid amount." }
+  ]
 }
 ```
 
-- `code` is a stable machine-readable `snake_case` identifier; `message` is for display and may change.
+- `error` is a stable machine-readable `snake_case` identifier; `message` is for display and may change. This preserves compatibility with the snapshot browser client's current error parser.
 - `fields` is optional and contains structured validation details when relevant.
 - Use conventional statuses: `400` malformed request, `401` unauthenticated/expired session, `403` authenticated but disallowed, `404` missing record, `409` state/conflict, `422` valid JSON with invalid domain fields, `500` unexpected server failure.
 - Never return storage paths, SQL, hashes, secrets, or internal error details in the response.
@@ -113,16 +111,16 @@ The sign of `amount` carries the direction used by Walnut (`negative` spending, 
 
 | Method and path | Purpose | Request / query | Success |
 |---|---|---|---|
-| `GET /api/v1/accounts` | List active and archived accounts | `include_archived`, pagination | `200` account page |
+| `GET /api/v1/accounts` | List active accounts (archived optional) | `include_archived`, pagination | `200` account page |
 | `POST /api/v1/accounts` | Create account | name, kind, currency, opening balance | `201` account |
-| `PATCH /api/v1/accounts/{id}` | Edit account/archive state | changed fields only | `200` account |
+| `PATCH /api/v1/accounts/{id}` | Edit account/archive state | changed fields only; currency change only before transactions | `200` account |
 | `GET /api/v1/categories` | List categories | optional `flow`, pagination | `200` category page |
 | `POST /api/v1/categories` | Create category | name, flow, parent, icon, color | `201` category |
-| `PATCH /api/v1/categories/{id}` | Edit category | changed fields only | `200` category |
+| `PATCH /api/v1/categories/{id}` | Edit category | changed fields only; `parent_id: null` clears the parent | `200` category |
 | `GET /api/v1/transactions` | List/search/filter transactions | filters and pagination above | `200` transaction page |
 | `POST /api/v1/transactions` | Create transaction | complete transaction input including `account_id` | `201` transaction |
 | `GET /api/v1/transactions/{id}` | Read one transaction | none | `200` transaction |
-| `PATCH /api/v1/transactions/{id}` | Edit transaction | changed fields | `200` transaction |
+| `PATCH /api/v1/transactions/{id}` | Edit a transaction | account, category, title, note, amount, flow, date; recurrence/tags/goal are preserved. Transfer edits are rejected until an atomic paired operation exists. | `200` transaction |
 | `DELETE /api/v1/transactions/{id}` | Delete transaction | none | `204` |
 
 Accounts are archived through `PATCH`; the first web slice does not expose account deletion because the SQLite schema cascades account deletion to its transactions. The first web slice also omits category deletion: the storage schema clears category references on deletion, which can silently remove classification. Deletion can be designed later with a preview and explicit reassignment semantics.
@@ -159,6 +157,8 @@ For the first create endpoint, the server normalizes amount sign from an explici
 - Current create input omits `account_id`, `kind`, `status`, and several model fields, and selects the first account. V1 requires explicit account and documents defaults/required fields.
 - Current transaction output omits account, note, kind, status, recurrence, tags, goal, and exchange rate. V1 includes them.
 - Current account output omits ID, kind, opening balance, archive state, and pagination. V1 includes them.
+- V1 account/category create and update routes and transaction updates are now implemented. Account deletion is intentionally absent; `PATCH archived` is the supported lifecycle control.
+- V1 transaction listing supports date range, account/category, kind, status, flow, and text query filters. Pagination is bounded to limit 1–200 and offset up to 1,000,000.
 - Existing `/api` routes can retain their current shape temporarily; they should translate to shared application operations, not remain the preferred frontend contract.
 
 ## Open decisions before implementation

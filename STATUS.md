@@ -27,6 +27,7 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 - [x] W10 — Commit `3d70425` and tag it `walnut-web-local-runner-2026-11-19` after verification.
 - [x] W11 — Verify the shared development token through the API; correct `WALNUT_BASE_URL` to use the browser port so future verification links open the `/verify` page.
 - [ ] W12 — Rebuild/restart the local launcher and verify a fresh logged link uses the browser origin.
+- [x] W13 — At the user's request, clear all local test accounts and verification tokens; no per-user finance database files existed. Earlier verification links are invalid after this reset.
 
 Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown-unknown` Rust target. Run `walnut web` to start the local app (`http://127.0.0.1:8087`) and API (`127.0.0.1:3000`).
 
@@ -44,6 +45,7 @@ Latest web milestone checks:
 - `cargo test -p walnut-tui --lib web_runner_tests --offline` — passed: verification URL uses the configured browser port.
 - `cargo build -p walnut-tui --offline` — passed after correcting the local verification URL base.
 - The user-provided local verification token was accepted by `POST /api/verify-email` (HTTP 200); the account is verified.
+- User-authorized test reset — deleted 4 local test accounts and 2 tokens; confirmed the auth database has no users/tokens and no per-user finance files exist.
 - `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API integration tests.
 - `cargo test --offline` in `extras/walnut-web` — passed: all 8 browser client tests.
 - `cargo build --workspace --offline` — passed and invoked the web asset build through the server build script.

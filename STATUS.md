@@ -9,7 +9,7 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 - Browser workflow baseline: `47e28a2` — `feat(web): add transaction workflows and TUI themes` (`walnut-web-transactions-themes-2026-11-19`).
 - Local web runner/build milestone: `3d70425` (`walnut-web-local-runner-2026-11-19`).
 - Verification URL correction: `0b3f087` (`walnut-web-verification-links-2026-11-19`).
-- Latest implementation milestone: `04768da` (`walnut-web-verification-terminal-logs-2026-11-19`).
+- Latest implementation milestone: `5d6ce6c` (`walnut-web-touch-targets-2026-11-19`).
 - Starting tagged checkpoint for the browser integration: `d4060c4` — `docs(server): publish v1 OpenAPI schema` (`walnut-web-v1-openapi-2026-11-19`).
 - Pre-integration reference: `walnut-pre-web-integration-2026-11-19` → `119c90bc2b99d5bf7fbb0c1c21949ac0b3282b7c`.
 - The downloaded comparison project is a divergent source snapshot without Git metadata. It is not a replacement for this repository's newer core/TUI work.
@@ -196,9 +196,20 @@ cargo run -p walnut-tui --example screens -- book/gen/frames
 
 ## Next steps
 
-Items are ordered by dependency. Keep the checklist updated as work lands. Commit and tag after each small milestone.
+Build in this order. Each step establishes a usable, tested base for the next one. Checklists below retain their original IDs so existing notes and test references remain stable. Do not mark runtime or browser checks complete from code inspection alone.
 
-### 1. Reconcile the API contract with the implementation
+1. **Close the current local-runner verification loop.** Finish W12 and W15–W17 in the current task; the latest server binary still needs a restart and fresh-link runtime verification.
+2. **Make the test environment reliable.** Complete the isolated browser/API harness (9.7) and isolate/repair the existing TUI integration suite (8) without weakening assertions.
+3. **Finish the current browser foundation.** Complete visual/responsive/accessibility work (12), then auth and session UX (3).
+4. **Finish and verify existing browser finance workflows.** Complete the API behavior coverage (2) and browser workflow/interaction coverage (4), including transfer safety and recurrence controls.
+5. **Add opt-in local TUI database access.** Agree and document the mode boundary, deliver read-only preview first, then guarded editing (10); verify isolation and shared-file behavior (11).
+6. **Bring the web app toward original-project feature parity.** Add budgets, goals, reports/analytics, import/export, settings, and rates (5); use the detailed acceptance matrix (9) as each feature lands.
+7. **Harden for deployment.** Complete operational/security work (6) and its regression cases (9.6) after the user-facing flows and local data boundaries are stable.
+8. **Evaluate optional project materials.** Keep examples and notes isolated from runtime crates (7).
+
+Commit and tag small milestones as implementation proceeds. The detailed sections that follow are the actionable checklists for each step; completed capability inventory and evidence are recorded separately below.
+
+### Step 0 reference: reconcile the API contract with the implementation
 
 - [x] 1.1 — Make the transaction create example match the actual accepted `V1NewTx` fields.
 - [x] 1.2 — Decide behavior for extra JSON fields: current Serde DTOs ignore them; document clients to send only supported fields.
@@ -211,21 +222,35 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 - [x] 1.9 — Add `crates/walnut-server/openapi-v1.json` and a regression test checking document validity, route coverage, and string money representation.
 - [x] 1.10 — Update `WEB_API_CONTRACT.md` and this tracker together.
 
-### 2. Strengthen API behavior coverage
+### Step 2: repair and isolate the pre-existing TUI integration suite
 
-- [x] 2.1 — Test account name/kind changes and currency changes on an account with no transactions.
-- [x] 2.2 — Test category name, flow, icon, color, and parent update/preservation behavior.
-- [x] 2.3 — Test rejection of missing/non-positive category parents and non-positive account/category resource IDs.
-- [x] 2.4 — Test transaction account changes across same-currency accounts.
-- [x] 2.5 — Test that changing transaction account currency requires an explicit replacement amount.
-- [x] 2.6 — Test empty/oversized text filters and invalid transaction kind/status/flow values.
-- [x] 2.7 — Test maximum/over-maximum offset and pagination behavior when result count exactly equals the page size.
-- [x] 2.8 — Test user isolation for v1 transaction list, read, create, update, and delete routes.
-- [ ] 2.9 — Add a test for every stable API error code and status used by the first slice.
-- Progress on 2.9 — v1 transaction GET/PATCH/DELETE now consistently reject zero or negative IDs with `400 invalid_id`; the earlier v1 PATCH behavior is covered alongside the corrected GET/DELETE paths. Continue auditing the remaining account/category/transaction error codes.
-- [x] 2.10 — Run server tests and workspace all-target check after additions; both passed. Full workspace test run found six unrelated TUI integration failures; preserve and resolve them in a dedicated TUI test-isolation/fix pass.
+- [ ] 8.1 — Give app tests an explicit in-memory/default config instead of reading the developer's `~/.config/walnut/config.toml`.
+- [ ] 8.2 — Route config persistence in CLI tests to a per-test temporary directory; do not write to a real user home.
+- [ ] 8.3 — Make parallel app-flow tests independent of persisted settings and each other's state.
+- [ ] 8.4 — Recheck the transaction form kind-cycle sequence from a deterministic initial `default_flow`.
+- [ ] 8.5 — Recheck privacy toggle behavior with persistence isolated and assert both state transitions.
+- [ ] 8.6 — Debug the transaction form submit/undo and base-currency header failures after configuration isolation.
+- [ ] 8.7 — Run the full workspace suite serially and in normal parallel mode; retain all behavior assertions.
 
-### 3. Complete the browser authentication experience
+### Step 3a: improve the browser visual system and responsive layout
+
+Keep the app visually consistent with Walnut's selected TUI theme while using web-appropriate navigation, responsive data presentation, and accessible interaction patterns.
+
+- [ ] 12.1 — Review the current login, registration, dashboard, transaction, account, and category screens; record concrete layout inconsistencies before changing shared styles.
+- [ ] 12.2 — Define reusable CSS tokens for spacing, typography, border radius, elevation, focus rings, and semantic colors alongside the existing theme palettes.
+- [ ] 12.3 — Build a responsive authenticated app shell with clear navigation between Dashboard, Transactions, Accounts, Categories, and Settings.
+- [ ] 12.4 — Use a readable transaction table on wide screens and a compact card/list layout on narrow screens without hiding date, amount, account, or status.
+- [ ] 12.5 — Group transaction search and filters into a clear desktop toolbar and a usable narrow-screen control panel; preserve filter state while paging.
+- [ ] 12.6 — Standardize form controls, help text, field-level errors, success notices, loading states, and destructive-action confirmation.
+- [ ] 12.7 — Improve dashboard hierarchy so balances, recent activity, and charts are scannable without competing for attention.
+- [ ] 12.8 — Ensure account/category hierarchy and edit actions remain understandable on touch-sized screens.
+- [ ] 12.9 — Validate contrast and semantic color meaning across every built-in theme; retain explicit text/icons for income, expense, pending, and error states.
+- [ ] 12.10 — Check the responsive layout on current Safari, Firefox, and Chromium-based browsers on macOS, Windows, and Linux.
+- [ ] 12.11 — Keep theme selection persistent per browser and ensure theme changes update controls, dialogs, charts, and focus states consistently.
+- [ ] 12.12 — Review each visual change at representative viewport sizes before merging; keep screenshot changes explainable and intentional.
+- [x] 12.13 — Set a 44px minimum height for buttons, inputs, and selects to improve touch target consistency.
+
+### Step 3b: complete the browser authentication experience
 
 - [x] 3.1 — Copy the Leptos client into `extras/walnut-web` as a nested workspace; the Downloads reference copy remains untouched.
 - [x] 3.2 — Add registration UI with browser password length constraints and server validation feedback.
@@ -240,7 +265,21 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 - [x] 3.9.3 — Add a regression test for the built-in theme catalog and unknown theme rejection.
 - [ ] 3.9.4 — Decide whether custom theme files or later TUI theme changes should sync through shared account settings; current browser selection is per-device.
 
-### 4. Build web financial workflows on the existing API
+### Step 4a: strengthen API behavior coverage
+
+- [x] 2.1 — Test account name/kind changes and currency changes on an account with no transactions.
+- [x] 2.2 — Test category name, flow, icon, color, and parent update/preservation behavior.
+- [x] 2.3 — Test rejection of missing/non-positive category parents and non-positive account/category resource IDs.
+- [x] 2.4 — Test transaction account changes across same-currency accounts.
+- [x] 2.5 — Test that changing transaction account currency requires an explicit replacement amount.
+- [x] 2.6 — Test empty/oversized text filters and invalid transaction kind/status/flow values.
+- [x] 2.7 — Test maximum/over-maximum offset and pagination behavior when result count exactly equals the page size.
+- [x] 2.8 — Test user isolation for v1 transaction list, read, create, update, and delete routes.
+- [ ] 2.9 — Add a test for every stable API error code and status used by the first slice.
+- Progress on 2.9 — v1 transaction GET/PATCH/DELETE now consistently reject zero or negative IDs with `400 invalid_id`; the earlier v1 PATCH behavior is covered alongside the corrected GET/DELETE paths. Continue auditing the remaining account/category/transaction error codes.
+- [x] 2.10 — Run server tests and workspace all-target check after additions; both passed. Full workspace test run found six unrelated TUI integration failures; preserve and resolve them in a dedicated TUI test-isolation/fix pass.
+
+### Step 4: build web financial workflows on the existing API
 
 - [x] 4.1 — Add account list/create/edit/archive/unarchive screens with explicit kind, currency, opening balance, and server validation feedback.
 - [x] 4.2 — Add category list/create/edit screens with parent selection, tree indentation, flow, icon, and color fields.
@@ -266,7 +305,46 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 - [ ] 4.8 — Add recurring schedule create/edit/list and occurrence materialization controls.
 - [ ] 4.9 — Define safe account/category deletion only if needed; include preview and explicit reassignment semantics.
 
-### 5. Expose the rest of the original finance features
+### Step 5a: add an opt-in no-login browser mode for the TUI local database
+
+Purpose: let the browser on the same computer view and edit the SQLite file already used by the TUI. This is a separate **local mode**, not an authentication bypass for the hosted/multi-user web app. The local API must stay bound to loopback and must never accept a database path supplied by an HTTP request.
+
+- [ ] 10.1 — Define explicit mode selection: authenticated web mode remains the default; local-file mode requires a CLI flag or command option.
+- [ ] 10.2 — Decide local database path precedence: explicit CLI path first, then the TUI's configured database path; document behavior when neither exists.
+- [ ] 10.3 — Confirm the CLI launches the local API against the same SQLite file the TUI opens, without copying data into `data/user-{id}.db`.
+- [ ] 10.4 — Reuse the existing v1 DTOs, core validation, and repository behavior; avoid a second set of finance rules for local mode.
+- [ ] 10.5 — Separate local identity from authenticated `CurrentUser` handling so no-login access is enabled only for the explicit local mode.
+- [ ] 10.6 — Show an “Open local Walnut data” choice only when the API confirms local mode is enabled; keep login/register for authenticated mode.
+- [ ] 10.7 — Make mode and write access visible in the UI before editing; explain that edits affect the TUI database directly.
+- [ ] 10.8 — Do not accept arbitrary filesystem paths from browser requests; keep path selection and validation in the local CLI/server process.
+- [ ] 10.9 — Reject non-loopback bind addresses in local mode and keep local mode disabled in production configuration.
+- [ ] 10.10 — Define how the UI refreshes data changed by the TUI and how concurrent browser/TUI writes surface SQLite busy/conflict errors.
+- [ ] 10.11 — Preserve existing account/category safety rules and transaction confirmation behavior in local mode.
+- [ ] 10.12 — Document backup expectations and ensure local mode never resets, deletes, or migrates user data silently.
+- [ ] 10.13 — Update `WEB_API_CONTRACT.md` with the mode boundary, local endpoint behavior, and error responses before implementing local endpoints.
+- [ ] 10.14 — Deliver the first local-data milestone as a read-only preview of accounts, categories, and transactions from the selected TUI database.
+- [ ] 10.15 — After read-only parity is verified, add an explicitly enabled edit mode with visible write-state and confirmation for destructive actions.
+
+### Step 5b: test local database mode independently from account-based web mode
+
+- [ ] 11.1 — With local mode disabled, assert the local-data choice is unavailable and all existing login/auth behavior is unchanged.
+- [ ] 11.2 — With local mode enabled, assert the UI can load data without a login session and the auth database is not used as a local identity store.
+- [ ] 11.3 — Open a TUI-created SQLite file and compare account, category, and transaction values with the TUI repository.
+- [ ] 11.4 — Edit a transaction in the browser, reopen/refresh the TUI, and assert the same change is present in the same database file.
+- [ ] 11.5 — Edit data in the TUI while the browser is open, refresh the browser, and assert it sees the new values without stale cached state.
+- [ ] 11.6 — Verify creating/editing/deleting from the browser writes only to the explicitly selected local database.
+- [ ] 11.7 — Verify `--db`, configured database path, and missing-path cases follow the documented precedence and produce clear errors.
+- [ ] 11.8 — Verify a browser request cannot change the database path, read an arbitrary file, or disclose the absolute path.
+- [ ] 11.9 — Verify local mode binds only to loopback and rejects remote/network bind configuration.
+- [ ] 11.10 — Verify authenticated web mode still isolates each user's `user-{id}.db` and cannot see the local TUI database.
+- [ ] 11.11 — Exercise simultaneous TUI/browser reads and writes; assert no partial transactions and clear handling of lock/busy errors.
+- [ ] 11.12 — Verify switching modes cannot carry a local no-login identity or session into authenticated mode.
+- [ ] 11.13 — Verify browser reload, logout, and app restart do not delete or reset the local database.
+- [ ] 11.14 — Run backup/restore against a database edited in local browser mode and verify restored values in the TUI.
+- [ ] 11.15 — In read-only preview mode, assert all write routes are unavailable and the source database remains byte-for-byte/data-equivalent unchanged.
+- [ ] 11.16 — In edit mode, assert create/update/delete use the same file and that the read-only mode cannot be enabled accidentally by a browser request.
+
+### Step 6: expose the rest of the original finance features
 
 - [ ] 5.1 — Add budget API list/create/update/delete and progress summaries.
 - [ ] 5.2 — Add goal API list/create/update/delete and progress summaries.
@@ -278,34 +356,7 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 - [ ] 5.8 — Add browser pages for budgets, goals, reports, and analytics.
 - [ ] 5.9 — Add profile settings for base currency, date/number formatting, and privacy preferences.
 
-### 6. Production operations and security
-
-- [ ] 6.1 — Replace `LogMailer` for deployed environments with a real mail adapter; retain it only for local development.
-- [ ] 6.2 — Protect TOTP secrets at rest and define recovery/rotation behavior.
-- [ ] 6.3 — Define CSRF/origin policy, login/registration rate limits, and session revocation behavior.
-- [ ] 6.4 — Define database file permissions, migration policy, cleanup, backup, and restore procedures.
-- [ ] 6.5 — Add operational configuration validation and fail safely on missing production secrets.
-- [ ] 6.6 — Review cookie Secure/SameSite behavior behind the chosen HTTPS proxy.
-- [ ] 6.7 — Add deployment health checks, persistent volumes, and documented environment variables.
-- [ ] 6.8 — Validate backup restoration, not only backup creation.
-
-### 7. Optional project materials
-
-- [ ] 7.1 — Add the Rust notes and builder independently from runtime crates.
-- [ ] 7.2 — Keep the Leptos and SQLx examples in separate workspaces where native/WASM dependencies require it.
-- [ ] 7.3 — Reconcile TUI snapshot tests with the original project's current screens before adopting them.
-
-### 8. Repair and isolate the pre-existing TUI integration suite
-
-- [ ] 8.1 — Give app tests an explicit in-memory/default config instead of reading the developer's `~/.config/walnut/config.toml`.
-- [ ] 8.2 — Route config persistence in CLI tests to a per-test temporary directory; do not write to a real user home.
-- [ ] 8.3 — Make parallel app-flow tests independent of persisted settings and each other's state.
-- [ ] 8.4 — Recheck the transaction form kind-cycle sequence from a deterministic initial `default_flow`.
-- [ ] 8.5 — Recheck privacy toggle behavior with persistence isolated and assert both state transitions.
-- [ ] 8.6 — Debug the transaction form submit/undo and base-currency header failures after configuration isolation.
-- [ ] 8.7 — Run the full workspace suite serially and in normal parallel mode; retain all behavior assertions.
-
-### 9. Add detailed tests as each remaining feature is implemented
+### Step 6 acceptance matrix: detailed tests for remaining features
 
 These are acceptance-test notes, not claims that the listed features already exist. Write API tests first, then browser tests; reuse shared core results as expected values where possible.
 
@@ -393,63 +444,22 @@ These are acceptance-test notes, not claims that the listed features already exi
 - [ ] 9.8.8 — Review screenshot diffs after each shared CSS/token change and update baselines only for intentional visual changes.
 - [ ] 9.8.9 — Verify interactive controls render at least 44px high at mobile and desktop viewports.
 
-### 10. Add an opt-in no-login browser mode for the TUI's local database
+### Step 7: production operations and security
 
-Purpose: let the browser on the same computer view and edit the SQLite file already used by the TUI. This is a separate **local mode**, not an authentication bypass for the hosted/multi-user web app. The local API must stay bound to loopback and must never accept a database path supplied by an HTTP request.
+- [ ] 6.1 — Replace `LogMailer` for deployed environments with a real mail adapter; retain it only for local development.
+- [ ] 6.2 — Protect TOTP secrets at rest and define recovery/rotation behavior.
+- [ ] 6.3 — Define CSRF/origin policy, login/registration rate limits, and session revocation behavior.
+- [ ] 6.4 — Define database file permissions, migration policy, cleanup, backup, and restore procedures.
+- [ ] 6.5 — Add operational configuration validation and fail safely on missing production secrets.
+- [ ] 6.6 — Review cookie Secure/SameSite behavior behind the chosen HTTPS proxy.
+- [ ] 6.7 — Add deployment health checks, persistent volumes, and documented environment variables.
+- [ ] 6.8 — Validate backup restoration, not only backup creation.
 
-- [ ] 10.1 — Define explicit mode selection: authenticated web mode remains the default; local-file mode requires a CLI flag or command option.
-- [ ] 10.2 — Decide local database path precedence: explicit CLI path first, then the TUI's configured database path; document behavior when neither exists.
-- [ ] 10.3 — Confirm the CLI launches the local API against the same SQLite file the TUI opens, without copying data into `data/user-{id}.db`.
-- [ ] 10.4 — Reuse the existing v1 DTOs, core validation, and repository behavior; avoid a second set of finance rules for local mode.
-- [ ] 10.5 — Separate local identity from authenticated `CurrentUser` handling so no-login access is enabled only for the explicit local mode.
-- [ ] 10.6 — Show an “Open local Walnut data” choice only when the API confirms local mode is enabled; keep login/register for authenticated mode.
-- [ ] 10.7 — Make mode and write access visible in the UI before editing; explain that edits affect the TUI database directly.
-- [ ] 10.8 — Do not accept arbitrary filesystem paths from browser requests; keep path selection and validation in the local CLI/server process.
-- [ ] 10.9 — Reject non-loopback bind addresses in local mode and keep local mode disabled in production configuration.
-- [ ] 10.10 — Define how the UI refreshes data changed by the TUI and how concurrent browser/TUI writes surface SQLite busy/conflict errors.
-- [ ] 10.11 — Preserve existing account/category safety rules and transaction confirmation behavior in local mode.
-- [ ] 10.12 — Document backup expectations and ensure local mode never resets, deletes, or migrates user data silently.
-- [ ] 10.13 — Update `WEB_API_CONTRACT.md` with the mode boundary, local endpoint behavior, and error responses before implementing local endpoints.
-- [ ] 10.14 — Deliver the first local-data milestone as a read-only preview of accounts, categories, and transactions from the selected TUI database.
-- [ ] 10.15 — After read-only parity is verified, add an explicitly enabled edit mode with visible write-state and confirmation for destructive actions.
+### Step 8: optional project materials
 
-### 11. Test local database mode independently from account-based web mode
-
-- [ ] 11.1 — With local mode disabled, assert the local-data choice is unavailable and all existing login/auth behavior is unchanged.
-- [ ] 11.2 — With local mode enabled, assert the UI can load data without a login session and the auth database is not used as a local identity store.
-- [ ] 11.3 — Open a TUI-created SQLite file and compare account, category, and transaction values with the TUI repository.
-- [ ] 11.4 — Edit a transaction in the browser, reopen/refresh the TUI, and assert the same change is present in the same database file.
-- [ ] 11.5 — Edit data in the TUI while the browser is open, refresh the browser, and assert it sees the new values without stale cached state.
-- [ ] 11.6 — Verify creating/editing/deleting from the browser writes only to the explicitly selected local database.
-- [ ] 11.7 — Verify `--db`, configured database path, and missing-path cases follow the documented precedence and produce clear errors.
-- [ ] 11.8 — Verify a browser request cannot change the database path, read an arbitrary file, or disclose the absolute path.
-- [ ] 11.9 — Verify local mode binds only to loopback and rejects remote/network bind configuration.
-- [ ] 11.10 — Verify authenticated web mode still isolates each user's `user-{id}.db` and cannot see the local TUI database.
-- [ ] 11.11 — Exercise simultaneous TUI/browser reads and writes; assert no partial transactions and clear handling of lock/busy errors.
-- [ ] 11.12 — Verify switching modes cannot carry a local no-login identity or session into authenticated mode.
-- [ ] 11.13 — Verify browser reload, logout, and app restart do not delete or reset the local database.
-- [ ] 11.14 — Run backup/restore against a database edited in local browser mode and verify restored values in the TUI.
-- [ ] 11.15 — In read-only preview mode, assert all write routes are unavailable and the source database remains byte-for-byte/data-equivalent unchanged.
-- [ ] 11.16 — In edit mode, assert create/update/delete use the same file and that the read-only mode cannot be enabled accidentally by a browser request.
-
-### 12. Improve the browser visual system and responsive layout
-
-Keep the app visually consistent with Walnut's selected TUI theme while using web-appropriate navigation, responsive data presentation, and accessible interaction patterns.
-
-- [ ] 12.1 — Review the current login, registration, dashboard, transaction, account, and category screens; record concrete layout inconsistencies before changing shared styles.
-- [ ] 12.2 — Define reusable CSS tokens for spacing, typography, border radius, elevation, focus rings, and semantic colors alongside the existing theme palettes.
-- [ ] 12.3 — Build a responsive authenticated app shell with clear navigation between Dashboard, Transactions, Accounts, Categories, and Settings.
-- [ ] 12.4 — Use a readable transaction table on wide screens and a compact card/list layout on narrow screens without hiding date, amount, account, or status.
-- [ ] 12.5 — Group transaction search and filters into a clear desktop toolbar and a usable narrow-screen control panel; preserve filter state while paging.
-- [ ] 12.6 — Standardize form controls, help text, field-level errors, success notices, loading states, and destructive-action confirmation.
-- [ ] 12.7 — Improve dashboard hierarchy so balances, recent activity, and charts are scannable without competing for attention.
-- [ ] 12.8 — Ensure account/category hierarchy and edit actions remain understandable on touch-sized screens.
-- [ ] 12.9 — Validate contrast and semantic color meaning across every built-in theme; retain explicit text/icons for income, expense, pending, and error states.
-- [ ] 12.10 — Check the responsive layout on current Safari, Firefox, and Chromium-based browsers on macOS, Windows, and Linux.
-- [ ] 12.11 — Keep theme selection persistent per browser and ensure theme changes update controls, dialogs, charts, and focus states consistently.
-- [ ] 12.12 — Review each visual change at representative viewport sizes before merging; keep screenshot changes explainable and intentional.
-- [x] 12.13 — Set a 44px minimum height for buttons, inputs, and selects to improve touch target consistency.
-
+- [ ] 7.1 — Add the Rust notes and builder independently from runtime crates.
+- [ ] 7.2 — Keep the Leptos and SQLx examples in separate workspaces where native/WASM dependencies require it.
+- [ ] 7.3 — Reconcile TUI snapshot tests with the original project's current screens before adopting them.
 ## Known limitations
 
 - The Leptos browser client is now integrated under `extras/walnut-web`; basic transaction search/list/details/create/edit/delete are implemented. Structured filters, loading/retry states, and browser interaction/accessibility verification remain pending.

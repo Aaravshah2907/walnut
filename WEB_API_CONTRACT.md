@@ -1,0 +1,171 @@
+# Walnut Web API Contract Proposal
+
+Status: **Design proposal — not implemented**  
+Scope: first web parity slice (accounts, categories, transactions); authentication routes from the updated snapshot are documented as existing behavior, not re-specified here.
+
+## Contract goals
+
+1. Preserve exact, currency-aware values from the Rust domain model to the browser.
+2. Make account/category choices explicit; never infer a user's default account from list ordering.
+3. Represent existing Walnut transaction concepts without requiring frontend-specific domain logic.
+4. Keep HTTP request/response DTOs separate from persistence structs.
+5. Add stable, machine-readable errors and predictable list behavior.
+6. Version new endpoints while permitting an orderly transition from the snapshot's unversioned `/api` routes.
+
+## Versioning and common behavior
+
+- New stable endpoints use `/api/v1/...`.
+- Existing `/api/...` routes remain compatibility routes during migration. The server should either adapt them to the same application service/DTO layer or mark them deprecated; do not maintain two copies of financial business logic.
+- All financial routes require the authenticated session. No user ID is accepted as an authority-bearing path or body field.
+- JSON uses UTF-8. Dates use ISO `YYYY-MM-DD`. Timestamps, when needed, use RFC 3339 UTC.
+- IDs are positive JSON integers corresponding to typed Walnut IDs. Clients treat IDs as opaque and do not assume sequential allocation.
+- Enum values use `snake_case` strings. Unknown enum values are rejected with a field validation error.
+- Money amounts are decimal strings (for example `"-12.34"`) paired with an ISO currency code (for example `"USD"`). Never serialize monetary values as JSON floating-point numbers. Server parses and validates using `Money` and `validate_transaction`.
+- Collection endpoints return `{ "data": [...], "page": { ... } }`; a future incompatible shape requires a new API version.
+
+## Standard error shape
+
+All errors use:
+
+```json
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "Check the highlighted fields.",
+    "fields": [
+      { "field": "amount", "code": "invalid_amount", "message": "Enter a valid amount." }
+    ]
+  }
+}
+```
+
+- `code` is a stable machine-readable `snake_case` identifier; `message` is for display and may change.
+- `fields` is optional and contains structured validation details when relevant.
+- Use conventional statuses: `400` malformed request, `401` unauthenticated/expired session, `403` authenticated but disallowed, `404` missing record, `409` state/conflict, `422` valid JSON with invalid domain fields, `500` unexpected server failure.
+- Never return storage paths, SQL, hashes, secrets, or internal error details in the response.
+
+## Pagination and filtering
+
+- List routes accept `limit` (default 50, maximum 200) and `offset` (default 0, minimum 0) for the first web release.
+- Responses include `page.limit`, `page.offset`, and `page.has_more`.
+- Transaction ordering is deterministic: `date DESC, id DESC`.
+- Transaction filters are optional and composable: `from`, `to`, `account_id`, `category_id`, `kind`, `status`, `flow`, and `q`.
+- Dates are inclusive. `from` later than `to` is a `422` validation error. Invalid IDs/enums are rejected rather than silently ignored.
+- `q` maps to Walnut's repository search and is bounded to a documented maximum length. The API does not promise identical ranking across repository backends unless explicitly implemented.
+
+## Resource representations
+
+### Account
+
+```json
+{
+  "id": 12,
+  "name": "Everyday",
+  "kind": "checking",
+  "currency": "USD",
+  "opening_balance": "1250.00",
+  "balance": "1432.18",
+  "archived": false
+}
+```
+
+`balance` is computed from the account and its transactions and is read-only. `opening_balance` is editable only through the account update contract and remains denominated in the account currency.
+
+### Category
+
+```json
+{
+  "id": 8,
+  "name": "Dining",
+  "parent_id": 3,
+  "flow": "expense",
+  "icon": { "emoji": "🍜", "nerd": "...", "symbol": "•" },
+  "color": "#e8a33d"
+}
+```
+
+`parent_id` is nullable. Category tree integrity and flow compatibility follow core validation/domain rules. Delete behavior must be explicit: reject when referenced or require an explicit reassignment strategy; never silently orphan or reclassify records.
+
+### Transaction
+
+```json
+{
+  "id": 91,
+  "account_id": 12,
+  "category_id": 8,
+  "title": "Lunch",
+  "note": "Team meal",
+  "amount": "-18.50",
+  "currency": "USD",
+  "date": "2026-11-19",
+  "kind": "normal",
+  "status": "paid",
+  "rate_to_base": "1.000000",
+  "recurrence": null,
+  "tags": ["work"],
+  "goal_id": null
+}
+```
+
+The sign of `amount` carries the direction used by Walnut (`negative` spending, `positive` income); `flow` is a list filter/derived presentation field, not a second source of truth. Currency is explicit even where it can be derived from the account. Nullable fields are returned as `null`, not omitted, to keep response decoding consistent.
+
+## Proposed endpoint matrix
+
+| Method and path | Purpose | Request / query | Success |
+|---|---|---|---|
+| `GET /api/v1/accounts` | List active and archived accounts | `include_archived`, pagination | `200` account page |
+| `POST /api/v1/accounts` | Create account | name, kind, currency, opening balance | `201` account |
+| `PATCH /api/v1/accounts/{id}` | Edit account/archive state | changed fields only | `200` account |
+| `GET /api/v1/categories` | List categories | optional `flow`, pagination | `200` category page |
+| `POST /api/v1/categories` | Create category | name, flow, parent, icon, color | `201` category |
+| `PATCH /api/v1/categories/{id}` | Edit category | changed fields only | `200` category |
+| `GET /api/v1/transactions` | List/search/filter transactions | filters and pagination above | `200` transaction page |
+| `POST /api/v1/transactions` | Create transaction | complete transaction input including `account_id` | `201` transaction |
+| `GET /api/v1/transactions/{id}` | Read one transaction | none | `200` transaction |
+| `PATCH /api/v1/transactions/{id}` | Edit transaction | changed fields | `200` transaction |
+| `DELETE /api/v1/transactions/{id}` | Delete transaction | none | `204` |
+
+Accounts are archived through `PATCH`; the first web slice does not expose account deletion because the SQLite schema cascades account deletion to its transactions. The first web slice also omits category deletion: the storage schema clears category references on deletion, which can silently remove classification. Deletion can be designed later with a preview and explicit reassignment semantics.
+
+Transfers should be a dedicated operation in a later slice, rather than letting clients handcraft two unrelated transaction creates. Its contract must express source, destination, amount, date, note, and optional fee/category, and creation must use the repository's atomic batch operation.
+
+## Request examples
+
+Create transaction:
+
+```json
+{
+  "account_id": 12,
+  "category_id": 8,
+  "title": "Lunch",
+  "note": "Team meal",
+  "amount": "18.50",
+  "flow": "expense",
+  "date": "2026-11-19",
+  "kind": "normal",
+  "status": "paid",
+  "rate_to_base": null,
+  "recurrence": null,
+  "tags": ["work"],
+  "goal_id": null
+}
+```
+
+For the first create endpoint, the server normalizes amount sign from an explicit `flow` input (`expense` or `income`) rather than expecting browser code to negate values. This maps to `TransactionInput.expense` in core validation. The initial endpoint accepts only normal transactions; transfer/debt and recurrence creation get dedicated contracts later. The response continues to use signed `amount` representation above.
+
+## Compatibility notes for the current snapshot API
+
+- Current `GET /api/transactions` returns a bare array and accepts `q` and `limit`; v1 wraps results and adds offset/filters.
+- Current create input omits `account_id`, `kind`, `status`, and several model fields, and selects the first account. V1 requires explicit account and documents defaults/required fields.
+- Current transaction output omits account, note, kind, status, recurrence, tags, goal, and exchange rate. V1 includes them.
+- Current account output omits ID, kind, opening balance, archive state, and pagination. V1 includes them.
+- Existing `/api` routes can retain their current shape temporarily; they should translate to shared application operations, not remain the preferred frontend contract.
+
+## Open decisions before implementation
+
+1. Whether to use `PATCH` for partial updates or `PUT` for full replacement; this proposal uses `PATCH`.
+2. Exact create-input shape for transaction direction, recurring records, and exchange-rate capture; align with `validate_transaction` and current TUI forms.
+3. Account/category deletion policy where transactions or child categories refer to the record.
+4. Whether the first release needs offset pagination only or cursor pagination for large ledgers.
+5. Whether legacy `/api` responses are temporarily maintained or migrated in one coordinated frontend/server change.
+

@@ -77,7 +77,8 @@ Latest web milestone checks:
 - Palette parity check — all 16 color-defined TUI themes match their source `themes/*.toml` colors in the browser CSS; `mono` uses a readable neutral web palette because its TUI color values are intentionally blank.
 - `cargo test -p walnut-core --features http --offline` — passed: 51 tests, including deterministic HTTP response parsing and status mapping.
 - `cargo check --workspace --all-targets --offline` — passed.
-- Historical `cargo test --workspace --offline` run — six `app_flow.rs` tests failed due home config reads/writes. After config isolation, `cargo test -p walnut-tui --test app_flow --offline` passes all 38 tests; the full workspace rerun remains pending under 8.7.
+- `cargo test --workspace --offline` — passed in normal parallel mode after test isolation.
+- `cargo test --workspace --offline -- --test-threads=1` — passed serially; no shared-state/order failures.
 - `cargo fmt --all -- --check` — reports extensive pre-existing formatting differences across the workspace; touched Rust files were formatted directly.
 - `git diff --check` — passed before the current uncommitted API coverage milestone.
 - Before web integration, the project status recorded 103 passing workspace tests and a clean Clippy run; that is historical baseline information, not a current post-integration result.
@@ -163,7 +164,7 @@ This section separates checks that have evidence already from checks still neede
 - [ ] F5 — Add browser automation for registration, verification success/error, login, and session restoration.
 - [ ] F6 — Add browser interaction tests for transaction create/edit/delete, confirmation cancel/confirm, validation recovery, and pagination/filter state.
 - [ ] F7 — Add keyboard/focus/announcement checks for auth and finance forms.
-- [ ] F8 — Re-run the complete workspace suite after isolating the six known TUI integration failures; preserve all behavior assertions.
+- [x] F8 — Re-run the complete workspace suite after isolating the six known TUI integration failures; both parallel and serial runs passed with assertions preserved.
 
 Useful commands:
 
@@ -210,7 +211,7 @@ cargo run -p walnut-tui --example screens -- book/gen/frames
 Build in this order. Each step establishes a usable, tested base for the next one. Checklists below retain their original IDs so existing notes and test references remain stable. Do not mark runtime or browser checks complete from code inspection alone.
 
 1. **Close the local-runner verification loop.** Runtime checks W12, W15, W16, and W17a pass. Verification URL, success/error notices, no-auto-login behavior, expiry, token reuse, and direct navigation checks D5–D7 and D9–D12b now pass in headless Chrome.
-2. **Make the test environment reliable.** Complete the isolated browser/API harness (9.7) and isolate/repair the existing TUI integration suite (8) without weakening assertions.
+2. **Make the test environment reliable.** TUI config isolation and full-suite checks (8) are complete. Build the isolated browser/API harness (9.7) next so browser tests can safely cover registration, verification, and authenticated workflows.
 3. **Finish the current browser foundation.** Complete visual/responsive/accessibility work (12), then auth and session UX (3).
 4. **Finish and verify existing browser finance workflows.** Complete the API behavior coverage (2) and browser workflow/interaction coverage (4), including transfer safety and recurrence controls.
 5. **Add opt-in local TUI database access.** Agree and document the mode boundary, deliver read-only preview first, then guarded editing (10); verify isolation and shared-file behavior (11).
@@ -241,7 +242,7 @@ Commit and tag small milestones as implementation proceeds. The detailed section
 - [x] 8.4 — Recheck transaction form kind cycling from the explicit default `expense` flow; it passes.
 - [x] 8.5 — Recheck both privacy toggle transitions with persistence isolated; the existing assertions pass.
 - [x] 8.6 — Recheck transaction submit/undo and base-currency header behavior after configuration isolation; both tests pass.
-- [ ] 8.7 — Run the full workspace suite serially and in normal parallel mode; retain all behavior assertions.
+- [x] 8.7 — Run the full workspace suite serially and in normal parallel mode; both passed with all behavior assertions retained.
 
 ### Step 3a: improve the browser visual system and responsive layout
 
@@ -479,6 +480,6 @@ These are acceptance-test notes, not claims that the listed features already exi
 - Account/category deletion is not exposed in v1. Account deletion can cascade transaction removal; category deletion can erase classification.
 - Transfer update is rejected until a dedicated atomic paired-transfer API exists.
 - Clippy has not been rerun since web integration began; the latest workspace test run is recorded above.
-- The previous full workspace run exposed six TUI app-flow failures caused by real home config reads/writes and persisted settings. The app-flow suite now passes all 38 tests after injecting default config and using temporary CLI config/theme paths. A full workspace rerun is still pending under phase 8.7; no assertions were weakened.
+- The previous full workspace run exposed six TUI app-flow failures caused by real home config reads/writes and persisted settings. Config injection and per-test temporary CLI config/theme paths resolved them. All 38 app-flow tests and the complete workspace suite now pass in both parallel and serial modes; no assertions were weakened.
 - `MemoryRepo` and SQLite search can differ for non-ASCII case folding.
 - Screenshot rendering matches layout/color data but terminal fonts and emoji presentation vary by environment.

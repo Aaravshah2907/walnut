@@ -371,6 +371,16 @@ These are acceptance-test notes, not claims that the listed features already exi
 - [ ] 9.6.5 — Restore a backup into a clean directory and verify auth plus representative user finance data.
 - [ ] 9.6.6 — Exercise health checks, persistent-volume restart, and HTTPS cookie behavior through the chosen proxy.
 
+#### Isolated browser/API test harness
+
+- [ ] 9.7.1 — Create a temporary workspace data directory and SQLite database per end-to-end run; never point tests at `data/` or the user's configured TUI database.
+- [ ] 9.7.2 — Provide a test mailer that captures verification links without writing tokens to persistent logs or calling an external mail provider.
+- [ ] 9.7.3 — Allocate ephemeral API and browser ports and wait for readiness instead of relying on fixed developer ports.
+- [ ] 9.7.4 — Give each test a deterministic clock and isolated user/session state.
+- [ ] 9.7.5 — Ensure teardown stops browser/API child processes and removes only that test's temporary directory.
+- [ ] 9.7.6 — Run browser tests without network access and record any platform-specific assumptions.
+- [ ] 9.7.7 — Add a guard that fails the test setup if a fixture resolves to a real Walnut database path.
+
 ### 10. Add an opt-in no-login browser mode for the TUI's local database
 
 Purpose: let the browser on the same computer view and edit the SQLite file already used by the TUI. This is a separate **local mode**, not an authentication bypass for the hosted/multi-user web app. The local API must stay bound to loopback and must never accept a database path supplied by an HTTP request.
@@ -388,6 +398,8 @@ Purpose: let the browser on the same computer view and edit the SQLite file alre
 - [ ] 10.11 — Preserve existing account/category safety rules and transaction confirmation behavior in local mode.
 - [ ] 10.12 — Document backup expectations and ensure local mode never resets, deletes, or migrates user data silently.
 - [ ] 10.13 — Update `WEB_API_CONTRACT.md` with the mode boundary, local endpoint behavior, and error responses before implementing local endpoints.
+- [ ] 10.14 — Deliver the first local-data milestone as a read-only preview of accounts, categories, and transactions from the selected TUI database.
+- [ ] 10.15 — After read-only parity is verified, add an explicitly enabled edit mode with visible write-state and confirmation for destructive actions.
 
 ### 11. Test local database mode independently from account-based web mode
 
@@ -405,6 +417,8 @@ Purpose: let the browser on the same computer view and edit the SQLite file alre
 - [ ] 11.12 — Verify switching modes cannot carry a local no-login identity or session into authenticated mode.
 - [ ] 11.13 — Verify browser reload, logout, and app restart do not delete or reset the local database.
 - [ ] 11.14 — Run backup/restore against a database edited in local browser mode and verify restored values in the TUI.
+- [ ] 11.15 — In read-only preview mode, assert all write routes are unavailable and the source database remains byte-for-byte/data-equivalent unchanged.
+- [ ] 11.16 — In edit mode, assert create/update/delete use the same file and that the read-only mode cannot be enabled accidentally by a browser request.
 
 ## Known limitations
 

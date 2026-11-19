@@ -82,7 +82,7 @@ All errors use:
 }
 ```
 
-`parent_id` is nullable. Category tree integrity and flow compatibility follow core validation/domain rules. `PATCH` distinguishes an omitted `parent_id` (preserve current parent) from `"parent_id": null` (clear it). Category creation requires an `icon` object; `emoji` and `symbol` are single characters and `nerd` is an optional string. Delete behavior must be explicit: reject when referenced or require an explicit reassignment strategy; never silently orphan or reclassify records.
+`parent_id` is nullable. Category tree integrity and flow compatibility follow core validation/domain rules. `PATCH` distinguishes an omitted `parent_id` (preserve current parent) from `"parent_id": null` (clear it). Category creation requires an `icon` object with `emoji` text and single-character `nerd` and `symbol` values. Delete behavior must be explicit: reject when referenced or require an explicit reassignment strategy; never silently orphan or reclassify records.
 
 ### Transaction
 
@@ -147,7 +147,7 @@ For the first create endpoint, the server normalizes amount sign from an explici
 
 For PATCH, omitted fields preserve their current value. `category_id` accepts an integer to set a category or JSON `null` to clear it. `note` currently accepts a string to replace the note; omission preserves it. Account currency may be changed only when the account has no transactions. If a transaction is moved to a different account, the amount must be explicitly provided when currencies differ; same-currency moves preserve the amount.
 
-Category flow values are `expense`, `income`, or `both` for category resources. Transaction list `flow` filters are only `expense` and `income`.
+Category flow values are `expense`, `income`, `investment`, or `transfer` for category resources. Transaction list `flow` filters are only `expense` and `income`.
 
 ## Compatibility notes for the current snapshot API
 

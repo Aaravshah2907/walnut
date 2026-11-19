@@ -897,3 +897,124 @@ async fn v1_transaction_create_and_account_move_follow_currency_and_date_rules()
     assert_eq!(moved["amount"], "30.00");
     assert_eq!(moved["status"], "upcoming");
 }
+
+#[tokio::test]
+async fn v1_account_category_updates_and_filter_errors_are_explicit() {
+    let h = harness("v1-update-validation");
+    let mut c = Client::new(&h.app);
+    register_and_verify(&h, &mut c, EMAIL).await;
+    login(&mut c, EMAIL).await;
+
+    let (status, account) = c
+        .post(
+            "/api/v1/accounts",
+            json!({
+                "name": "Temporary", "kind": "cash", "currency": "USD",
+                "opening_balance": "12.34"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let account_id = account["id"].as_i64().unwrap();
+    let (status, updated_account) = c
+        .patch(
+            &format!("/api/v1/accounts/{account_id}"),
+            json!({
+                "name": "Savings", "kind": "savings", "currency": "EUR",
+                "opening_balance": "20.00"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated_account["name"], "Savings");
+    assert_eq!(updated_account["kind"], "savings");
+    assert_eq!(updated_account["currency"], "EUR");
+    assert_eq!(updated_account["opening_balance"], "20.00");
+
+    let icon = json!({ "emoji": "🛠️", "nerd": "T", "symbol": "T" });
+    let (status, root) = c
+        .post(
+            "/api/v1/categories",
+            json!({ "name": "Tools", "flow": "expense", "icon": icon, "color": "#123456" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let root_id = root["id"].as_i64().unwrap();
+    let (status, child) = c
+        .post(
+            "/api/v1/categories",
+            json!({
+                "name": "Hardware", "flow": "expense", "parent_id": root_id,
+                "icon": { "emoji": "🔩", "nerd": "H", "symbol": "H" }, "color": "#abcdef"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let child_id = child["id"].as_i64().unwrap();
+
+    let (status, changed) = c
+        .patch(
+            &format!("/api/v1/categories/{child_id}"),
+            json!({
+                "name": "Equipment", "flow": "income",
+                "icon": { "emoji": "🧰", "nerd": "E", "symbol": "E" },
+                "color": "#654321"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(changed["name"], "Equipment");
+    assert_eq!(changed["flow"], "income");
+    assert_eq!(changed["icon"]["emoji"], "🧰");
+    assert_eq!(changed["color"], "#654321");
+    assert_eq!(changed["parent_id"], root_id, "omitted parent is preserved");
+
+    for (path, body, expected_error) in [
+        (
+            "/api/v1/categories",
+            json!({
+                "name": "Orphan", "flow": "expense", "parent_id": 99999,
+                "icon": { "emoji": "x", "nerd": "O", "symbol": "O" }, "color": "#123456"
+            }),
+            "invalid_parent",
+        ),
+        (
+            "/api/v1/categories",
+            json!({
+                "name": "Bad parent", "flow": "expense", "parent_id": 0,
+                "icon": { "emoji": "x", "nerd": "O", "symbol": "O" }, "color": "#123456"
+            }),
+            "invalid_parent",
+        ),
+    ] {
+        let (status, error) = c.post(path, body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(error["error"], expected_error);
+    }
+    let (status, error) = c
+        .patch("/api/v1/categories/0", json!({ "name": "Nope" }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["error"], "invalid_id");
+    let (status, error) = c
+        .patch("/api/v1/accounts/0", json!({ "name": "Nope" }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["error"], "invalid_id");
+
+    for query in [
+        "account_id=0",
+        "category_id=-1",
+        "kind=unknown",
+        "status=pending",
+        "flow=investment",
+    ] {
+        let (status, error) = c.get(&format!("/api/v1/transactions?{query}")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "query={query}");
+        assert_eq!(error["error"], "invalid_filter", "query={query}");
+    }
+    let long_query = "q=".to_owned() + &"x".repeat(201);
+    let (status, error) = c.get(&format!("/api/v1/transactions?{long_query}")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["error"], "query_too_long");
+}

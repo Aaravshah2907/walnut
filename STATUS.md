@@ -6,8 +6,8 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 
 ## Current baseline
 
-- Current commit: `70bf528` — `test(server): cover v1 financial API contract`.
-- Latest milestone tag: `walnut-web-v1-api-tests-2026-11-19`.
+- Last tagged checkpoint: `a319746` — `test(web): reconcile contract and expand regression coverage`.
+- Latest milestone tag at that checkpoint: `walnut-web-v1-contract-regressions-2026-11-19`.
 - Pre-integration reference: `walnut-pre-web-integration-2026-11-19` → `119c90bc2b99d5bf7fbb0c1c21949ac0b3282b7c`.
 - The downloaded comparison project is a divergent source snapshot without Git metadata. It is not a replacement for this repository's newer core/TUI work.
 - Detailed codebase review: [`CODEBASE_COMPARISON_REPORT.md`](CODEBASE_COMPARISON_REPORT.md).
@@ -17,13 +17,13 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 
 Latest web milestone checks:
 
-- `cargo test -p walnut-server --offline` — passed: 7 unit tests and 12 API tests.
+- `cargo test -p walnut-server --offline` — passed: 7 unit tests and 13 API tests.
 - `cargo test -p walnut-core --features http --offline` — passed: 51 tests, including deterministic HTTP response parsing and status mapping.
 - `cargo check --workspace --all-targets --offline` — passed.
 - `cargo test --workspace --offline` — core, Diesel, server, SQLite, and TUI library suites passed; six `walnut-tui/tests/app_flow.rs` tests failed. Four attempt writes under the home config directory and hit sandbox `Operation not permitted`; two depend on persisted config state and have UI assertions that fail. Keep these tests intact and isolate their configuration in a future TUI test-isolation task.
 - `cargo fmt --all -- --check` — reports extensive pre-existing formatting differences across the workspace; touched Rust files were formatted directly.
-- `git diff --check` — passed before the latest commit.
-- Full workspace tests and Clippy have not been rerun since adding the server crate. Before web integration, the project status recorded 103 passing workspace tests and a clean Clippy run; that is historical baseline information, not a current post-integration result.
+- `git diff --check` — passed before the current uncommitted API coverage milestone.
+- Before web integration, the project status recorded 103 passing workspace tests and a clean Clippy run; that is historical baseline information, not a current post-integration result.
 
 Useful commands:
 
@@ -78,18 +78,18 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 - [x] 1.5 — Document transaction create behavior: only normal transactions; date-derived status; account-derived currency; flow-normalized sign; optional note/category.
 - [x] 1.6 — Document PATCH omission and explicit-null behavior for category and parent IDs.
 - [x] 1.7 — Document account currency update restrictions and cross-currency transaction move amount requirement.
-- [x] 1.8 — Clarify category resource flows (`expense`, `income`, `both`) versus transaction filter flows (`expense`, `income`).
+- [x] 1.8 — Clarify category resource flows (`expense`, `income`, `investment`, `transfer`) versus transaction filter flows (`expense`, `income`).
 - [ ] 1.9 — Add an API schema or request/response fixtures from the reconciled contract.
 - [x] 1.10 — Update `WEB_API_CONTRACT.md` and this tracker together.
 
 ### 2. Strengthen API behavior coverage
 
-- [ ] 2.1 — Test account name/kind changes and currency changes on an account with no transactions.
-- [ ] 2.2 — Test category name, flow, icon, color, and parent updates.
-- [ ] 2.3 — Test rejection of missing category parents and non-positive resource IDs.
+- [x] 2.1 — Test account name/kind changes and currency changes on an account with no transactions.
+- [x] 2.2 — Test category name, flow, icon, color, and parent update/preservation behavior.
+- [x] 2.3 — Test rejection of missing/non-positive category parents and non-positive account/category resource IDs.
 - [x] 2.4 — Test transaction account changes across same-currency accounts.
 - [x] 2.5 — Test that changing transaction account currency requires an explicit replacement amount.
-- [ ] 2.6 — Test empty/oversized text filters and all invalid enum values.
+- [ ] 2.6 — Test empty/oversized text filters and all invalid enum values. (Oversized query and invalid kind/status/flow covered; empty query remains.)
 - [ ] 2.7 — Test maximum offset and pagination behavior when the result count is exactly the page size.
 - [ ] 2.8 — Test access isolation for v1 list, read, create, update, and delete routes.
 - [ ] 2.9 — Add a test for every stable API error code and status used by the first slice.

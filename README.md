@@ -63,6 +63,16 @@ Root `cargo build` and `cargo build --workspace` also compile the Leptos/WASM cl
 
 The browser currently supports registration and verification, login/TOTP, session restore/logout, accounts and categories, and transaction create/edit/delete/search/pagination/details. Remaining original-project parity work and the detailed regression-test matrix are tracked in [`STATUS.md`](STATUS.md), including transaction filters, transfers, recurrence, budgets, goals, reports, analytics, import/export, and settings workflows.
 
+### Offline browser/API smoke test
+
+Run the disposable end-to-end verification check with Python 3.9+ and Chrome/Chromium installed:
+
+```bash
+python3 scripts/web_e2e.py
+```
+
+The harness builds with Cargo offline, chooses free loopback ports, and uses a temporary auth database and browser profiles. It exercises valid, reused, invalid, and expired verification links in headless Chrome, checks health, and removes its own process tree and temporary data. It does not use the project `data/` directory or the TUI database. Set `CHROME_BIN` when Chrome/Chromium is not on `PATH` or in the standard macOS application location. Browser host resolution is restricted to loopback for this check.
+
 ---
 
 ## Quick Start & Setup Wizard

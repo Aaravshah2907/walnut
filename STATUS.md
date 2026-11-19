@@ -29,12 +29,13 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 - [x] W9 — Update comparison, API contract, status, setup script, and README with implementation boundaries and next milestones.
 - [x] W10 — Commit `3d70425` and tag it `walnut-web-local-runner-2026-11-19` after verification.
 - [x] W11 — Verify the shared development token through the API; correct `WALNUT_BASE_URL` to use the browser port so future verification links open the `/verify` page.
-- [ ] W12 — Rebuild/restart the local launcher and verify a fresh logged link uses the browser origin.
+- [x] W12 — Rebuild `cargo build --workspace --offline`; start the actual `walnut web --port 8188 --api-port 3300` launcher with a disposable database and verify its fresh registration link uses the browser origin.
 - [x] W13 — At the user's request, clear all local test accounts and verification tokens; no per-user finance database files existed. Earlier verification links are invalid after this reset.
 - [x] W14 — Add terminal success/warning messages for valid and invalid email verification links without logging tokens or email addresses.
-- [ ] W15 — Rebuild/restart the running local server and confirm terminal feedback while consuming a fresh verification link.
-- [ ] W16 — Verify a newly generated verification URL uses the configured browser port after restarting the latest CLI binary.
-- [ ] W17 — Verify the latest server logs success and invalid/expired outcomes, and remains healthy after each request.
+- [x] W15 — Restart the latest local launcher on isolated ports and confirm terminal feedback while consuming a fresh verification link; the user's existing 3000/8087 processes were left untouched.
+- [x] W16 — Verify a newly generated verification URL uses the configured browser port 8188 after starting the latest CLI binary.
+- [x] W17a — Verify valid and invalid token outcomes are logged without secrets and both services remain healthy after each request.
+- [ ] W17b — Verify an expired token logs the expected warning and both services remain healthy.
 - [x] W18 — Record that the post-reset local auth database has no accounts or verification tokens; re-registration must create a fresh account/link.
 
 Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown-unknown` Rust target. Run `walnut web` to start the local app (`http://127.0.0.1:8087`) and API (`127.0.0.1:3000`).
@@ -43,6 +44,8 @@ Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown
 
 Latest web milestone checks:
 
+- `cargo build --workspace --offline` — passed during the latest runner verification.
+- `walnut web --port 8188 --api-port 3300` with an isolated `/tmp` database — registration returned `201`; its email URL used `http://127.0.0.1:8188/verify?token=...`; the verification page returned `200`; valid verification returned `200` and logged success; invalid verification returned `400` and logged a warning; web and API health remained `200`. The isolated processes and database were removed afterward. The existing user instance on ports 3000/8087 remained running.
 - `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API tests, including validation of the published OpenAPI JSON document.
 - `cargo test --offline` in `extras/walnut-web` — passed: 3 frontend tests for v1 transaction serialization, server error parsing, and paginated transaction decoding.
 - Latest frontend regression suite: `cargo test --offline` in `extras/walnut-web` — passed: 6 tests, including account/category payload shape and 401 session-expiry handling.
@@ -123,16 +126,17 @@ This section separates checks that have evidence already from checks still neede
 - [x] D1 — Submit a supplied one-time token to `POST /api/verify-email`; API returned HTTP 200 and confirmed the address.
 - [x] D2 — Verify the browser base URL helper selects port 8087 by default and honors custom browser ports.
 - [x] D3 — Add server success/warning logs that do not include the token or email address; server tests compile and pass with this handler.
-- [ ] D4 — Restart the latest local launcher and register a fresh account; confirm the logged URL uses `http://127.0.0.1:<browser-port>/verify?token=...`.
+- [x] D4 — Start the latest local launcher with isolated data and register a disposable account; the logged URL used `http://127.0.0.1:8188/verify?token=...`.
 - [ ] D5 — Open the fresh link in a browser and confirm it POSTs the token to `/api/verify-email`.
 - [ ] D6 — Confirm successful verification displays “Email confirmed. You can log in now.” while leaving the user on the login view.
 - [ ] D7 — Confirm verification does not create a login session automatically; successful login is a separate step.
-- [ ] D8 — Confirm a valid verification prints the success event to the server terminal and the server remains healthy/listening afterward.
+- [x] D8 — Confirm a valid verification prints the success event to the server terminal and both services remain healthy/listening afterward.
 - [ ] D9 — Confirm an invalid token returns the structured `400 invalid_token` response, displays a visible browser message, logs a warning, and does not stop the server.
 - [ ] D10 — Confirm an expired token follows the same visible/error-log path as an invalid token.
+- Progress on D9 — The isolated runner returned the expected structured `400 invalid_token`, logged the warning, and remained healthy; browser-visible error rendering remains to be checked.
 - [ ] D11 — Confirm reusing a consumed token is rejected and logged without exposing token contents.
 - [ ] D12 — Confirm the verification query parameter is read when the browser opens the app at `/verify?token=...` and does not require client-side navigation first.
-- [ ] D13 — Confirm custom browser port values are reflected both in Trunk's bind address and in verification links.
+- [x] D13 — Confirm custom browser port 8188 is reflected both in Trunk's bind address and in verification links.
 
 ### E. Local test-account reset
 
@@ -198,7 +202,7 @@ cargo run -p walnut-tui --example screens -- book/gen/frames
 
 Build in this order. Each step establishes a usable, tested base for the next one. Checklists below retain their original IDs so existing notes and test references remain stable. Do not mark runtime or browser checks complete from code inspection alone.
 
-1. **Close the current local-runner verification loop.** Finish W12 and W15–W17 in the current task; the latest server binary still needs a restart and fresh-link runtime verification.
+1. **Close the local-runner verification loop.** Runtime checks W12, W15, W16, and W17a pass. Remaining: expired-token runtime check (W17b/D10) and browser UI checks D5–D7, D9, D11, and D12.
 2. **Make the test environment reliable.** Complete the isolated browser/API harness (9.7) and isolate/repair the existing TUI integration suite (8) without weakening assertions.
 3. **Finish the current browser foundation.** Complete visual/responsive/accessibility work (12), then auth and session UX (3).
 4. **Finish and verify existing browser finance workflows.** Complete the API behavior coverage (2) and browser workflow/interaction coverage (4), including transfer safety and recurrence controls.

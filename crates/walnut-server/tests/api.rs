@@ -346,6 +346,50 @@ async fn verification_links_work_once_and_duplicates_are_refused() {
 }
 
 #[tokio::test]
+async fn expired_verification_links_are_rejected() {
+    let h = harness("expired-verification");
+    let mut c = Client::new(&h.app);
+    let email = "expired@example.org";
+    assert_eq!(
+        c.post(
+            "/api/register",
+            json!({ "email": email, "password": PASSWORD }),
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+
+    let mail_body = h
+        .mailer
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|mail| mail.to == email)
+        .expect("verification mail")
+        .body
+        .clone();
+    let token = mail_body
+        .split("token=")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string();
+
+    // Verification tokens expire after 24 hours. Advance beyond that boundary.
+    h.clock.fetch_add(24 * 60 * 60 + 1, Ordering::SeqCst);
+    let (status, body) = c
+        .post("/api/verify-email", json!({ "token": token }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "invalid_token");
+    assert_eq!(body["message"], "This link is invalid or has expired");
+}
+
+#[tokio::test]
 async fn sessions_expire() {
     let h = harness("expiry");
     let mut c = Client::new(&h.app);

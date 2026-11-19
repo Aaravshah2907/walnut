@@ -45,6 +45,7 @@ Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown
 Latest web milestone checks:
 
 - `cargo build --workspace --offline` — passed during the latest runner verification.
+- `cargo test -p walnut-server --test api expired_verification_links_are_rejected --offline` — passed; advancing the controllable test clock beyond 24 hours returns `400 invalid_token` with the expected message.
 - `walnut web --port 8188 --api-port 3300` with an isolated `/tmp` database — registration returned `201`; its email URL used `http://127.0.0.1:8188/verify?token=...`; the verification page returned `200`; valid verification returned `200` and logged success; invalid verification returned `400` and logged a warning; web and API health remained `200`. The isolated processes and database were removed afterward. The existing user instance on ports 3000/8087 remained running.
 - `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API tests, including validation of the published OpenAPI JSON document.
 - `cargo test --offline` in `extras/walnut-web` — passed: 3 frontend tests for v1 transaction serialization, server error parsing, and paginated transaction decoding.
@@ -132,7 +133,8 @@ This section separates checks that have evidence already from checks still neede
 - [ ] D7 — Confirm verification does not create a login session automatically; successful login is a separate step.
 - [x] D8 — Confirm a valid verification prints the success event to the server terminal and both services remain healthy/listening afterward.
 - [ ] D9 — Confirm an invalid token returns the structured `400 invalid_token` response, displays a visible browser message, logs a warning, and does not stop the server.
-- [ ] D10 — Confirm an expired token follows the same visible/error-log path as an invalid token.
+- [x] D10a — Add and run a server API regression test proving a token beyond the 24-hour expiry returns `400 invalid_token` with the expected message.
+- [ ] D10b — Confirm the expired-token warning, visible browser message, and healthy listener in the running local app.
 - Progress on D9 — The isolated runner returned the expected structured `400 invalid_token`, logged the warning, and remained healthy; browser-visible error rendering remains to be checked.
 - [ ] D11 — Confirm reusing a consumed token is rejected and logged without exposing token contents.
 - [ ] D12 — Confirm the verification query parameter is read when the browser opens the app at `/verify?token=...` and does not require client-side navigation first.
@@ -202,7 +204,7 @@ cargo run -p walnut-tui --example screens -- book/gen/frames
 
 Build in this order. Each step establishes a usable, tested base for the next one. Checklists below retain their original IDs so existing notes and test references remain stable. Do not mark runtime or browser checks complete from code inspection alone.
 
-1. **Close the local-runner verification loop.** Runtime checks W12, W15, W16, and W17a pass. Remaining: expired-token runtime check (W17b/D10) and browser UI checks D5–D7, D9, D11, and D12.
+1. **Close the local-runner verification loop.** Runtime checks W12, W15, W16, and W17a pass. Remaining: expired-token runtime check (W17b/D10b) and browser UI checks D5–D7, D9, D11, and D12. The API expiry regression D10a now passes.
 2. **Make the test environment reliable.** Complete the isolated browser/API harness (9.7) and isolate/repair the existing TUI integration suite (8) without weakening assertions.
 3. **Finish the current browser foundation.** Complete visual/responsive/accessibility work (12), then auth and session UX (3).
 4. **Finish and verify existing browser finance workflows.** Complete the API behavior coverage (2) and browser workflow/interaction coverage (4), including transfer safety and recurrence controls.

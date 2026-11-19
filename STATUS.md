@@ -371,6 +371,41 @@ These are acceptance-test notes, not claims that the listed features already exi
 - [ ] 9.6.5 — Restore a backup into a clean directory and verify auth plus representative user finance data.
 - [ ] 9.6.6 — Exercise health checks, persistent-volume restart, and HTTPS cookie behavior through the chosen proxy.
 
+### 10. Add an opt-in no-login browser mode for the TUI's local database
+
+Purpose: let the browser on the same computer view and edit the SQLite file already used by the TUI. This is a separate **local mode**, not an authentication bypass for the hosted/multi-user web app. The local API must stay bound to loopback and must never accept a database path supplied by an HTTP request.
+
+- [ ] 10.1 — Define explicit mode selection: authenticated web mode remains the default; local-file mode requires a CLI flag or command option.
+- [ ] 10.2 — Decide local database path precedence: explicit CLI path first, then the TUI's configured database path; document behavior when neither exists.
+- [ ] 10.3 — Confirm the CLI launches the local API against the same SQLite file the TUI opens, without copying data into `data/user-{id}.db`.
+- [ ] 10.4 — Reuse the existing v1 DTOs, core validation, and repository behavior; avoid a second set of finance rules for local mode.
+- [ ] 10.5 — Separate local identity from authenticated `CurrentUser` handling so no-login access is enabled only for the explicit local mode.
+- [ ] 10.6 — Show an “Open local Walnut data” choice only when the API confirms local mode is enabled; keep login/register for authenticated mode.
+- [ ] 10.7 — Make mode and write access visible in the UI before editing; explain that edits affect the TUI database directly.
+- [ ] 10.8 — Do not accept arbitrary filesystem paths from browser requests; keep path selection and validation in the local CLI/server process.
+- [ ] 10.9 — Reject non-loopback bind addresses in local mode and keep local mode disabled in production configuration.
+- [ ] 10.10 — Define how the UI refreshes data changed by the TUI and how concurrent browser/TUI writes surface SQLite busy/conflict errors.
+- [ ] 10.11 — Preserve existing account/category safety rules and transaction confirmation behavior in local mode.
+- [ ] 10.12 — Document backup expectations and ensure local mode never resets, deletes, or migrates user data silently.
+- [ ] 10.13 — Update `WEB_API_CONTRACT.md` with the mode boundary, local endpoint behavior, and error responses before implementing local endpoints.
+
+### 11. Test local database mode independently from account-based web mode
+
+- [ ] 11.1 — With local mode disabled, assert the local-data choice is unavailable and all existing login/auth behavior is unchanged.
+- [ ] 11.2 — With local mode enabled, assert the UI can load data without a login session and the auth database is not used as a local identity store.
+- [ ] 11.3 — Open a TUI-created SQLite file and compare account, category, and transaction values with the TUI repository.
+- [ ] 11.4 — Edit a transaction in the browser, reopen/refresh the TUI, and assert the same change is present in the same database file.
+- [ ] 11.5 — Edit data in the TUI while the browser is open, refresh the browser, and assert it sees the new values without stale cached state.
+- [ ] 11.6 — Verify creating/editing/deleting from the browser writes only to the explicitly selected local database.
+- [ ] 11.7 — Verify `--db`, configured database path, and missing-path cases follow the documented precedence and produce clear errors.
+- [ ] 11.8 — Verify a browser request cannot change the database path, read an arbitrary file, or disclose the absolute path.
+- [ ] 11.9 — Verify local mode binds only to loopback and rejects remote/network bind configuration.
+- [ ] 11.10 — Verify authenticated web mode still isolates each user's `user-{id}.db` and cannot see the local TUI database.
+- [ ] 11.11 — Exercise simultaneous TUI/browser reads and writes; assert no partial transactions and clear handling of lock/busy errors.
+- [ ] 11.12 — Verify switching modes cannot carry a local no-login identity or session into authenticated mode.
+- [ ] 11.13 — Verify browser reload, logout, and app restart do not delete or reset the local database.
+- [ ] 11.14 — Run backup/restore against a database edited in local browser mode and verify restored values in the TUI.
+
 ## Known limitations
 
 - The Leptos browser client is now integrated under `extras/walnut-web`; basic transaction search/list/details/create/edit/delete are implemented. Structured filters, loading/retry states, and browser interaction/accessibility verification remain pending.

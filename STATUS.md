@@ -6,8 +6,8 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 
 ## Current baseline
 
-- Last tagged checkpoint: `a319746` — `test(web): reconcile contract and expand regression coverage`.
-- Latest milestone tag at that checkpoint: `walnut-web-v1-contract-regressions-2026-11-19`.
+- Resume baseline for this work: `a319746` — `test(web): reconcile contract and expand regression coverage`.
+- Current tagged checkpoint: `fe68a05` — `fix(server): reject nonpositive v1 transaction ids` (`walnut-web-v1-id-validation-2026-11-19`).
 - Pre-integration reference: `walnut-pre-web-integration-2026-11-19` → `119c90bc2b99d5bf7fbb0c1c21949ac0b3282b7c`.
 - The downloaded comparison project is a divergent source snapshot without Git metadata. It is not a replacement for this repository's newer core/TUI work.
 - Detailed codebase review: [`CODEBASE_COMPARISON_REPORT.md`](CODEBASE_COMPARISON_REPORT.md).

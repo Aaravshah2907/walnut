@@ -161,18 +161,25 @@ async fn verify_email(
     State(state): State<Shared>,
     Json(body): Json<TokenBody>,
 ) -> Result<Json<Message>, ApiError> {
-    blocking(&state, move |st| {
+    let verified = blocking(&state, move |st| {
         let user =
             st.store
                 .consume_token(&auth::token_hash(&body.token), PURPOSE_VERIFY, st.now())?;
-        let user = user.ok_or(ApiError::BadRequest(
-            "invalid_token",
-            "This link is invalid or has expired".into(),
-        ))?;
+        let Some(user) = user else {
+            return Ok(false);
+        };
         st.store.mark_verified(user)?;
-        Ok(())
+        Ok(true)
     })
     .await?;
+    if !verified {
+        tracing::warn!("email verification rejected: invalid or expired token");
+        return Err(ApiError::BadRequest(
+            "invalid_token",
+            "This link is invalid or has expired".into(),
+        ));
+    }
+    tracing::info!("email verification completed successfully");
     Ok(Json(Message {
         message: "Email confirmed. You can log in now.",
     }))

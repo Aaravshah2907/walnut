@@ -28,6 +28,8 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 - [x] W11 — Verify the shared development token through the API; correct `WALNUT_BASE_URL` to use the browser port so future verification links open the `/verify` page.
 - [ ] W12 — Rebuild/restart the local launcher and verify a fresh logged link uses the browser origin.
 - [x] W13 — At the user's request, clear all local test accounts and verification tokens; no per-user finance database files existed. Earlier verification links are invalid after this reset.
+- [x] W14 — Add terminal success/warning messages for valid and invalid email verification links without logging tokens or email addresses.
+- [ ] W15 — Rebuild/restart the running local server and confirm terminal feedback while consuming a fresh verification link.
 
 Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown-unknown` Rust target. Run `walnut web` to start the local app (`http://127.0.0.1:8087`) and API (`127.0.0.1:3000`).
 
@@ -47,6 +49,7 @@ Latest web milestone checks:
 - The user-provided local verification token was accepted by `POST /api/verify-email` (HTTP 200); the account is verified.
 - User-authorized test reset — deleted 4 local test accounts and 2 tokens; confirmed the auth database has no users/tokens and no per-user finance files exist.
 - `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API integration tests.
+- Latest verification logging change: `cargo test -p walnut-server --offline` — passed all 7 unit and 16 API tests.
 - `cargo test --offline` in `extras/walnut-web` — passed: all 8 browser client tests.
 - `cargo build --workspace --offline` — passed and invoked the web asset build through the server build script.
 - `walnut web --port 8188 --api-port 3300` — browser root returned HTTP 200; invalid `POST /api/register` returned Axum's structured `400 invalid_email` response through Trunk, confirming the 405 proxy issue is fixed.

@@ -51,7 +51,7 @@ This starts the Walnut API on `127.0.0.1:3000` and the browser app on `http://12
 cargo run -p walnut-tui -- web --port 8088 --api-port 3001
 ```
 
-The launcher configures Trunk to proxy `/api/...` requests to the Axum server on the same origin. This is required for registration, login, and the HttpOnly session cookie. Running `trunk serve` by itself does not start the API or configure this proxy; an unproxied registration POST can return `405 Method Not Allowed` from the frontend dev server. In local development, verification URLs are logged rather than emailed and open on the browser's `/verify` page.
+The launcher configures Trunk to proxy `/api/...` requests to the Axum server on the same origin. This is required for registration, login, and the HttpOnly session cookie. Running `trunk serve` by itself does not start the API or configure this proxy; an unproxied registration POST can return `405 Method Not Allowed` from the frontend dev server. In local development, verification URLs are logged rather than emailed and open on the browser's `/verify` page; successful verification also prints a confirmation in the terminal. The page remains at login after verification so you can sign in.
 
 Root `cargo build` and `cargo build --workspace` also compile the Leptos/WASM client through Trunk. Install the browser build prerequisites above before building. For a standalone optimized browser bundle, run `trunk build --release` in `extras/walnut-web`; deployment must serve those files and forward `/api` unchanged to the API server through the same origin. Registration emails use the development log mailer in the local server, so the verification URL is printed in its logs.
 

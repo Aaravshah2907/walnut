@@ -4,14 +4,66 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::{Deserialize, Serialize};
 
+const WEB_THEMES: &[&str] = &[
+    "dark",
+    "light",
+    "kaladin-sylphrena",
+    "sylphrena-kaladin",
+    "catppuccin-mocha",
+    "catppuccin-latte",
+    "nord",
+    "nord-light",
+    "dracula",
+    "solarized-dark",
+    "solarized-light",
+    "tokyo-night",
+    "tokyo-night-day",
+    "gruvbox-dark",
+    "gruvbox-light",
+    "contrast",
+    "mono",
+];
+const DEFAULT_WEB_THEME: &str = "kaladin-sylphrena";
+
+fn supported_theme(name: &str) -> bool {
+    WEB_THEMES.contains(&name)
+}
+
+fn apply_web_theme(name: &str) {
+    if !supported_theme(name) {
+        return;
+    }
+    if let Some(window) = web_sys::window() {
+        if let Some(root) = window
+            .document()
+            .and_then(|document| document.document_element())
+        {
+            let _ = root.set_attribute("data-theme", name);
+        }
+        if let Ok(Some(storage)) = window.local_storage() {
+            let _ = storage.set_item("walnut-theme", name);
+        }
+    }
+}
+
 // ANCHOR: api
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Tx {
     pub id: i64,
+    #[serde(default)]
+    pub account_id: i64,
+    #[serde(default)]
+    pub category_id: Option<i64>,
     pub date: String,
     pub title: String,
+    #[serde(default)]
+    pub note: String,
     pub amount: String,
     pub currency: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub kind: String,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -45,6 +97,15 @@ struct CategoryIcon {
 #[derive(Deserialize)]
 struct Page<T> {
     data: Vec<T>,
+    #[serde(default)]
+    page: PageInfo,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+struct PageInfo {
+    limit: usize,
+    offset: usize,
+    has_more: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -66,6 +127,17 @@ struct NewTx<'a> {
     category_id: Option<i64>,
     title: &'a str,
     note: Option<&'a str>,
+    amount: &'a str,
+    flow: &'a str,
+    date: &'a str,
+}
+
+#[derive(Serialize)]
+struct PatchTx<'a> {
+    account_id: i64,
+    category_id: Option<i64>,
+    title: &'a str,
+    note: &'a str,
     amount: &'a str,
     flow: &'a str,
     date: &'a str,
@@ -357,16 +429,42 @@ async fn update_category(id: i64, input: &PatchCategory<'_>) -> Result<(), Strin
     }
 }
 
-async fn load_transactions() -> Result<Vec<Tx>, String> {
-    let resp = Request::get("/api/v1/transactions?limit=100")
+async fn load_transactions(query: &str, offset: usize, limit: usize) -> Result<Page<Tx>, String> {
+    let encoded_query = js_sys::encode_uri_component(query)
+        .as_string()
+        .unwrap_or_default();
+    let url = format!("/api/v1/transactions?limit={limit}&offset={offset}&q={encoded_query}");
+    let resp = Request::get(&url).send().await.map_err(|e| e.to_string())?;
+    if resp.ok() {
+        resp.json::<Page<Tx>>().await.map_err(|e| e.to_string())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn update_transaction(id: i64, input: &PatchTx<'_>) -> Result<(), String> {
+    let resp = Request::patch(&format!("/api/v1/transactions/{id}"))
+        .json(input)
+        .map_err(|e| e.to_string())?
         .send()
         .await
         .map_err(|e| e.to_string())?;
     if resp.ok() {
-        resp.json::<Page<Tx>>()
-            .await
-            .map(|p| p.data)
-            .map_err(|e| e.to_string())
+        Ok(())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn delete_transaction(id: i64) -> Result<(), String> {
+    let resp = Request::delete(&format!("/api/v1/transactions/{id}"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        Ok(())
     } else {
         let status = resp.status();
         Err(request_problem_for_status(status, problem(resp).await))
@@ -375,7 +473,9 @@ async fn load_transactions() -> Result<Vec<Tx>, String> {
 
 async fn add_tx(
     account_id: i64,
+    category_id: Option<i64>,
     title: &str,
+    note: &str,
     amount: &str,
     date: &str,
     flow: &str,
@@ -383,9 +483,9 @@ async fn add_tx(
     let resp = Request::post("/api/v1/transactions")
         .json(&NewTx {
             account_id,
-            category_id: None,
+            category_id,
             title,
-            note: None,
+            note: Some(note),
             amount,
             flow,
             date,
@@ -397,7 +497,8 @@ async fn add_tx(
     if resp.ok() {
         Ok(())
     } else {
-        Err(problem(resp).await)
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
     }
 }
 // ANCHOR_END: api
@@ -805,31 +906,50 @@ fn CategoriesPanel() -> impl IntoView {
 fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
     let (txs, set_txs) = signal(Vec::<Tx>::new());
     let (account_list, set_account_list) = signal(Vec::<Account>::new());
+    let (category_list, set_category_list) = signal(Vec::<Category>::new());
+    let (page_info, set_page_info) = signal(PageInfo::default());
+    let (offset, set_offset) = signal(0_usize);
+    let (search, set_search) = signal(String::new());
+    let (applied_search, set_applied_search) = signal(String::new());
+    let (selected_detail, set_selected_detail) = signal(None::<i64>);
+    let (confirm_delete, set_confirm_delete) = signal(None::<i64>);
+    let (editing_tx, set_editing_tx) = signal(None::<i64>);
     let (account_id, set_account_id) = signal(0_i64);
+    let (category_id, set_category_id) = signal(None::<i64>);
     let (error, set_error) = signal(None::<String>);
+    let (success, set_success) = signal(None::<String>);
     let (title, set_title) = signal(String::new());
+    let (note, set_note) = signal(String::new());
     let (amount, set_amount) = signal(String::new());
+    let (flow, set_flow) = signal("expense".to_owned());
     let (date, set_date) = signal(String::new());
     let (totp_secret, set_totp_secret) = signal(None::<String>);
     let (totp_uri, set_totp_uri) = signal(None::<String>);
     let (totp_code, set_totp_code) = signal(String::new());
     let expire_session = on_logout.clone();
     let expire_on_create = on_logout.clone();
+    let expire_on_delete = on_logout.clone();
 
-    let reload = move || {
+    let reload = move |query: String, page_offset: usize| {
         spawn_local(async move {
-            match (accounts().await, load_transactions().await) {
-                (Ok(available), Ok(list)) => {
+            match (
+                accounts().await,
+                categories().await,
+                load_transactions(&query, page_offset, 20).await,
+            ) {
+                (Ok(available), Ok(categories), Ok(page)) => {
                     if account_id.get_untracked() == 0 {
                         if let Some(first) = available.first() {
                             set_account_id.set(first.id);
                         }
                     }
                     set_account_list.set(available);
+                    set_category_list.set(categories);
                     set_error.set(None);
-                    set_txs.set(list);
+                    set_txs.set(page.data);
+                    set_page_info.set(page.page);
                 }
-                (Err(problem), _) | (_, Err(problem)) => {
+                (Err(problem), _, _) | (_, Err(problem), _) | (_, _, Err(problem)) => {
                     if problem.starts_with("session_expired:") {
                         expire_session.run(());
                     } else {
@@ -839,23 +959,83 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
             }
         });
     };
-    reload(); // load once when the dashboard appears
+    reload(String::new(), 0); // load once when the dashboard appears
 
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
+        let edit_id = editing_tx.get_untracked();
+        let account = account_id.get_untracked();
+        let category = category_id.get_untracked();
+        let title_value = title.get_untracked();
+        let note_value = note.get_untracked();
+        let amount_value = amount.get_untracked();
+        let flow_value = flow.get_untracked();
+        let date_value = date.get_untracked();
+        let was_edit = edit_id.is_some();
+        set_error.set(None);
+        set_success.set(None);
         spawn_local(async move {
-            match add_tx(
-                account_id.get_untracked(),
-                &title.get_untracked(),
-                &amount.get_untracked(),
-                &date.get_untracked(),
-                "expense",
-            )
-            .await
-            {
-                Ok(()) => reload(),
+            let result = if let Some(id) = edit_id {
+                let patch = PatchTx {
+                    account_id: account,
+                    category_id: category,
+                    title: &title_value,
+                    note: &note_value,
+                    amount: &amount_value,
+                    flow: &flow_value,
+                    date: &date_value,
+                };
+                update_transaction(id, &patch).await
+            } else {
+                add_tx(
+                    account,
+                    category,
+                    &title_value,
+                    &note_value,
+                    &amount_value,
+                    &date_value,
+                    &flow_value,
+                )
+                .await
+            };
+            match result {
+                Ok(()) => {
+                    set_editing_tx.set(None);
+                    set_selected_detail.set(None);
+                    set_success.set(Some(if was_edit {
+                        "Transaction updated.".into()
+                    } else {
+                        "Transaction created.".into()
+                    }));
+                    reload(applied_search.get_untracked(), offset.get_untracked());
+                }
                 Err(message) if message.starts_with("session_expired:") => expire_on_create.run(()),
                 Err(message) => set_error.set(Some(message)),
+            }
+        });
+    };
+
+    let search_submit = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let query = search.get_untracked();
+        set_applied_search.set(query.clone());
+        set_offset.set(0);
+        reload(query, 0);
+    };
+
+    let confirm_remove = move |id: i64| {
+        set_error.set(None);
+        set_success.set(None);
+        spawn_local(async move {
+            match delete_transaction(id).await {
+                Ok(()) => {
+                    set_confirm_delete.set(None);
+                    set_selected_detail.set(None);
+                    set_success.set(Some("Transaction deleted.".into()));
+                    reload(applied_search.get_untracked(), offset.get_untracked());
+                }
+                Err(problem) if problem.starts_with("session_expired:") => expire_on_delete.run(()),
+                Err(problem) => set_error.set(Some(problem)),
             }
         });
     };
@@ -905,36 +1085,104 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
             <button type="button" on:click=sign_out>"Log out"</button>
         </section>
         <section>
-            <h2>"Recent activity"</h2>
-            {move || txs.get().is_empty().then(|| view! { <p>"No transactions yet."</p> })}
-            {move || view! { <Bars txs=txs.get() /> }}
+            <h2>"Transactions"</h2>
+            <form on:submit=search_submit>
+                <label for="transaction-search">"Search transactions"</label>
+                <input id="transaction-search" type="search" prop:value=move || search.get() on:input:target=move |ev| set_search.set(ev.target().value()) />
+                <button type="submit">"Search"</button>
+            </form>
+            {move || txs.get().is_empty().then(|| view! { <p>{if applied_search.get().is_empty() { "No transactions yet." } else { "No matching transactions." }}</p> })}
+            {move || (!txs.get().is_empty()).then(|| view! { <Bars txs=txs.get() /> })}
             <ul>
                 <For each=move || txs.get() key=|t| t.id let:t>
                     <li>
+                        {let details_id = t.id;
+                        let edit_tx = RwSignal::new(t.clone());
+                        let delete_id = t.id;
+                        let is_transfer = t.kind == "transfer";
+                        view! {
                         <span>{t.date.clone()} " · " {t.title.clone()}</span>
                         <span class=if t.amount.starts_with('-') { "neg" } else { "pos" }>{t.amount.clone()} " " {t.currency.clone()}</span>
+                        <span class="row-actions">
+                            <button type="button" on:click=move |_| set_selected_detail.set(Some(details_id))>"Details"</button>
+                            <Show when=move || !is_transfer>
+                                <button type="button" on:click={
+                                    move |_| {
+                                        let tx = edit_tx.get_untracked();
+                                        set_editing_tx.set(Some(tx.id));
+                                        set_account_id.set(tx.account_id);
+                                        set_category_id.set(tx.category_id);
+                                        set_title.set(tx.title);
+                                        set_note.set(tx.note);
+                                        set_amount.set(tx.amount.trim_start_matches('-').to_owned());
+                                        set_flow.set(if tx.amount.starts_with('-') { "expense" } else { "income" }.into());
+                                        set_date.set(tx.date);
+                                    }
+                                }>"Edit"</button>
+                            </Show>
+                            <button type="button" on:click=move |_| set_confirm_delete.set(Some(delete_id))>"Delete"</button>
+                        </span>
+                        }}
                     </li>
                 </For>
             </ul>
+            <Show when=move || selected_detail.get().is_some()>
+                {move || {
+                    let selected = txs.get().into_iter().find(|tx| Some(tx.id) == selected_detail.get());
+                    selected.map(|tx| view! { <aside class="details"><h3>{tx.title.clone()}</h3><p>{tx.date.clone()} " · " {tx.amount.clone()} " " {tx.currency.clone()}</p><p>{tx.note.clone()}</p><p>{tx.status.clone()}</p></aside> })
+                }}
+            </Show>
+            <Show when=move || confirm_delete.get().is_some()>
+                {move || confirm_delete.get().map(|id| view! {
+                    <div role="alertdialog" aria-label="Confirm transaction deletion">
+                        <p>"Delete this transaction? This cannot be undone."</p>
+                        <button type="button" on:click=move |_| confirm_remove(id)>"Confirm delete"</button>
+                        <button type="button" on:click=move |_| set_confirm_delete.set(None)>"Cancel"</button>
+                    </div>
+                })}
+            </Show>
+            <div class="toolbar" aria-label="Transaction pagination">
+                <button type="button" disabled=move || offset.get() == 0 on:click=move |_| { let next = offset.get_untracked().saturating_sub(20); set_offset.set(next); reload(applied_search.get_untracked(), next); } >"Previous"</button>
+                <span>{move || format!("Page {}", offset.get() / 20 + 1)}</span>
+                <button type="button" disabled=move || !page_info.get().has_more on:click=move |_| { let next = offset.get_untracked() + 20; set_offset.set(next); reload(applied_search.get_untracked(), next); } >"Next"</button>
+            </div>
         </section>
         <section>
-            <h2>"Add an expense"</h2>
+            <h2>{move || if editing_tx.get().is_some() { "Edit transaction" } else { "Add a transaction" }}</h2>
             <form on:submit=submit>
                 <label for="tx-account">"Account"</label>
-                <select id="tx-account" required on:change:target=move |ev| {
+                <select id="tx-account" required prop:value=move || account_id.get().to_string() on:change:target=move |ev| {
                     if let Ok(id) = ev.target().value().parse::<i64>() { set_account_id.set(id); }
                 }>
                     <For each=move || account_list.get() key=|a| a.id let:a>
-                        <option value=a.id selected=move || account_id.get() == a.id>{format!("{} ({})", a.name, a.currency)}</option>
+                        <option value=a.id>{format!("{} ({})", a.name, a.currency)}</option>
                     </For>
                 </select>
                 <label for="tx-title">"Title"</label>
-                <input id="tx-title" required on:input:target=move |ev| set_title.set(ev.target().value()) />
+                <input id="tx-title" required prop:value=move || title.get() on:input:target=move |ev| set_title.set(ev.target().value()) />
+                <label for="tx-note">"Note"</label>
+                <input id="tx-note" prop:value=move || note.get() on:input:target=move |ev| set_note.set(ev.target().value()) />
+                <label for="tx-flow">"Flow"</label>
+                <select id="tx-flow" prop:value=move || flow.get() on:change:target=move |ev| set_flow.set(ev.target().value())>
+                    <option value="expense">"Expense"</option><option value="income">"Income"</option>
+                </select>
+                <label for="tx-category">"Category"</label>
+                <select id="tx-category" prop:value=move || category_id.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
+                    set_category_id.set(ev.target().value().parse::<i64>().ok());
+                }>
+                    <option value="">"Uncategorized"</option>
+                    <For each=move || category_list.get() key=|category| category.id let:category>
+                        <option value=category.id>{category.name.clone()}</option>
+                    </For>
+                </select>
                 <label for="tx-amount">"Amount"</label>
-                <input id="tx-amount" required inputmode="decimal" placeholder="12.50" on:input:target=move |ev| set_amount.set(ev.target().value()) />
+                <input id="tx-amount" required inputmode="decimal" placeholder="12.50" prop:value=move || amount.get() on:input:target=move |ev| set_amount.set(ev.target().value()) />
                 <label for="tx-date">"Date"</label>
-                <input id="tx-date" type="date" required on:input:target=move |ev| set_date.set(ev.target().value()) />
-                <button type="submit">"Add"</button>
+                <input id="tx-date" type="date" required prop:value=move || date.get() on:input:target=move |ev| set_date.set(ev.target().value()) />
+                <button type="submit">{move || if editing_tx.get().is_some() { "Save changes" } else { "Create transaction" }}</button>
+                <Show when=move || editing_tx.get().is_some()>
+                    <button type="button" on:click=move |_| set_editing_tx.set(None)>"Cancel edit"</button>
+                </Show>
             </form>
         </section>
         <Show when=move || !user.totp_enabled>
@@ -958,6 +1206,9 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
         <Show when=move || error.get().is_some()>
             <p class="error" role="alert">{move || error.get().unwrap_or_default()}</p>
         </Show>
+        <Show when=move || success.get().is_some()>
+            <p role="status">{move || success.get().unwrap_or_default()}</p>
+        </Show>
         <AccountsPanel on_change=refresh_accounts />
         <CategoriesPanel />
     }
@@ -967,6 +1218,13 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
 fn App() -> impl IntoView {
     let (user, set_user) = signal(None::<Me>);
     let (notice, set_notice) = signal(None::<String>);
+    let saved_theme = web_sys::window()
+        .and_then(|window| window.local_storage().ok().flatten())
+        .and_then(|storage| storage.get_item("walnut-theme").ok().flatten())
+        .filter(|theme| supported_theme(theme))
+        .unwrap_or_else(|| DEFAULT_WEB_THEME.into());
+    apply_web_theme(&saved_theme);
+    let (theme, set_theme) = signal(saved_theme);
     let verification_token = web_sys::window()
         .and_then(|window| window.location().search().ok())
         .and_then(|search| web_sys::UrlSearchParams::new_with_str(&search).ok())
@@ -993,6 +1251,33 @@ fn App() -> impl IntoView {
     view! {
         <main>
             <h1>"Walnut"</h1>
+            <label for="appearance-theme">"Theme"</label>
+            <select id="appearance-theme" prop:value=move || theme.get() on:change:target=move |ev| {
+                let selected = ev.target().value();
+                if supported_theme(&selected) {
+                    set_theme.set(selected.clone());
+                    apply_web_theme(&selected);
+                }
+            }>
+                <option value="dark">"Dark"</option>
+                <option value="light">"Light"</option>
+                <option value="kaladin-sylphrena">"Kaladin / Sylphrena"</option>
+                <option value="sylphrena-kaladin">"Sylphrena / Kaladin"</option>
+                <option value="catppuccin-mocha">"Catppuccin Mocha"</option>
+                <option value="catppuccin-latte">"Catppuccin Latte"</option>
+                <option value="nord">"Nord"</option>
+                <option value="nord-light">"Nord Light"</option>
+                <option value="dracula">"Dracula"</option>
+                <option value="solarized-dark">"Solarized Dark"</option>
+                <option value="solarized-light">"Solarized Light"</option>
+                <option value="tokyo-night">"Tokyo Night"</option>
+                <option value="tokyo-night-day">"Tokyo Night Day"</option>
+                <option value="gruvbox-dark">"Gruvbox Dark"</option>
+                <option value="gruvbox-light">"Gruvbox Light"</option>
+                <option value="contrast">"High Contrast"</option>
+                <option value="mono">"Monochrome"</option>
+            </select>
+            <p class="theme-note">"Choose the same named theme as your TUI. This browser remembers the choice on this device."</p>
             <Show when=move || notice.get().is_some()>
                 <p role="status">{move || notice.get().unwrap_or_default()}</p>
             </Show>
@@ -1015,6 +1300,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn web_theme_catalog_matches_the_tui_defaults_and_rejects_unknown_values() {
+        assert_eq!(DEFAULT_WEB_THEME, "kaladin-sylphrena");
+        assert!(supported_theme(DEFAULT_WEB_THEME));
+        assert!(supported_theme("catppuccin-mocha"));
+        assert!(supported_theme("contrast"));
+        assert!(!supported_theme("made-up-theme"));
+    }
+
+    #[test]
     fn new_transaction_payload_uses_the_v1_contract() {
         let payload = serde_json::to_value(NewTx {
             account_id: 4,
@@ -1035,6 +1329,27 @@ mod tests {
             payload.get("expense").is_none(),
             "legacy boolean flow is not sent"
         );
+    }
+
+    #[test]
+    fn transaction_patch_payload_preserves_account_category_and_signed_flow() {
+        let payload = serde_json::to_value(PatchTx {
+            account_id: 7,
+            category_id: None,
+            title: "Refund",
+            note: "returned item",
+            amount: "5.25",
+            flow: "income",
+            date: "2026-11-19",
+        })
+        .unwrap();
+        assert_eq!(payload["account_id"], 7);
+        assert!(payload["category_id"].is_null());
+        assert_eq!(payload["flow"], "income");
+        assert_eq!(payload["amount"], "5.25");
+        assert_eq!(payload["note"], "returned item");
+        assert_eq!(payload["date"], "2026-11-19");
+        assert!(payload.get("expense").is_none());
     }
 
     #[test]
@@ -1121,5 +1436,8 @@ mod tests {
         let page: Page<Tx> = serde_json::from_str(body).unwrap();
         assert_eq!(page.data[0].amount, "-2.40");
         assert_eq!(page.data[0].currency, "USD");
+        assert_eq!(page.page.limit, 50);
+        assert_eq!(page.page.offset, 0);
+        assert!(!page.page.has_more);
     }
 }

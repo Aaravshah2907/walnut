@@ -22,6 +22,13 @@ Latest web milestone checks:
 - Latest frontend regression suite: `cargo test --offline` in `extras/walnut-web` — passed: 6 tests, including account/category payload shape and 401 session-expiry handling.
 - `cargo check --target wasm32-unknown-unknown --offline` in `extras/walnut-web` — passed.
 - `trunk build --offline` in `extras/walnut-web` — passed; generated assets are ignored under `extras/walnut-web/dist`.
+- Latest browser workflow suite: `cargo test --offline` in `extras/walnut-web` — passed: 8 tests, including transaction PATCH serialization, pagination metadata, and theme catalog validation.
+- `cargo check --offline` in `extras/walnut-web` — passed for the native test/dev target.
+- `cargo check --target wasm32-unknown-unknown --offline` — passed after the transaction workflow changes.
+- `trunk serve --offline --poll --no-autoreload` — started; the development page returned HTTP 200 on `127.0.0.1:8087`.
+- `snippy` — unavailable in this environment (`snippy` and `cargo-snippy` are not installed, and no matching Codex tool is available).
+- TUI theme inspection — current configured theme is `kaladin-sylphrena`; the browser now uses it by default and includes the shared built-in theme catalog.
+- Palette parity check — all 16 color-defined TUI themes match their source `themes/*.toml` colors in the browser CSS; `mono` uses a readable neutral web palette because its TUI color values are intentionally blank.
 - `cargo test -p walnut-core --features http --offline` — passed: 51 tests, including deterministic HTTP response parsing and status mapping.
 - `cargo check --workspace --all-targets --offline` — passed.
 - `cargo test --workspace --offline` — core, Diesel, server, SQLite, and TUI library suites passed; six `walnut-tui/tests/app_flow.rs` tests failed. Four attempt writes under the home config directory and hit sandbox `Operation not permitted`; two depend on persisted config state and have UI assertions that fail. Keep these tests intact and isolate their configuration in a future TUI test-isolation task.
@@ -110,14 +117,32 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 - [x] 3.6 — Add TOTP setup, display the secret and `otpauth` URI, confirm enablement, and accept a login code.
 - [x] 3.7 — Parse the server's stable `{ error, message, fields? }` response envelope; cover it with a client test.
 - [ ] 3.8 — Add labels, visible empty/error states, and keyboard focus styles. Still add loading/disabled states and verify navigation in a browser.
+- [x] 3.9.1 — Add the same 17 built-in theme names and palette colors used by the TUI.
+- [x] 3.9.2 — Initialize the browser theme from the current TUI theme (`kaladin-sylphrena`) and persist the selection per browser.
+- [x] 3.9.3 — Add a regression test for the built-in theme catalog and unknown theme rejection.
+- [ ] 3.9.4 — Decide whether custom theme files or later TUI theme changes should sync through shared account settings; current browser selection is per-device.
 
 ### 4. Build web financial workflows on the existing API
 
 - [x] 4.1 — Add account list/create/edit/archive/unarchive screens with explicit kind, currency, opening balance, and server validation feedback.
 - [x] 4.2 — Add category list/create/edit screens with parent selection, tree indentation, flow, icon, and color fields.
-- [ ] 4.3 — Add transaction list, search, filters, pagination, and details view.
-- [ ] 4.4 — Add transaction create/edit forms with explicit account, category, amount, flow, and date.
-- [ ] 4.5 — Add transaction deletion confirmation and clear success/error feedback.
+- [x] 4.3.1 — Load v1 transactions using the `{ data, page }` response envelope.
+- [x] 4.3.2 — Add text search with URI-encoded query text and reset pagination when a new search is submitted.
+- [x] 4.3.3 — Add 20-row previous/next pagination driven by server `has_more` metadata.
+- [x] 4.3.4 — Show transaction details including date, amount, currency, note, and status.
+- [ ] 4.3.5 — Add account, category, date range, kind, flow, and status filters; preserve them across pagination.
+- [ ] 4.3.6 — Add a loading state and retry action for list requests.
+- [ ] 4.3.7 — Add focused tests for query encoding, pagination transitions, and filter composition.
+- [x] 4.4.1 — Load account and category choices for the transaction form.
+- [x] 4.4.2 — Add transaction creation with explicit account, optional category, title, note, amount, flow, and date.
+- [x] 4.4.3 — Add transaction editing through the v1 PATCH contract; keep transfer legs out of the normal edit path.
+- [x] 4.4.4 — Add a serialization regression test for transaction PATCH fields and flow.
+- [ ] 4.4.5 — Add browser interaction coverage for create/edit validation and form state reset.
+- [x] 4.5.1 — Add an explicit deletion confirmation dialog with cancel and confirm actions.
+- [x] 4.5.2 — Show success feedback after create, edit, and delete; show server error feedback on failure.
+- [x] 4.5.3 — Route `401` create/edit/delete responses through session-expiry handling.
+- [ ] 4.5.4 — Add browser interaction coverage for confirmation, deletion, and failure recovery.
+- [ ] 4.5.5 — Verify keyboard interaction and accessible focus/announcement behavior in a browser.
 - [ ] 4.6 — Design a dedicated atomic transfer endpoint with optional fee and category.
 - [ ] 4.7 — Add tests for paired transfer creation and prevent one-sided changes.
 - [ ] 4.8 — Add recurring schedule create/edit/list and occurrence materialization controls.
@@ -164,7 +189,7 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 
 ## Known limitations
 
-- The Leptos browser client is now integrated under `extras/walnut-web`; category management and full transaction search/edit/delete workflows remain pending.
+- The Leptos browser client is now integrated under `extras/walnut-web`; basic transaction search/list/details/create/edit/delete are implemented. Structured filters, loading/retry states, and browser interaction/accessibility verification remain pending.
 - Authentication uses a development `LogMailer` in the current executable. It is not suitable for production verification email.
 - TOTP secrets are currently stored in the authentication database without encryption at rest.
 - Account/category deletion is not exposed in v1. Account deletion can cascade transaction removal; category deletion can erase classification.

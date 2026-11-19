@@ -10,7 +10,26 @@ use walnut_tui::keymap::Keymap;
 fn app() -> App {
     let mut repo = MemoryRepo::new();
     populate(&mut repo, demo_today(), 7).unwrap();
-    App::new(Box::new(repo), demo_today(), Keymap::default()).unwrap()
+    App::new_with_config(
+        Box::new(repo),
+        demo_today(),
+        Keymap::default(),
+        walnut_tui::config::AppConfig::default(),
+    )
+    .unwrap()
+}
+
+fn isolated_config_path(label: &str) -> std::path::PathBuf {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let directory = std::env::temp_dir().join(format!(
+        "walnut-app-flow-{label}-{}-{nonce}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    directory.join("config.toml")
 }
 
 fn press(code: KeyCode) -> Msg {
@@ -717,17 +736,21 @@ fn cli_theme_commands_work() {
     assert!(matches!(cli_list.command, Some(Commands::Theme(_))));
 
     let mut cfg = AppConfig::default();
+    let config_path = isolated_config_path("theme");
     let repo1 = Box::new(MemoryRepo::new());
-    handle_command(cli_list.command.unwrap(), repo1, None, &mut cfg, None).expect("run theme list");
+    handle_command(cli_list.command.unwrap(), repo1, None, &mut cfg, Some(&config_path)).expect("run theme list");
 
     let cli_install = Cli::try_parse_from(["walnut", "theme", "install"]).expect("parse theme install");
     let repo2 = Box::new(MemoryRepo::new());
-    handle_command(cli_install.command.unwrap(), repo2, None, &mut cfg, None).expect("run theme install");
+    handle_command(cli_install.command.unwrap(), repo2, None, &mut cfg, Some(&config_path)).expect("run theme install");
 
     let cli_set = Cli::try_parse_from(["walnut", "theme", "set", "kaladin-sylphrena"]).expect("parse theme set");
     let repo3 = Box::new(MemoryRepo::new());
-    handle_command(cli_set.command.unwrap(), repo3, None, &mut cfg, None).expect("run theme set");
+    handle_command(cli_set.command.unwrap(), repo3, None, &mut cfg, Some(&config_path)).expect("run theme set");
     assert_eq!(cfg.general.theme.as_deref(), Some("kaladin-sylphrena"));
+    assert!(config_path.with_file_name("themes").join("dark.toml").exists());
+    assert!(config_path.exists());
+    let _ = std::fs::remove_dir_all(config_path.parent().unwrap());
 }
 
 #[test]
@@ -743,43 +766,46 @@ fn cli_settings_command_print_get_set() {
     assert!(matches!(cli_print.command, Some(Commands::Settings(_))));
 
     let mut cfg = AppConfig::default();
+    let config_path = isolated_config_path("settings");
     let repo1 = Box::new(MemoryRepo::new());
-    handle_command(cli_print.command.unwrap(), repo1, None, &mut cfg, None).expect("run settings print");
+    handle_command(cli_print.command.unwrap(), repo1, None, &mut cfg, Some(&config_path)).expect("run settings print");
 
     // Test --set key=value
     let cli_set_flow = Cli::try_parse_from(["walnut", "settings", "--set", "default_flow=investment"]).expect("parse settings set flow");
     let repo2 = Box::new(MemoryRepo::new());
-    handle_command(cli_set_flow.command.unwrap(), repo2, None, &mut cfg, None).expect("run settings set flow");
+    handle_command(cli_set_flow.command.unwrap(), repo2, None, &mut cfg, Some(&config_path)).expect("run settings set flow");
     assert_eq!(cfg.general.default_flow.as_deref(), Some("investment"));
 
     let cli_set_date = Cli::try_parse_from(["walnut", "settings", "--set", "date_format=DD/MM/YYYY"]).expect("parse settings set date");
     let repo3 = Box::new(MemoryRepo::new());
-    handle_command(cli_set_date.command.unwrap(), repo3, None, &mut cfg, None).expect("run settings set date");
+    handle_command(cli_set_date.command.unwrap(), repo3, None, &mut cfg, Some(&config_path)).expect("run settings set date");
     assert_eq!(cfg.formatting.date_format, "DD/MM/YYYY");
 
     let cli_set_fiscal = Cli::try_parse_from(["walnut", "settings", "--set", "fiscal_year_start=4"]).expect("parse settings set fiscal");
     let repo4 = Box::new(MemoryRepo::new());
-    handle_command(cli_set_fiscal.command.unwrap(), repo4, None, &mut cfg, None).expect("run settings set fiscal");
+    handle_command(cli_set_fiscal.command.unwrap(), repo4, None, &mut cfg, Some(&config_path)).expect("run settings set fiscal");
     assert_eq!(cfg.general.fiscal_year_start, Some(4));
 
     let cli_set_tags = Cli::try_parse_from(["walnut", "settings", "--set", "default_tags=tax,travel,groceries"]).expect("parse settings set tags");
     let repo_tags = Box::new(MemoryRepo::new());
-    handle_command(cli_set_tags.command.unwrap(), repo_tags, None, &mut cfg, None).expect("run settings set tags");
+    handle_command(cli_set_tags.command.unwrap(), repo_tags, None, &mut cfg, Some(&config_path)).expect("run settings set tags");
     assert_eq!(cfg.general.default_tags, Some(vec!["tax".into(), "travel".into(), "groceries".into()]));
 
     // Test --get key
     let cli_get_flow = Cli::try_parse_from(["walnut", "settings", "--get", "default_flow"]).expect("parse settings get flow");
     let repo5 = Box::new(MemoryRepo::new());
-    handle_command(cli_get_flow.command.unwrap(), repo5, None, &mut cfg, None).expect("run settings get flow");
+    handle_command(cli_get_flow.command.unwrap(), repo5, None, &mut cfg, Some(&config_path)).expect("run settings get flow");
 
     let cli_get_tags = Cli::try_parse_from(["walnut", "settings", "--get", "default_tags"]).expect("parse settings get tags");
     let repo_get_tags = Box::new(MemoryRepo::new());
-    handle_command(cli_get_tags.command.unwrap(), repo_get_tags, None, &mut cfg, None).expect("run settings get tags");
+    handle_command(cli_get_tags.command.unwrap(), repo_get_tags, None, &mut cfg, Some(&config_path)).expect("run settings get tags");
 
     // Test plain walnut settings (in test environment, CARGO_PKG_NAME is present so prints summary)
     let cli_plain = Cli::try_parse_from(["walnut", "settings"]).expect("parse plain settings");
     let repo6 = Box::new(MemoryRepo::new());
-    handle_command(cli_plain.command.unwrap(), repo6, None, &mut cfg, None).expect("run plain settings");
+    handle_command(cli_plain.command.unwrap(), repo6, None, &mut cfg, Some(&config_path)).expect("run plain settings");
+    assert!(config_path.exists());
+    let _ = std::fs::remove_dir_all(config_path.parent().unwrap());
 }
 
 #[test]

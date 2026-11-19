@@ -1572,10 +1572,22 @@ fn handle_transfer(repo: &mut dyn Repository, args: TransferArgs) -> Result<()> 
     Ok(())
 }
 
+fn install_themes_for_config(config_path: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    let default_config_path = AppConfig::default_path();
+    let directory = config_path
+        .or(default_config_path.as_deref())
+        .and_then(std::path::Path::parent)
+        .map(|parent| parent.join("themes"));
+    if let Some(directory) = &directory {
+        crate::theme::install_default_themes_at(directory);
+    }
+    directory
+}
+
 fn handle_theme(cfg: &mut AppConfig, config_path: Option<&std::path::Path>, args: ThemeArgs) -> Result<()> {
     match args.command.unwrap_or(ThemeCommands::List) {
         ThemeCommands::List => {
-            crate::theme::install_default_themes();
+            install_themes_for_config(config_path);
             let themes = Theme::all_theme_names();
             let active = cfg.general.theme.as_deref().unwrap_or("dark");
             println!("Installed & Discovered Themes ({} total):\n", themes.len());
@@ -1592,10 +1604,9 @@ fn handle_theme(cfg: &mut AppConfig, config_path: Option<&std::path::Path>, args
             println!("\nTo add a custom theme, drop any .toml theme file into one of the directories above.");
         }
         ThemeCommands::Install => {
-            crate::theme::install_default_themes();
+            let directory = install_themes_for_config(config_path);
             println!("Default theme files installed successfully!");
-            if let Ok(home) = std::env::var("HOME") {
-                let dir = std::path::PathBuf::from(home).join(".config").join("walnut").join("themes");
+            if let Some(dir) = directory {
                 println!("Location: {}", dir.display());
             }
         }

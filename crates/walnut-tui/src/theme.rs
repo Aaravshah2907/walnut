@@ -145,12 +145,17 @@ pub fn theme_directories() -> Vec<PathBuf> {
 pub fn install_default_themes() {
     if let Ok(home) = std::env::var("HOME") {
         let user_themes_dir = PathBuf::from(home).join(".config").join("walnut").join("themes");
-        if fs::create_dir_all(&user_themes_dir).is_ok() {
-            for (name, content) in DEFAULT_THEME_FILES {
-                let path = user_themes_dir.join(format!("{name}.toml"));
-                if !path.exists() {
-                    let _ = fs::write(&path, content);
-                }
+        install_default_themes_at(&user_themes_dir);
+    }
+}
+
+/// Install bundled themes into a caller-selected directory, such as an isolated config root.
+pub fn install_default_themes_at(user_themes_dir: &Path) {
+    if fs::create_dir_all(user_themes_dir).is_ok() {
+        for (name, content) in DEFAULT_THEME_FILES {
+            let path = user_themes_dir.join(format!("{name}.toml"));
+            if !path.exists() {
+                let _ = fs::write(&path, content);
             }
         }
     }

@@ -49,6 +49,7 @@ Latest web milestone checks:
 - `cargo test --offline` in `extras/walnut-web` — passed: 9 frontend tests, including URL-decoded verification-token extraction and the no-token case.
 - `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline` — passed after adding the platform-neutral query parser.
 - `walnut web` with isolated `/tmp` data — registration returned `201` and generated verification links using the selected browser port. Valid, invalid, expired, and consumed-token-reuse links were opened in headless Chrome. The valid page displayed the success notice and login form; invalid, expired, and reused links displayed “This link is invalid or has expired”. Terminal outcomes matched, and API/web health stayed `200`. The fresh browser profile showed login rather than an authenticated dashboard after verification. All temporary profiles, accounts, and servers were removed; the original 3000/8087 instance remained running.
+- `cargo test -p walnut-tui --test app_flow --offline` — passed: all 38 tests in normal parallel mode after isolating app config, settings persistence, and theme installation.
 - `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API tests, including validation of the published OpenAPI JSON document.
 - `cargo test --offline` in `extras/walnut-web` — passed: 3 frontend tests for v1 transaction serialization, server error parsing, and paginated transaction decoding.
 - Latest frontend regression suite: `cargo test --offline` in `extras/walnut-web` — passed: 6 tests, including account/category payload shape and 401 session-expiry handling.
@@ -76,7 +77,7 @@ Latest web milestone checks:
 - Palette parity check — all 16 color-defined TUI themes match their source `themes/*.toml` colors in the browser CSS; `mono` uses a readable neutral web palette because its TUI color values are intentionally blank.
 - `cargo test -p walnut-core --features http --offline` — passed: 51 tests, including deterministic HTTP response parsing and status mapping.
 - `cargo check --workspace --all-targets --offline` — passed.
-- `cargo test --workspace --offline` — core, Diesel, server, SQLite, and TUI library suites passed; six `walnut-tui/tests/app_flow.rs` tests failed. Four attempt writes under the home config directory and hit sandbox `Operation not permitted`; two depend on persisted config state and have UI assertions that fail. Keep these tests intact and isolate their configuration in a future TUI test-isolation task.
+- Historical `cargo test --workspace --offline` run — six `app_flow.rs` tests failed due home config reads/writes. After config isolation, `cargo test -p walnut-tui --test app_flow --offline` passes all 38 tests; the full workspace rerun remains pending under 8.7.
 - `cargo fmt --all -- --check` — reports extensive pre-existing formatting differences across the workspace; touched Rust files were formatted directly.
 - `git diff --check` — passed before the current uncommitted API coverage milestone.
 - Before web integration, the project status recorded 103 passing workspace tests and a clean Clippy run; that is historical baseline information, not a current post-integration result.
@@ -234,12 +235,12 @@ Commit and tag small milestones as implementation proceeds. The detailed section
 
 ### Step 2: repair and isolate the pre-existing TUI integration suite
 
-- [ ] 8.1 — Give app tests an explicit in-memory/default config instead of reading the developer's `~/.config/walnut/config.toml`.
-- [ ] 8.2 — Route config persistence in CLI tests to a per-test temporary directory; do not write to a real user home.
-- [ ] 8.3 — Make parallel app-flow tests independent of persisted settings and each other's state.
-- [ ] 8.4 — Recheck the transaction form kind-cycle sequence from a deterministic initial `default_flow`.
-- [ ] 8.5 — Recheck privacy toggle behavior with persistence isolated and assert both state transitions.
-- [ ] 8.6 — Debug the transaction form submit/undo and base-currency header failures after configuration isolation.
+- [x] 8.1 — Add `App::new_with_config` and give app-flow tests explicit default config instead of loading the developer's `~/.config/walnut/config.toml`. The four state-dependent failures now pass.
+- [x] 8.2 — Route settings/theme test persistence and bundled theme installation to unique temporary config/theme directories; do not write to the real user home.
+- [x] 8.3 — Run all 38 app-flow tests in normal parallel mode with isolated config and memory repositories; all pass.
+- [x] 8.4 — Recheck transaction form kind cycling from the explicit default `expense` flow; it passes.
+- [x] 8.5 — Recheck both privacy toggle transitions with persistence isolated; the existing assertions pass.
+- [x] 8.6 — Recheck transaction submit/undo and base-currency header behavior after configuration isolation; both tests pass.
 - [ ] 8.7 — Run the full workspace suite serially and in normal parallel mode; retain all behavior assertions.
 
 ### Step 3a: improve the browser visual system and responsive layout
@@ -287,7 +288,7 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 - [x] 2.8 — Test user isolation for v1 transaction list, read, create, update, and delete routes.
 - [ ] 2.9 — Add a test for every stable API error code and status used by the first slice.
 - Progress on 2.9 — v1 transaction GET/PATCH/DELETE now consistently reject zero or negative IDs with `400 invalid_id`; the earlier v1 PATCH behavior is covered alongside the corrected GET/DELETE paths. Continue auditing the remaining account/category/transaction error codes.
-- [x] 2.10 — Run server tests and workspace all-target check after additions; both passed. Full workspace test run found six unrelated TUI integration failures; preserve and resolve them in a dedicated TUI test-isolation/fix pass.
+- [x] 2.10 — Run server tests and workspace all-target check after additions; both passed. The historical full workspace run found six TUI app-flow failures; all 38 focused app-flow tests now pass after config isolation, with the full workspace rerun pending under 8.7.
 
 ### Step 4: build web financial workflows on the existing API
 
@@ -478,6 +479,6 @@ These are acceptance-test notes, not claims that the listed features already exi
 - Account/category deletion is not exposed in v1. Account deletion can cascade transaction removal; category deletion can erase classification.
 - Transfer update is rejected until a dedicated atomic paired-transfer API exists.
 - Clippy has not been rerun since web integration began; the latest workspace test run is recorded above.
-- The latest full workspace test run exposed six failing TUI integration tests. Four are blocked writing to the home config directory in this sandbox; two UI tests observe persisted configuration. The failures are tracked in phase 8 and their assertions remain unchanged.
+- The previous full workspace run exposed six TUI app-flow failures caused by real home config reads/writes and persisted settings. The app-flow suite now passes all 38 tests after injecting default config and using temporary CLI config/theme paths. A full workspace rerun is still pending under phase 8.7; no assertions were weakened.
 - `MemoryRepo` and SQLite search can differ for non-ASCII case folding.
 - Screenshot rendering matches layout/color data but terminal fonts and emoji presentation vary by environment.

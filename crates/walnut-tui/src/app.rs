@@ -299,6 +299,17 @@ pub struct App {
 
 impl App {
     pub fn new(repo: Box<dyn Repository>, today: NaiveDate, keymap: Keymap) -> Result<App, RepoError> {
+        let config = crate::config::AppConfig::load_or_default(None);
+        Self::new_with_config(repo, today, keymap, config)
+    }
+
+    /// Construct an app with an explicit configuration, useful for isolated tests and embedders.
+    pub fn new_with_config(
+        repo: Box<dyn Repository>,
+        today: NaiveDate,
+        keymap: Keymap,
+        config: crate::config::AppConfig,
+    ) -> Result<App, RepoError> {
         let data = Dataset::load(repo.as_ref(), today)?;
         let theme = Theme::from_env_or(&data.settings.theme);
         let mut app = App {
@@ -333,7 +344,7 @@ impl App {
             sender: None,
             provider: None,
             data,
-            config: crate::config::AppConfig::load_or_default(None),
+            config,
         };
         app.rebuild_rules();
         Ok(app)

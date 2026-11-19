@@ -11,7 +11,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use walnut_core::repo::Repository;
-use walnut_core::sample::seed_starter_categories;
 use walnut_core::model::{AccountKind, NewAccount};
 use walnut_core::{Currency, Money};
 use walnut_sqlite::SqliteRepo;
@@ -59,7 +58,6 @@ impl AppState {
                 opening_balance: Money::from_minor(0, Currency::USD),
                 archived: false,
             })?;
-            seed_starter_categories(&mut repo)?;
         }
         Ok(repo)
     }

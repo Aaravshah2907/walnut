@@ -107,10 +107,30 @@ Detailed tracker. `[x]` means completed for this design milestone; `[ ]` means o
 - [x] D10f — Add account create/update/archive routes; currency changes require an empty ledger and a replacement opening balance.
 - [x] D10g — Add category create/update routes with name/color/flow validation and cycle-safe parent handling.
 - [x] D10h — Add transaction update route using shared validation; preserve recurrence/tags/goal and reject single-leg transfer edits.
-- [ ] D10i — Define and add API-level contract checks once the build can resolve dependencies.
-- [x] D10j — Run `cargo check --workspace --all-targets --offline`; workspace compilation passes. Tests were not run.
+- [x] D10i — Add API-level checks for v1 responses, auth boundaries, validation, and core financial workflows.
+- [x] D10j — Run `cargo check --workspace --all-targets --offline`; workspace compilation passes. Server tests are tracked in section E.
 
-Contract: [`WEB_API_CONTRACT.md`](WEB_API_CONTRACT.md). V1 account/category reads and writes plus transaction list/read/create/update are implemented and workspace compile-checked. API-level contract tests remain outstanding.
+Contract: [`WEB_API_CONTRACT.md`](WEB_API_CONTRACT.md). V1 account/category reads and writes plus transaction list/read/create/update are implemented and compile-checked. Server tests pass: 7 unit tests and 11 API tests.
+
+#### E. V1 API regression tests (active)
+
+- [x] E01 — Confirm unauthenticated requests to v1 financial routes return 401.
+- [x] E02 — Check account page envelope, fields, and active/archive filtering.
+- [x] E03 — Check account create, exact opening balance, and archive update.
+- [x] E04 — Check account currency update constraints when ledger entries exist.
+- [x] E05 — Check category listing by flow and page envelope.
+- [x] E06 — Check category creation, parent clearing, and update behavior.
+- [x] E07 — Check category cycle rejection.
+- [x] E08 — Check transaction creation uses explicit account and signed exact amount.
+- [x] E09 — Check transaction responses include account/category, tags, and other core model fields.
+- [x] E10 — Check transaction filters for dates, account/category, kind/status, flow, and text.
+- [x] E11 — Check transaction pagination bounds and `has_more` semantics.
+- [x] E12 — Check transaction patch preserves recurrence/tags and rejects paired-transfer edits.
+- [x] E13 — Check invalid filters, amounts/dates, and category colors return the documented error shape.
+- [x] E14 — Run `cargo test -p walnut-server --offline`: 7 unit tests and 11 API tests pass.
+- [x] E15 — Run `cargo check --workspace --all-targets --offline` after test additions.
+- [x] E16 — Commit and tag the completed API test milestone.
+- [x] E17 — Ensure per-user database initialization creates one empty Cash account, not demo accounts or template transactions.
 
 * [x] **Option A: Interactive CLI Wizard for `walnut add`**: Interactive terminal prompts for title, amount, category suggestion, and account selection when arguments are omitted.
 * [x] **Option B: Live Exchange-Rate Network Verification & Disk Cache**: Live HTTP testing under `--features http` against ExchangeRate-API with persistent local rate caching, dual purchase/today rates view, and user-configured currency lists.

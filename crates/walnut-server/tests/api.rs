@@ -10,6 +10,11 @@ use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
+use chrono::NaiveDate;
+use walnut_core::model::{TransactionId, TxKind};
+use walnut_core::recurrence::{Recurrence, Unit};
+use walnut_core::repo::Repository;
+use walnut_sqlite::SqliteRepo;
 use walnut_server::mailer::MemoryMailer;
 use walnut_server::{ServerConfig, build_state, router, totp};
 
@@ -71,6 +76,9 @@ impl Client {
     }
     async fn post(&mut self, path: &str, body: Value) -> (StatusCode, Value) {
         self.send(Method::POST, path, Some(body)).await
+    }
+    async fn patch(&mut self, path: &str, body: Value) -> (StatusCode, Value) {
+        self.send(Method::PATCH, path, Some(body)).await
     }
 }
 
@@ -253,3 +261,276 @@ async fn list_limit_is_clamped_to_a_sane_range() {
     assert_eq!(c.get("/api/transactions?limit=99999").await.1.as_array().unwrap().len(), 3, "huge limits are capped at 500");
 }
 // ANCHOR_END: limit_test
+#[tokio::test]
+async fn v1_accounts_categories_and_transactions_follow_the_contract() {
+    let h = harness("v1-crud");
+    let mut c = Client::new(&h.app);
+    assert_eq!(c.get("/api/v1/accounts").await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        c.get("/api/v1/categories").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        c.get("/api/v1/transactions").await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    register_and_verify(&h, &mut c, EMAIL).await;
+    assert_eq!(login(&mut c, EMAIL).await, StatusCode::OK);
+
+    let (status, initial) = c.get("/api/v1/accounts").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(initial["page"]["limit"], 50);
+    assert_eq!(initial["data"][0]["kind"], "cash");
+    assert_eq!(initial["data"][0]["currency"], "USD");
+
+    let (status, account) = c.post("/api/v1/accounts", json!({
+        "name": "Everyday", "kind": "checking", "currency": "USD", "opening_balance": "1000.00"
+    })).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(account["balance"], "1000.00");
+    let account_id = account["id"].as_i64().unwrap();
+
+    let (status, root) = c
+        .post(
+            "/api/v1/categories",
+            json!({
+                "name": "Travel", "flow": "expense", "parent_id": null,
+                "icon": { "emoji": "🧳", "nerd": "T", "symbol": "T" }, "color": "#e8a33d"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(root["flow"], "expense");
+    let root_id = root["id"].as_i64().unwrap();
+    let (status, child) = c
+        .post(
+            "/api/v1/categories",
+            json!({
+                "name": "Hotels", "flow": "expense", "parent_id": root_id,
+                "icon": { "emoji": "🏨", "nerd": "H", "symbol": "H" }, "color": "#123456"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let child_id = child["id"].as_i64().unwrap();
+
+    let cycle = c
+        .patch(
+            &format!("/api/v1/categories/{root_id}"),
+            json!({ "parent_id": child_id }),
+        )
+        .await;
+    assert_eq!(cycle.0, StatusCode::BAD_REQUEST);
+    assert_eq!(cycle.1["error"], "category_cycle");
+    let cleared = c
+        .patch(
+            &format!("/api/v1/categories/{child_id}"),
+            json!({ "parent_id": null }),
+        )
+        .await;
+    assert_eq!(cleared.0, StatusCode::OK);
+    assert_eq!(cleared.1["parent_id"], Value::Null);
+    let (_, expense_categories) = c.get("/api/v1/categories?flow=expense").await;
+    assert!(
+        expense_categories["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|cat| cat["id"] == root_id)
+    );
+    assert!(
+        expense_categories["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|cat| cat["id"] == child_id)
+    );
+
+    let (status, tx) = c
+        .post(
+            "/api/v1/transactions",
+            json!({
+                "account_id": account_id, "category_id": root_id, "title": "Train ticket",
+                "note": "#work", "amount": "18.50", "flow": "expense", "date": "2026-11-18"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(tx["amount"], "-18.50");
+    assert_eq!(tx["account_id"], account_id);
+    assert_eq!(tx["category_id"], root_id);
+    assert_eq!(tx["tags"][0], "work");
+    let tx_id = tx["id"].as_i64().unwrap();
+
+    let (status, page) = c.get(&format!(
+        "/api/v1/transactions?from=2026-11-01&to=2026-11-30&account_id={account_id}&category_id={root_id}&kind=normal&status=paid&flow=expense&q=train&limit=1"
+    )).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(page["data"].as_array().unwrap().len(), 1);
+    assert_eq!(page["data"][0]["id"], tx_id);
+    assert_eq!(page["page"]["has_more"], false);
+
+    let (status, updated) = c
+        .patch(
+            &format!("/api/v1/transactions/{tx_id}"),
+            json!({
+                "title": "Refund", "amount": "20.00", "flow": "income", "category_id": null
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["amount"], "20.00");
+    assert_eq!(updated["title"], "Refund");
+    assert_eq!(updated["category_id"], Value::Null);
+    assert_eq!(updated["tags"][0], "work", "patch preserves existing tags");
+
+    let archived = c
+        .patch(
+            &format!("/api/v1/accounts/{account_id}"),
+            json!({ "archived": true }),
+        )
+        .await;
+    assert_eq!(archived.0, StatusCode::OK);
+    assert_eq!(archived.1["archived"], true);
+    let (_, active_accounts) = c.get("/api/v1/accounts").await;
+    assert!(
+        !active_accounts["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == account_id)
+    );
+    let (_, all_accounts) = c.get("/api/v1/accounts?include_archived=true").await;
+    assert!(
+        all_accounts["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == account_id && a["archived"] == true)
+    );
+
+    let currency_change = c
+        .patch(
+            &format!("/api/v1/accounts/{account_id}"),
+            json!({
+                "currency": "EUR", "opening_balance": "1000.00"
+            }),
+        )
+        .await;
+    assert_eq!(currency_change.0, StatusCode::CONFLICT);
+    assert_eq!(currency_change.1["error"], "account_currency_in_use");
+}
+
+#[tokio::test]
+async fn v1_pagination_and_invalid_filters_are_bounded_and_reported() {
+    let h = harness("v1-page");
+    let mut c = Client::new(&h.app);
+    register_and_verify(&h, &mut c, EMAIL).await;
+    login(&mut c, EMAIL).await;
+    let (_, empty) = c.get("/api/transactions").await;
+    assert_eq!(
+        empty.as_array().unwrap().len(),
+        0,
+        "a new web ledger has no demo transactions"
+    );
+    for i in 1..=2 {
+        let (status, _) = c
+            .post(
+                "/api/v1/transactions",
+                json!({
+                    "account_id": 1, "title": format!("Item {i}"), "amount": "1.00",
+                    "flow": "expense", "date": "2026-11-10"
+                }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let (_, first) = c.get("/api/v1/transactions?limit=1").await;
+    assert_eq!(first["data"].as_array().unwrap().len(), 1);
+    assert_eq!(first["page"]["has_more"], true);
+    let (_, second) = c.get("/api/v1/transactions?limit=1&offset=1").await;
+    assert_eq!(second["data"].as_array().unwrap().len(), 1);
+    assert_eq!(second["page"]["has_more"], false);
+    let (status, invalid) = c.get("/api/v1/transactions?from=tomorrow").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(invalid["error"], "invalid_filter");
+    let (status, reversed) = c
+        .get("/api/v1/transactions?from=2026-11-20&to=2026-11-01")
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(reversed["error"], "invalid_filter");
+    let (status, too_many) = c.get("/api/v1/transactions?limit=201").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(too_many["error"], "invalid_pagination");
+    let (status, bad_category) = c.post("/api/v1/categories", json!({
+        "name": "Bad", "flow": "expense", "icon": { "emoji": "x", "nerd": "x", "symbol": "x" }, "color": "nope"
+    })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(bad_category["error"], "invalid_color");
+    let (status, invalid_tx) = c.post("/api/v1/transactions", json!({
+        "account_id": 1, "title": "Bad date", "amount": "1.00", "flow": "expense", "date": "tomorrow"
+    })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(invalid_tx["error"], "validation_failed");
+    assert!(
+        invalid_tx["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|field| field["field"] == "date")
+    );
+    let (status, invalid_amount) = c.post("/api/v1/transactions", json!({
+        "account_id": 1, "title": "Too precise", "amount": "1.001", "flow": "expense", "date": "2026-11-10"
+    })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(invalid_amount["error"], "validation_failed");
+    assert!(invalid_amount["fields"].as_array().unwrap().iter().any(|field| field["field"] == "amount"));
+}
+
+#[tokio::test]
+async fn v1_patch_preserves_unedited_schedule_and_rejects_single_transfer_leg_edits() {
+    let h = harness("v1-patch-preservation");
+    let mut c = Client::new(&h.app);
+    register_and_verify(&h, &mut c, EMAIL).await;
+    login(&mut c, EMAIL).await;
+    let (status, created) = c.post("/api/v1/transactions", json!({
+        "account_id": 1, "title": "Internet", "amount": "50.00", "flow": "expense", "date": "2026-11-01"
+    })).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = created["id"].as_i64().unwrap();
+
+    // Seed fields the current HTTP form intentionally does not edit, then ensure PATCH keeps them.
+    let mut repo = SqliteRepo::open(&h._dir.join("user-1.db")).unwrap();
+    let mut tx = repo.transaction(TransactionId(id)).unwrap();
+    tx.recurrence = Some(Recurrence {
+        every: 1,
+        unit: Unit::Month,
+        start: NaiveDate::from_ymd_opt(2026, 11, 1).unwrap(),
+        end: None,
+    });
+    tx.tags = vec!["preserved".into()];
+    repo.update_transaction(&tx).unwrap();
+
+    let (status, updated) = c
+        .patch(
+            &format!("/api/v1/transactions/{id}"),
+            json!({ "title": "Home internet" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["title"], "Home internet");
+    assert_eq!(updated["recurrence"]["unit"], "Month");
+    assert_eq!(updated["tags"], json!(["preserved"]));
+
+    tx = repo.transaction(TransactionId(id)).unwrap();
+    tx.kind = TxKind::Transfer;
+    repo.update_transaction(&tx).unwrap();
+    let (status, error) = c
+        .patch(
+            &format!("/api/v1/transactions/{id}"),
+            json!({ "title": "Break one side" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["error"], "transfer_update_not_supported");
+}

@@ -391,6 +391,7 @@ These are acceptance-test notes, not claims that the listed features already exi
 - [ ] 9.8.6 — Verify labels, accessible names, status announcements, and error association with form fields.
 - [ ] 9.8.7 — Respect reduced-motion preferences and avoid relying on color alone to communicate transaction flow/status.
 - [ ] 9.8.8 — Review screenshot diffs after each shared CSS/token change and update baselines only for intentional visual changes.
+- [ ] 9.8.9 — Verify interactive controls render at least 44px high at mobile and desktop viewports.
 
 ### 10. Add an opt-in no-login browser mode for the TUI's local database
 
@@ -447,6 +448,7 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 - [ ] 12.10 — Check the responsive layout on current Safari, Firefox, and Chromium-based browsers on macOS, Windows, and Linux.
 - [ ] 12.11 — Keep theme selection persistent per browser and ensure theme changes update controls, dialogs, charts, and focus states consistently.
 - [ ] 12.12 — Review each visual change at representative viewport sizes before merging; keep screenshot changes explainable and intentional.
+- [x] 12.13 — Set a 44px minimum height for buttons, inputs, and selects to improve touch target consistency.
 
 ## Known limitations
 

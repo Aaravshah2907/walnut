@@ -44,6 +44,7 @@ The original analytics are already implemented in core/CLI/TUI. This is a web ex
 
 - `walnut web` starts both processes, serves the browser, and proxies registration to Axum. Trunk strips `/api/`, so its backend base path restores `/api/` for Axum's route table.
 - The end-to-end registration probe now returns Axum's `400 invalid_email`, instead of the earlier frontend-server 405.
+- The local mailer logs verification URLs. The launcher now sets `WALNUT_BASE_URL` to the browser port so these URLs land on the Leptos verification page; the API port only serves `/api/...` routes.
 - Root `cargo build --workspace` compiles `extras/walnut-web`; setup and README list Trunk and WASM prerequisites.
 - The CLI dispatches before TUI storage initialization and defaults to loopback ports.
 

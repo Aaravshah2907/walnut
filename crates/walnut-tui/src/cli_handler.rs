@@ -72,11 +72,12 @@ pub fn run_web(args: WebArgs) -> Result<()> {
     }
 
     let api_addr = format!("127.0.0.1:{}", args.api_port);
+    let web_base_url = local_web_base_url(args.port);
     let mut api = Command::new("cargo")
         .args(["run", "-p", "walnut-server"])
         .current_dir(&root)
         .env("WALNUT_ADDR", &api_addr)
-        .env("WALNUT_BASE_URL", format!("http://{api_addr}"))
+        .env("WALNUT_BASE_URL", &web_base_url)
         .stdin(Stdio::null())
         .spawn()
         .map_err(|e| color_eyre::eyre::eyre!("Could not start walnut-server using cargo: {e}"))?;
@@ -144,6 +145,21 @@ fn wait_for_api(api: &mut Child, port: u16) -> Result<()> {
             ));
         }
         thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn local_web_base_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}")
+}
+
+#[cfg(test)]
+mod web_runner_tests {
+    use super::local_web_base_url;
+
+    #[test]
+    fn verification_urls_use_the_browser_port() {
+        assert_eq!(local_web_base_url(8087), "http://127.0.0.1:8087");
+        assert_eq!(local_web_base_url(9090), "http://127.0.0.1:9090");
     }
 }
 

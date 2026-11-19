@@ -18,7 +18,11 @@ pub struct Tx {
 struct Account {
     id: i64,
     name: String,
+    kind: String,
     currency: String,
+    opening_balance: String,
+    balance: String,
+    archived: bool,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +52,23 @@ struct NewTx<'a> {
     amount: &'a str,
     flow: &'a str,
     date: &'a str,
+}
+
+#[derive(Serialize)]
+struct NewAccount<'a> {
+    name: &'a str,
+    kind: &'a str,
+    currency: &'a str,
+    opening_balance: &'a str,
+}
+
+#[derive(Serialize)]
+struct PatchAccount<'a> {
+    name: &'a str,
+    kind: &'a str,
+    currency: &'a str,
+    opening_balance: &'a str,
+    archived: bool,
 }
 
 #[derive(Deserialize)]
@@ -200,7 +221,7 @@ async fn enable_totp(code: &str) -> Result<(), String> {
 }
 
 async fn accounts() -> Result<Vec<Account>, String> {
-    let resp = Request::get("/api/v1/accounts")
+    let resp = Request::get("/api/v1/accounts?include_archived=true")
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -209,6 +230,46 @@ async fn accounts() -> Result<Vec<Account>, String> {
             .await
             .map(|p| p.data)
             .map_err(|e| e.to_string())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn create_account(
+    name: &str,
+    kind: &str,
+    currency: &str,
+    opening_balance: &str,
+) -> Result<(), String> {
+    let resp = Request::post("/api/v1/accounts")
+        .json(&NewAccount {
+            name,
+            kind,
+            currency,
+            opening_balance,
+        })
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        Ok(())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn update_account(id: i64, patch: &PatchAccount<'_>) -> Result<(), String> {
+    let resp = Request::patch(&format!("/api/v1/accounts/{id}"))
+        .json(patch)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        Ok(())
     } else {
         let status = resp.status();
         Err(request_problem_for_status(status, problem(resp).await))
@@ -379,6 +440,138 @@ fn Bars(txs: Vec<Tx>) -> impl IntoView {
 // ANCHOR_END: chart
 
 #[component]
+fn AccountsPanel(on_change: Callback<()>) -> impl IntoView {
+    let (items, set_items) = signal(Vec::<Account>::new());
+    let (error, set_error) = signal(None::<String>);
+    let (editing, set_editing) = signal(None::<i64>);
+    let (archived, set_archived) = signal(false);
+    let (name, set_name) = signal(String::new());
+    let (kind, set_kind) = signal("cash".to_owned());
+    let (currency, set_currency) = signal("USD".to_owned());
+    let (opening, set_opening) = signal("0.00".to_owned());
+
+    let reload = move || {
+        spawn_local(async move {
+            match accounts().await {
+                Ok(list) => {
+                    set_items.set(list);
+                    set_error.set(None);
+                }
+                Err(problem) => set_error.set(Some(problem)),
+            }
+        });
+    };
+    reload();
+
+    let save = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let name_value = name.get_untracked();
+        let kind_value = kind.get_untracked();
+        let currency_value = currency.get_untracked();
+        let opening_value = opening.get_untracked();
+        let edit_id = editing.get_untracked();
+        spawn_local(async move {
+            let result = if let Some(id) = edit_id {
+                let patch = PatchAccount {
+                    name: &name_value,
+                    kind: &kind_value,
+                    currency: &currency_value,
+                    opening_balance: &opening_value,
+                    archived: archived.get_untracked(),
+                };
+                update_account(id, &patch).await
+            } else {
+                create_account(&name_value, &kind_value, &currency_value, &opening_value).await
+            };
+            match result {
+                Ok(()) => {
+                    set_editing.set(None);
+                    set_archived.set(false);
+                    set_name.set(String::new());
+                    set_kind.set("cash".into());
+                    set_currency.set("USD".into());
+                    set_opening.set("0.00".into());
+                    reload();
+                    on_change.run(());
+                }
+                Err(problem) if problem.starts_with("session_expired:") => on_change.run(()),
+                Err(problem) => set_error.set(Some(problem)),
+            }
+        });
+    };
+
+    view! {
+        <section>
+            <h2>"Accounts"</h2>
+            <ul>
+                <For each=move || items.get() key=|a| a.id let:account>
+                    <li>
+                        <span>{account.name.clone()} " · " {account.kind.clone()} " · " {account.currency.clone()} " · " {account.balance.clone()}</span>
+                        <span>
+                            <button type="button" on:click={
+                                let selected = account.clone();
+                                move |_| {
+                                    set_editing.set(Some(selected.id));
+                                    set_archived.set(selected.archived);
+                                    set_name.set(selected.name.clone());
+                                    set_kind.set(selected.kind.clone());
+                                    set_currency.set(selected.currency.clone());
+                                    set_opening.set(selected.opening_balance.clone());
+                                }
+                            }>"Edit"</button>
+                            <button type="button" on:click={
+                                let selected = account.clone();
+                                move |_| {
+                                    let selected = selected.clone();
+                                    spawn_local(async move {
+                                        let patch = PatchAccount {
+                                            name: &selected.name,
+                                            kind: &selected.kind,
+                                            currency: &selected.currency,
+                                            opening_balance: &selected.opening_balance,
+                                            archived: !selected.archived,
+                                        };
+                                        match update_account(selected.id, &patch).await {
+                                            Ok(()) => { reload(); on_change.run(()); }
+                                            Err(problem) => set_error.set(Some(problem)),
+                                        }
+                                    });
+                                }
+                            }>{if account.archived { "Unarchive" } else { "Archive" }}</button>
+                        </span>
+                    </li>
+                </For>
+            </ul>
+        </section>
+        <section>
+            <h2>{move || if editing.get().is_some() { "Edit account" } else { "Add account" }}</h2>
+            <form on:submit=save>
+                <label for="account-name">"Name"</label>
+                <input id="account-name" required maxlength="80" on:input:target=move |ev| set_name.set(ev.target().value()) prop:value=move || name.get() />
+                <label for="account-kind">"Type"</label>
+                <select id="account-kind" on:change:target=move |ev| set_kind.set(ev.target().value()) prop:value=move || kind.get()>
+                    <option value="cash">"Cash"</option><option value="checking">"Checking"</option>
+                    <option value="savings">"Savings"</option><option value="credit_card">"Credit card"</option>
+                    <option value="investment">"Investment"</option><option value="loan">"Loan"</option>
+                    <option value="mortgage">"Mortgage"</option><option value="other">"Other"</option>
+                </select>
+                <label for="account-currency">"Currency (ISO code)"</label>
+                <input id="account-currency" required minlength="3" maxlength="3" pattern="[A-Za-z]{3}" on:input:target=move |ev| set_currency.set(ev.target().value().to_uppercase()) prop:value=move || currency.get() />
+                <label for="account-opening">"Opening balance"</label>
+                <input id="account-opening" required inputmode="decimal" on:input:target=move |ev| set_opening.set(ev.target().value()) prop:value=move || opening.get() />
+                <button type="submit">{move || if editing.get().is_some() { "Save account" } else { "Create account" }}</button>
+                <Show when=move || editing.get().is_some()>
+                    <button type="button" on:click=move |_| set_editing.set(None)>"Cancel edit"</button>
+                </Show>
+            </form>
+            <Show when=move || error.get().is_some()>
+                <p class="error" role="alert">{move || error.get().unwrap_or_default()}</p>
+            </Show>
+        </section>
+    }
+}
+
+#[component]
 fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
     let (txs, set_txs) = signal(Vec::<Tx>::new());
     let (account_list, set_account_list) = signal(Vec::<Account>::new());
@@ -468,6 +661,13 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
             }
         });
     };
+    let refresh_accounts = Callback::new(move |_| {
+        spawn_local(async move {
+            if let Ok(available) = accounts().await {
+                set_account_list.set(available);
+            }
+        });
+    });
 
     view! {
         <section class="toolbar">
@@ -528,6 +728,7 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
         <Show when=move || error.get().is_some()>
             <p class="error" role="alert">{move || error.get().unwrap_or_default()}</p>
         </Show>
+        <AccountsPanel on_change=refresh_accounts />
     }
 }
 
@@ -603,6 +804,31 @@ mod tests {
             payload.get("expense").is_none(),
             "legacy boolean flow is not sent"
         );
+    }
+
+    #[test]
+    fn account_create_and_patch_payloads_keep_currency_and_archive_explicit() {
+        let create = serde_json::to_value(NewAccount {
+            name: "Travel card",
+            kind: "credit_card",
+            currency: "EUR",
+            opening_balance: "0.00",
+        })
+        .unwrap();
+        assert_eq!(create["kind"], "credit_card");
+        assert_eq!(create["currency"], "EUR");
+        assert_eq!(create["opening_balance"], "0.00");
+
+        let patch = serde_json::to_value(PatchAccount {
+            name: "Travel card",
+            kind: "credit_card",
+            currency: "EUR",
+            opening_balance: "15.00",
+            archived: true,
+        })
+        .unwrap();
+        assert_eq!(patch["opening_balance"], "15.00");
+        assert_eq!(patch["archived"], true);
     }
 
     #[test]

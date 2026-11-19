@@ -19,7 +19,7 @@ Latest web milestone checks:
 
 - `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API tests, including validation of the published OpenAPI JSON document.
 - `cargo test --offline` in `extras/walnut-web` — passed: 3 frontend tests for v1 transaction serialization, server error parsing, and paginated transaction decoding.
-- Latest frontend regression suite: `cargo test --offline` in `extras/walnut-web` — passed: 4 tests, including 401 session-expiry handling.
+- Latest frontend regression suite: `cargo test --offline` in `extras/walnut-web` — passed: 5 tests, including account payload shape and 401 session-expiry handling.
 - `cargo check --target wasm32-unknown-unknown --offline` in `extras/walnut-web` — passed.
 - `trunk build --offline` in `extras/walnut-web` — passed; generated assets are ignored under `extras/walnut-web/dist`.
 - `cargo test -p walnut-core --features http --offline` — passed: 51 tests, including deterministic HTTP response parsing and status mapping.
@@ -113,7 +113,7 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 
 ### 4. Build web financial workflows on the existing API
 
-- [ ] 4.1 — Add account list/create/edit/archive screens.
+- [x] 4.1 — Add account list/create/edit/archive/unarchive screens with explicit kind, currency, opening balance, and server validation feedback.
 - [ ] 4.2 — Add category list/create/edit screens with tree display and parent selection.
 - [ ] 4.3 — Add transaction list, search, filters, pagination, and details view.
 - [ ] 4.4 — Add transaction create/edit forms with explicit account, category, amount, flow, and date.
@@ -164,7 +164,7 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 
 ## Known limitations
 
-- The Leptos browser client is now integrated under `extras/walnut-web`; account/category management and full transaction search/edit/delete workflows remain pending.
+- The Leptos browser client is now integrated under `extras/walnut-web`; category management and full transaction search/edit/delete workflows remain pending.
 - Authentication uses a development `LogMailer` in the current executable. It is not suitable for production verification email.
 - TOTP secrets are currently stored in the authentication database without encryption at rest.
 - Account/category deletion is not exposed in v1. Account deletion can cascade transaction removal; category deletion can erase classification.

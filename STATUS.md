@@ -2,11 +2,14 @@
 
 Updated: 2026-11-19
 
-Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQLite and Diesel backends, and a newly integrated Axum API. The original core and CLI/TUI remain canonical. The web API is being added as a separate crate and must reuse the existing domain validation and repository behavior.
+Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQLite and Diesel backends, and an integrated Axum API/browser client. The original core and CLI/TUI remain canonical. The web client is expanding parity through the existing domain validation and repository behavior.
 
 ## Current baseline
 
-- Current baseline before the web runner/build integration: `47e28a2` — `feat(web): add transaction workflows and TUI themes` (`walnut-web-transactions-themes-2026-11-19`).
+- Browser workflow baseline: `47e28a2` — `feat(web): add transaction workflows and TUI themes` (`walnut-web-transactions-themes-2026-11-19`).
+- Local web runner/build milestone: `3d70425` (`walnut-web-local-runner-2026-11-19`).
+- Verification URL correction: `0b3f087` (`walnut-web-verification-links-2026-11-19`).
+- Latest implementation milestone: `04768da` (`walnut-web-verification-terminal-logs-2026-11-19`).
 - Starting tagged checkpoint for the browser integration: `d4060c4` — `docs(server): publish v1 OpenAPI schema` (`walnut-web-v1-openapi-2026-11-19`).
 - Pre-integration reference: `walnut-pre-web-integration-2026-11-19` → `119c90bc2b99d5bf7fbb0c1c21949ac0b3282b7c`.
 - The downloaded comparison project is a divergent source snapshot without Git metadata. It is not a replacement for this repository's newer core/TUI work.
@@ -30,6 +33,9 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 - [x] W13 — At the user's request, clear all local test accounts and verification tokens; no per-user finance database files existed. Earlier verification links are invalid after this reset.
 - [x] W14 — Add terminal success/warning messages for valid and invalid email verification links without logging tokens or email addresses.
 - [ ] W15 — Rebuild/restart the running local server and confirm terminal feedback while consuming a fresh verification link.
+- [ ] W16 — Verify a newly generated verification URL uses the configured browser port after restarting the latest CLI binary.
+- [ ] W17 — Verify the latest server logs success and invalid/expired outcomes, and remains healthy after each request.
+- [x] W18 — Record that the post-reset local auth database has no accounts or verification tokens; re-registration must create a fresh account/link.
 
 Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown-unknown` Rust target. Run `walnut web` to start the local app (`http://127.0.0.1:8087`) and API (`127.0.0.1:3000`).
 
@@ -46,7 +52,9 @@ Latest web milestone checks:
 - `cargo test -p walnut-tui --lib web_cli_tests --offline` — passed: verifies `web` default ports and overrides.
 - `cargo test -p walnut-tui --lib web_runner_tests --offline` — passed: verification URL uses the configured browser port.
 - `cargo build -p walnut-tui --offline` — passed after correcting the local verification URL base.
-- The user-provided local verification token was accepted by `POST /api/verify-email` (HTTP 200); the account is verified.
+- `cargo build -p walnut-server --offline` — passed after adding verification outcome logging.
+- The latest server binary has not been restarted in the user's local terminal yet; runtime terminal-message and fresh-link checks remain pending under W15–W17.
+- The user-provided local verification token was accepted by `POST /api/verify-email` (HTTP 200); that test account was subsequently removed during the authorized reset below.
 - User-authorized test reset — deleted 4 local test accounts and 2 tokens; confirmed the auth database has no users/tokens and no per-user finance files exist.
 - `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API integration tests.
 - Latest verification logging change: `cargo test -p walnut-server --offline` — passed all 7 unit and 16 API tests.
@@ -66,6 +74,85 @@ Latest web milestone checks:
 - `cargo fmt --all -- --check` — reports extensive pre-existing formatting differences across the workspace; touched Rust files were formatted directly.
 - `git diff --check` — passed before the current uncommitted API coverage milestone.
 - Before web integration, the project status recorded 103 passing workspace tests and a clean Clippy run; that is historical baseline information, not a current post-integration result.
+
+## Detailed regression checklist: recent web runner and verification work
+
+This section separates checks that have evidence already from checks still needed. Do not mark a pending item complete based only on code inspection; retain assertions and fix implementation defects rather than weakening tests.
+
+### A. CLI arguments and runner lifecycle
+
+- [x] A1 — Parse `walnut web` with default browser/API ports (`8087`/`3000`).
+- [x] A2 — Parse explicit `--port` and `--api-port` overrides.
+- [x] A3 — Unit-test that the verification base URL uses the browser port, including a non-default port.
+- [x] A4 — Compile the `walnut` binary with the new `web` subcommand.
+- [x] A5 — Confirm `web` dispatch happens before local TUI database initialization.
+- [x] A6 — Start on alternate ports (`8188`/`3300`) and confirm the browser root serves successfully.
+- [x] A7 — Start on the documented ports (`8087`/`3000`) and confirm both listeners bind.
+- [ ] A8 — Test API port already occupied: report the startup failure clearly and do not silently attach to the unrelated service.
+- [ ] A9 — Test browser port already occupied: report the Trunk failure and shut down the API child.
+- [ ] A10 — Test API child exits before readiness: stop polling and return its status promptly.
+- [ ] A11 — Test API readiness timeout: terminate the child and return a useful timeout error.
+- [ ] A12 — Test missing `cargo`/`trunk` executable handling and verify already-started child processes are cleaned up.
+- [ ] A13 — Test Ctrl-C shutdown in a terminal: both child processes exit, both ports release, and a subsequent `walnut web` can start.
+- [ ] A14 — Test running the CLI from outside the repository working directory while resolving source paths from the compiled manifest path.
+
+### B. Cargo build and setup behavior
+
+- [x] B1 — Run `cargo build --workspace --offline`; confirm the native workspace and browser bundle both build.
+- [x] B2 — Run `cargo build -p walnut-tui --offline` after the verification URL change.
+- [x] B3 — Check `setup.sh` parses with `bash -n` after adding WASM/Trunk prerequisite checks.
+- [ ] B4 — Confirm changing a web source, stylesheet, or manifest causes the server build script to rebuild the browser bundle.
+- [ ] B5 — Confirm a release-profile root build invokes `trunk build --release`.
+- [ ] B6 — Confirm missing Trunk and missing WASM target fail with the documented actionable setup/build messages.
+- [ ] B7 — Exercise setup's install prompts on a clean Rust environment without assuming Homebrew, GNU tools, or a macOS-only path.
+
+### C. Proxy and registration path
+
+- [x] C1 — GET the browser root through Trunk and receive HTTP 200.
+- [x] C2 — GET `/healthz` from the API listener and receive HTTP 200.
+- [x] C3 — POST malformed/invalid email registration through the Trunk `/api/` proxy and receive Axum's structured `400 invalid_email`, not Trunk's 405.
+- [x] C4 — Confirm Trunk's `/api/` rewrite restores the `/api/` base path expected by Axum.
+- [ ] C5 — Submit a valid registration through the browser origin and assert the proxied API returns `201`.
+- [ ] C6 — Cover weak password, malformed JSON, duplicate registration, and valid registration responses through the same-origin proxy.
+- [ ] C7 — Verify verification and login requests retain `/api/...` paths through Trunk.
+- [ ] C8 — Verify `Set-Cookie` and subsequent authenticated requests work through the browser origin.
+- [ ] C9 — Verify a non-API unknown path uses the SPA fallback while unknown `/api/...` routes remain API errors.
+
+### D. Verification URL, browser state, and terminal feedback
+
+- [x] D1 — Submit a supplied one-time token to `POST /api/verify-email`; API returned HTTP 200 and confirmed the address.
+- [x] D2 — Verify the browser base URL helper selects port 8087 by default and honors custom browser ports.
+- [x] D3 — Add server success/warning logs that do not include the token or email address; server tests compile and pass with this handler.
+- [ ] D4 — Restart the latest local launcher and register a fresh account; confirm the logged URL uses `http://127.0.0.1:<browser-port>/verify?token=...`.
+- [ ] D5 — Open the fresh link in a browser and confirm it POSTs the token to `/api/verify-email`.
+- [ ] D6 — Confirm successful verification displays “Email confirmed. You can log in now.” while leaving the user on the login view.
+- [ ] D7 — Confirm verification does not create a login session automatically; successful login is a separate step.
+- [ ] D8 — Confirm a valid verification prints the success event to the server terminal and the server remains healthy/listening afterward.
+- [ ] D9 — Confirm an invalid token returns the structured `400 invalid_token` response, displays a visible browser message, logs a warning, and does not stop the server.
+- [ ] D10 — Confirm an expired token follows the same visible/error-log path as an invalid token.
+- [ ] D11 — Confirm reusing a consumed token is rejected and logged without exposing token contents.
+- [ ] D12 — Confirm the verification query parameter is read when the browser opens the app at `/verify?token=...` and does not require client-side navigation first.
+- [ ] D13 — Confirm custom browser port values are reflected both in Trunk's bind address and in verification links.
+
+### E. Local test-account reset
+
+- [x] E1 — With user authorization, delete the four local test accounts and two auth tokens in one SQLite transaction.
+- [x] E2 — Confirm no per-user finance database files existed before deletion.
+- [x] E3 — Confirm the auth database contains zero users and zero tokens after reset.
+- [ ] E4 — Register again with a previously used test email and confirm it is accepted after cleanup.
+- [ ] E5 — Confirm old pre-reset verification links remain invalid after re-registration and the new token works only once.
+- [ ] E6 — Confirm local account cleanup does not run from normal startup, `walnut web`, or setup without explicit user action.
+
+### F. Existing API and browser regression suites
+
+- [x] F1 — Run `cargo test -p walnut-server --offline`: 7 unit tests and 16 API tests passed after verification logging changes.
+- [x] F2 — Run `cargo test --offline` in `extras/walnut-web`: 8 browser-client tests passed for payloads, response decoding, 401 handling, and themes.
+- [x] F3 — Run CLI argument test for default and overridden `web` ports.
+- [x] F4 — Run CLI runner URL test for default and overridden browser ports.
+- [ ] F5 — Add browser automation for registration, verification success/error, login, and session restoration.
+- [ ] F6 — Add browser interaction tests for transaction create/edit/delete, confirmation cancel/confirm, validation recovery, and pagination/filter state.
+- [ ] F7 — Add keyboard/focus/announcement checks for auth and finance forms.
+- [ ] F8 — Re-run the complete workspace suite after isolating the six known TUI integration failures; preserve all behavior assertions.
 
 Useful commands:
 
@@ -217,6 +304,72 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 - [ ] 8.5 — Recheck privacy toggle behavior with persistence isolated and assert both state transitions.
 - [ ] 8.6 — Debug the transaction form submit/undo and base-currency header failures after configuration isolation.
 - [ ] 8.7 — Run the full workspace suite serially and in normal parallel mode; retain all behavior assertions.
+
+### 9. Add detailed tests as each remaining feature is implemented
+
+These are acceptance-test notes, not claims that the listed features already exist. Write API tests first, then browser tests; reuse shared core results as expected values where possible.
+
+#### Transfers and fees
+
+- [ ] 9.1.1 — Create a same-currency transfer and assert exactly two linked legs with equal/opposite amounts.
+- [ ] 9.1.2 — Create a cross-currency transfer and assert explicit source/destination currencies and conversion/rate behavior.
+- [ ] 9.1.3 — Include an optional fee and assert it is recorded once with the chosen fee category and correct expense sign.
+- [ ] 9.1.4 — Force the second leg or fee write to fail and assert the atomic operation leaves no partial rows.
+- [ ] 9.1.5 — Reject source equal to destination, missing/archived accounts, invalid amount, invalid date, and invalid category.
+- [ ] 9.1.6 — Verify one user's transfer cannot be listed, read, edited, or deleted by another user.
+- [ ] 9.1.7 — Reject one-sided transfer leg edits/deletes and verify the pair remains unchanged.
+- [ ] 9.1.8 — Browser test source/destination selection, fee toggle, validation errors, confirmation, and refreshed balances.
+
+#### Recurrence and subscription controls
+
+- [ ] 9.2.1 — Round-trip each supported schedule unit and interval through API DTOs.
+- [ ] 9.2.2 — Test month-end and leap-day dates against the shared recurrence implementation.
+- [ ] 9.2.3 — Materialize a due occurrence once; retry and assert no duplicate transaction.
+- [ ] 9.2.4 — Assert future occurrences are not created early and end-date boundaries are inclusive as specified.
+- [ ] 9.2.5 — Skip one occurrence without shifting later schedule dates.
+- [ ] 9.2.6 — Postpone one occurrence and verify original schedule semantics remain intact.
+- [ ] 9.2.7 — Reject malformed cadence, non-positive interval, invalid account/category, and cross-user recurrence IDs.
+- [ ] 9.2.8 — Browser test create/edit/list, materialize, skip, postpone, empty state, and error recovery.
+
+#### Budgets and goals
+
+- [ ] 9.3.1 — Test budget create/update/delete DTO validation, currency, date/period boundaries, and duplicate names if uniqueness is chosen.
+- [ ] 9.3.2 — Compare budget spend/progress/pace values with shared core calculations for empty, partial, exactly-at-limit, and over-limit periods.
+- [ ] 9.3.3 — Test category-scoped and account-scoped budgets across archived and active resources.
+- [ ] 9.3.4 — Test goal create/update/delete, target amount, deadline, contributions, remaining amount, and monthly-needed calculations.
+- [ ] 9.3.5 — Reject invalid amounts, dates, currencies, resource IDs, and cross-user reads/writes.
+- [ ] 9.3.6 — Browser test forms, progress rendering, completion state, validation, and deletion confirmation.
+
+#### Reports and analytics
+
+- [ ] 9.4.1 — Compare account balances and net worth endpoint values with `walnut-core` report functions for multiple currencies.
+- [ ] 9.4.2 — Compare category roll-ups, monthly totals, and cashflow across inclusive date boundaries.
+- [ ] 9.4.3 — Test forecast horizon boundaries, empty history, one-period history, and exact decimal/currency output.
+- [ ] 9.4.4 — Test runway with positive/zero/negative cashflow and insufficient history; define stable unavailable-result behavior.
+- [ ] 9.4.5 — Test subscription audit price changes, annualized totals, and false-positive boundaries against core.
+- [ ] 9.4.6 — Test anomaly thresholds and verify ordinary records are not reported as outliers.
+- [ ] 9.4.7 — Verify reports and analytics enforce user isolation and bounded date/query inputs.
+- [ ] 9.4.8 — Browser tests compare visible totals and charts with the API response and cover empty/error states.
+
+#### Import, export, settings, and rates
+
+- [ ] 9.5.1 — Preview valid CSV/JSON without mutating the database; assert counts, warnings, and normalized values.
+- [ ] 9.5.2 — Commit a valid import atomically and compare imported values with the preview.
+- [ ] 9.5.3 — Inject a bad row/write failure and assert no partial import is committed.
+- [ ] 9.5.4 — Test duplicate detection/handling explicitly before implementing import parity.
+- [ ] 9.5.5 — Test CSV escaping, commas, quotes, newlines, Unicode, large decimal values, and filtered exports.
+- [ ] 9.5.6 — Test settings persistence, invalid values, defaults, and behavior after reload without overwriting malformed config.
+- [ ] 9.5.7 — Test exchange-rate refresh success, stale/failure fallback, attribution, supported currencies, and no-network behavior.
+- [ ] 9.5.8 — Browser tests cover preview-before-commit, cancellation, export filters, settings reload, and rate refresh feedback.
+
+#### Production and deployment regressions
+
+- [ ] 9.6.1 — Test mail provider success/failure and ensure API responses do not disclose secrets or verification tokens.
+- [ ] 9.6.2 — Test login/registration throttling and origin/CSRF enforcement at the HTTP boundary.
+- [ ] 9.6.3 — Test session expiration, logout revocation, TOTP replay, recovery/rotation, and secret-at-rest handling.
+- [ ] 9.6.4 — Test migrations from the previous schema, interrupted migration recovery, and per-user database permissions.
+- [ ] 9.6.5 — Restore a backup into a clean directory and verify auth plus representative user finance data.
+- [ ] 9.6.6 — Exercise health checks, persistent-volume restart, and HTTPS cookie behavior through the chosen proxy.
 
 ## Known limitations
 

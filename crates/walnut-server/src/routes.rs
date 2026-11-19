@@ -454,6 +454,12 @@ async fn delete_transaction(
     CurrentUser(user): CurrentUser,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
+    if id <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_id",
+            "ID must be positive".into(),
+        ));
+    }
     blocking(&state, move |st| {
         let mut repo = st.user_repo(user.id)?;
         Ok(repo.delete_transaction(TransactionId(id))?)
@@ -1190,6 +1196,12 @@ async fn v1_get_transaction(
     CurrentUser(user): CurrentUser,
     Path(id): Path<i64>,
 ) -> Result<Json<V1Transaction>, ApiError> {
+    if id <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_id",
+            "ID must be positive".into(),
+        ));
+    }
     let tx = blocking(&state, move |st| {
         let repo = st.user_repo(user.id)?;
         Ok(v1_transaction(repo.transaction(TransactionId(id))?))

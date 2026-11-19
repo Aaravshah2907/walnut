@@ -1001,6 +1001,16 @@ async fn v1_account_category_updates_and_filter_errors_are_explicit() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(error["error"], "invalid_id");
+    for method in [Method::GET, Method::DELETE] {
+        let (status, error) = c.send(method, "/api/v1/transactions/0", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(error["error"], "invalid_id");
+    }
+    let (status, error) = c
+        .patch("/api/v1/transactions/0", json!({ "title": "Nope" }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["error"], "invalid_id");
 
     for query in [
         "account_id=0",

@@ -93,6 +93,7 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 - [x] 2.7 — Test maximum/over-maximum offset and pagination behavior when result count exactly equals the page size.
 - [x] 2.8 — Test user isolation for v1 transaction list, read, create, update, and delete routes.
 - [ ] 2.9 — Add a test for every stable API error code and status used by the first slice.
+- Progress on 2.9 — v1 transaction GET/PATCH/DELETE now consistently reject zero or negative IDs with `400 invalid_id`; the earlier v1 PATCH behavior is covered alongside the corrected GET/DELETE paths. Continue auditing the remaining account/category/transaction error codes.
 - [x] 2.10 — Run server tests and workspace all-target check after additions; both passed. Full workspace test run found six unrelated TUI integration failures; preserve and resolve them in a dedicated TUI test-isolation/fix pass.
 
 ### 3. Complete the browser authentication experience

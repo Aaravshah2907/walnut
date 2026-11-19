@@ -48,7 +48,7 @@ Latest web milestone checks:
 - `cargo test -p walnut-server --test api expired_verification_links_are_rejected --offline` — passed; advancing the controllable test clock beyond 24 hours returns `400 invalid_token` with the expected message.
 - `cargo test --offline` in `extras/walnut-web` — passed: 9 frontend tests, including URL-decoded verification-token extraction and the no-token case.
 - `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline` — passed after adding the platform-neutral query parser.
-- `walnut web --port 8188 --api-port 3300` with an isolated `/tmp` database — registration returned `201`; its email URL used `http://127.0.0.1:8188/verify?token=...`; the verification page returned `200`; valid verification returned `200` and logged success; invalid verification returned `400` and logged a warning; web and API health remained `200`. A separate expired-token run also returned `400 invalid_token`, logged the warning, and kept both services healthy. The isolated processes and databases were removed afterward. The existing user instance on ports 3000/8087 remained running.
+- `walnut web` with isolated `/tmp` data — registration returned `201` and generated verification links using the selected browser port. Valid, invalid, expired, and consumed-token-reuse links were opened in headless Chrome. The valid page displayed the success notice and login form; invalid, expired, and reused links displayed “This link is invalid or has expired”. Terminal outcomes matched, and API/web health stayed `200`. The fresh browser profile showed login rather than an authenticated dashboard after verification. All temporary profiles, accounts, and servers were removed; the original 3000/8087 instance remained running.
 - `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API tests, including validation of the published OpenAPI JSON document.
 - `cargo test --offline` in `extras/walnut-web` — passed: 3 frontend tests for v1 transaction serialization, server error parsing, and paginated transaction decoding.
 - Latest frontend regression suite: `cargo test --offline` in `extras/walnut-web` — passed: 6 tests, including account/category payload shape and 401 session-expiry handling.
@@ -130,18 +130,18 @@ This section separates checks that have evidence already from checks still neede
 - [x] D2 — Verify the browser base URL helper selects port 8087 by default and honors custom browser ports.
 - [x] D3 — Add server success/warning logs that do not include the token or email address; server tests compile and pass with this handler.
 - [x] D4 — Start the latest local launcher with isolated data and register a disposable account; the logged URL used `http://127.0.0.1:8188/verify?token=...`.
-- [ ] D5 — Open the fresh link in a browser and confirm it POSTs the token to `/api/verify-email`.
-- [ ] D6 — Confirm successful verification displays “Email confirmed. You can log in now.” while leaving the user on the login view.
-- [ ] D7 — Confirm verification does not create a login session automatically; successful login is a separate step.
+- [x] D5 — Open a fresh link in headless Chrome; the client submitted the token through same-origin `/api/verify-email` and the API logged success.
+- [x] D6 — Chrome displayed “Email confirmed. You can log in now.” and kept the user on the login view.
+- [x] D7 — After verification in a fresh browser profile, the login form remained visible; verification did not create a session.
 - [x] D8 — Confirm a valid verification prints the success event to the server terminal and both services remain healthy/listening afterward.
-- [ ] D9 — Confirm an invalid token returns the structured `400 invalid_token` response, displays a visible browser message, logs a warning, and does not stop the server.
+- [x] D9 — An invalid token returned structured `400 invalid_token`, Chrome displayed the error, the server logged a warning, and both services remained healthy.
 - [x] D10a — Add and run a server API regression test proving a token beyond the 24-hour expiry returns `400 invalid_token` with the expected message.
 - [x] D10b — Expire a disposable token, confirm the terminal warning and healthy listeners; this runtime check passed.
-- [ ] D10c — Confirm the expired-token message is visible in the browser UI.
+- [x] D10c — Chrome displayed the expired-token message; the server logged a warning and remained healthy.
 - Progress on D9 — The isolated runner returned the expected structured `400 invalid_token`, logged the warning, and remained healthy; browser-visible error rendering remains to be checked.
-- [ ] D11 — Confirm reusing a consumed token is rejected and logged without exposing token contents.
+- [x] D11 — Reopening a consumed token in Chrome displayed the invalid/expired message and logged a warning without exposing token contents.
 - [x] D12a — Add and pass native tests for URL-decoded token extraction from the initial query string and for a missing token.
-- [ ] D12b — In a browser, open `/verify?token=...` directly and confirm the mounted app submits it without prior client navigation.
+- [x] D12b — Open `/verify?token=...` directly in Chrome; the mounted app submitted it without prior client navigation.
 - [x] D13 — Confirm custom browser port 8188 is reflected both in Trunk's bind address and in verification links.
 
 ### E. Local test-account reset
@@ -208,7 +208,7 @@ cargo run -p walnut-tui --example screens -- book/gen/frames
 
 Build in this order. Each step establishes a usable, tested base for the next one. Checklists below retain their original IDs so existing notes and test references remain stable. Do not mark runtime or browser checks complete from code inspection alone.
 
-1. **Close the local-runner verification loop.** Runtime checks W12, W15, W16, and W17a pass. Remaining: browser UI checks D5–D7, D9, D10c, D11, and D12b. API expiry regression D10a, expired-token runtime W17b/D10b, and URL parser tests D12a pass.
+1. **Close the local-runner verification loop.** Runtime checks W12, W15, W16, and W17a pass. Verification URL, success/error notices, no-auto-login behavior, expiry, token reuse, and direct navigation checks D5–D7 and D9–D12b now pass in headless Chrome.
 2. **Make the test environment reliable.** Complete the isolated browser/API harness (9.7) and isolate/repair the existing TUI integration suite (8) without weakening assertions.
 3. **Finish the current browser foundation.** Complete visual/responsive/accessibility work (12), then auth and session UX (3).
 4. **Finish and verify existing browser finance workflows.** Complete the API behavior coverage (2) and browser workflow/interaction coverage (4), including transfer safety and recurrence controls.

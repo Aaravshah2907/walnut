@@ -46,8 +46,8 @@ Latest web milestone checks:
 
 - `cargo build --workspace --offline` — passed during the latest runner verification.
 - `cargo test -p walnut-server --test api expired_verification_links_are_rejected --offline` — passed; advancing the controllable test clock beyond 24 hours returns `400 invalid_token` with the expected message.
-- `cargo test --offline` in `extras/walnut-web` — passed: 9 frontend tests, including URL-decoded verification-token extraction and the no-token case.
-- `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline` — passed after adding the platform-neutral query parser.
+- `cargo test --offline` in `extras/walnut-web` — passed: 10 frontend tests, including URL-decoded verification-token extraction and sparse-chart geometry.
+- `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline` and `trunk build --offline` — passed after the responsive chart adjustment.
 - `walnut web` with isolated `/tmp` data — registration returned `201` and generated verification links using the selected browser port. Valid, invalid, expired, and consumed-token-reuse links were opened in headless Chrome. The valid page displayed the success notice and login form; invalid, expired, and reused links displayed “This link is invalid or has expired”. Terminal outcomes matched, and API/web health stayed `200`. The fresh browser profile showed login rather than an authenticated dashboard after verification. All temporary profiles, accounts, and servers were removed; the original 3000/8087 instance remained running.
 - `cargo test -p walnut-tui --test app_flow --offline` — passed: all 38 tests in normal parallel mode after isolating app config, settings persistence, and theme installation.
 - `cargo test -p walnut-server --test api --offline` — passed: all 18 API integration tests, including temp fixture path safety, cleanup, expiry, and OpenAPI coverage.
@@ -252,12 +252,14 @@ Commit and tag small milestones as implementation proceeds. The detailed section
 Keep the app visually consistent with Walnut's selected TUI theme while using web-appropriate navigation, responsive data presentation, and accessible interaction patterns.
 
 - [ ] 12.1 — Review the current login, registration, dashboard, transaction, account, and category screens; record concrete layout inconsistencies before changing shared styles.
+- Progress on 12.1 — Chrome device emulation at 375 CSS px reports no horizontal overflow on login/authenticated dashboard. Auth forms stack vertically. The authenticated toolbar wraps a long email over two lines; account/category and transaction detail/form states still need review.
 - [ ] 12.2 — Define reusable CSS tokens for spacing, typography, border radius, elevation, focus rings, and semantic colors alongside the existing theme palettes.
 - [ ] 12.3 — Build a responsive authenticated app shell with clear navigation between Dashboard, Transactions, Accounts, Categories, and Settings.
 - [ ] 12.4 — Use a readable transaction table on wide screens and a compact card/list layout on narrow screens without hiding date, amount, account, or status.
 - [ ] 12.5 — Group transaction search and filters into a clear desktop toolbar and a usable narrow-screen control panel; preserve filter state while paging.
 - [ ] 12.6 — Standardize form controls, help text, field-level errors, success notices, loading states, and destructive-action confirmation.
 - [ ] 12.7 — Improve dashboard hierarchy so balances, recent activity, and charts are scannable without competing for attention.
+- Progress on 12.7 — A single recent expense previously filled almost the entire chart width. Bars now use fixed slots and align recent records to the right; the focused geometry regression test passes. Broader dashboard hierarchy review remains open.
 - [ ] 12.8 — Ensure account/category hierarchy and edit actions remain understandable on touch-sized screens.
 - [ ] 12.9 — Validate contrast and semantic color meaning across every built-in theme; retain explicit text/icons for income, expense, pending, and error states.
 - [ ] 12.10 — Check the responsive layout on current Safari, Firefox, and Chromium-based browsers on macOS, Windows, and Linux.

@@ -42,5 +42,6 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 ul { list-style: none; margin: 0; padding: 0; }
 li { display: flex; justify-content: space-between; padding: .35rem 0; border-bottom: 1px solid color-mix(in srgb, var(--muted) 30%, transparent); }
 .neg { color: var(--bad); } .pos { color: var(--good); }
+.transaction-chart { display: block; width: 100%; max-width: 100%; height: auto; }
 svg .bar-neg { fill: var(--bad); } svg .bar-pos { fill: var(--good); } svg text { fill: var(--muted); font-size: 9px; }
 @media (max-width: 36rem) { main { padding: .75rem; } li { gap: .75rem; flex-direction: column; } }

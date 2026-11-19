@@ -608,22 +608,30 @@ fn Bars(txs: Vec<Tx>) -> impl IntoView {
         .collect();
     let max = values.iter().fold(1.0_f64, |m, v| m.max(v.abs()));
     let (w, h, mid) = (240.0, 90.0, 45.0);
-    let slot = w / values.len().max(1) as f64;
     let bars = values
         .iter()
         .enumerate()
         .map(|(i, v)| {
             let height = v.abs() / max * (mid - 4.0);
             let (y, class) = if *v < 0.0 { (mid, "bar-neg") } else { (mid - height, "bar-pos") };
-            view! { <rect class=class x=i as f64 * slot + 2.0 y=y width=slot - 4.0 height=height /> }
+            let (x, width) = chart_bar_geometry(w, values.len(), i);
+            view! { <rect class=class x=x y=y width=width height=height /> }
         })
         .collect_view();
     view! {
-        <svg viewBox=format!("0 0 {w} {h}") role="img" aria-label="Recent transactions: income above the line, spending below">
+        <svg class="transaction-chart" viewBox=format!("0 0 {w} {h}") role="img" aria-label="Recent transactions: income above the line, spending below">
             <line x1="0" x2=w y1=mid y2=mid stroke="currentColor" opacity="0.3" />
             {bars}
         </svg>
     }
+}
+
+fn chart_bar_geometry(chart_width: f64, value_count: usize, index: usize) -> (f64, f64) {
+    const SLOT_COUNT: usize = 12;
+    let slot_width = chart_width / SLOT_COUNT as f64;
+    let leading_empty_slots = SLOT_COUNT.saturating_sub(value_count.min(SLOT_COUNT));
+    let x = (leading_empty_slots + index) as f64 * slot_width + 2.0;
+    (x, slot_width - 4.0)
 }
 // ANCHOR_END: chart
 
@@ -1320,6 +1328,12 @@ mod tests {
             Some("one-time+token".into())
         );
         assert_eq!(verification_token_from_search("?source=email"), None);
+    }
+
+    #[test]
+    fn sparse_transaction_chart_keeps_bars_compact_and_recent_aligned_right() {
+        assert_eq!(chart_bar_geometry(240.0, 1, 0), (222.0, 16.0));
+        assert_eq!(chart_bar_geometry(240.0, 12, 11), (222.0, 16.0));
     }
 
     #[test]

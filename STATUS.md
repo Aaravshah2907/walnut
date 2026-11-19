@@ -19,6 +19,7 @@ Latest web milestone checks:
 
 - `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API tests, including validation of the published OpenAPI JSON document.
 - `cargo test --offline` in `extras/walnut-web` — passed: 3 frontend tests for v1 transaction serialization, server error parsing, and paginated transaction decoding.
+- Latest frontend regression suite: `cargo test --offline` in `extras/walnut-web` — passed: 4 tests, including 401 session-expiry handling.
 - `cargo check --target wasm32-unknown-unknown --offline` in `extras/walnut-web` — passed.
 - `trunk build --offline` in `extras/walnut-web` — passed; generated assets are ignored under `extras/walnut-web/dist`.
 - `cargo test -p walnut-core --features http --offline` — passed: 51 tests, including deterministic HTTP response parsing and status mapping.
@@ -105,7 +106,7 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 - [x] 3.2 — Add registration UI with browser password length constraints and server validation feedback.
 - [x] 3.3 — Read a verification token from the URL, submit it, and show success/error status.
 - [x] 3.4 — Restore an existing session by calling `/api/me` when the app starts.
-- [ ] 3.5 — Logout is implemented. Still handle a session expiring while the dashboard remains open by returning the user to login after any `401`.
+- [x] 3.5 — Implement logout and expired-session handling: a `401` from authenticated account/transaction requests returns the active app to the login view.
 - [x] 3.6 — Add TOTP setup, display the secret and `otpauth` URI, confirm enablement, and accept a login code.
 - [x] 3.7 — Parse the server's stable `{ error, message, fields? }` response envelope; cover it with a client test.
 - [ ] 3.8 — Add labels, visible empty/error states, and keyboard focus styles. Still add loading/disabled states and verify navigation in a browser.

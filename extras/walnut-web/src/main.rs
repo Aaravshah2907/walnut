@@ -69,6 +69,14 @@ async fn problem(resp: gloo_net::http::Response) -> String {
     }
 }
 
+fn request_problem_for_status(status: u16, message: String) -> String {
+    if status == 401 {
+        format!("session_expired:{message}")
+    } else {
+        message
+    }
+}
+
 async fn login(email: &str, password: &str, code: Option<&str>) -> Result<(), String> {
     let resp = Request::post("/api/login")
         .json(&Login {
@@ -83,7 +91,8 @@ async fn login(email: &str, password: &str, code: Option<&str>) -> Result<(), St
     if resp.ok() {
         Ok(())
     } else {
-        Err(problem(resp).await)
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
     }
 }
 
@@ -201,7 +210,8 @@ async fn accounts() -> Result<Vec<Account>, String> {
             .map(|p| p.data)
             .map_err(|e| e.to_string())
     } else {
-        Err(problem(resp).await)
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
     }
 }
 
@@ -216,7 +226,8 @@ async fn load_transactions() -> Result<Vec<Tx>, String> {
             .map(|p| p.data)
             .map_err(|e| e.to_string())
     } else {
-        Err(problem(resp).await)
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
     }
 }
 
@@ -379,6 +390,8 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
     let (totp_secret, set_totp_secret) = signal(None::<String>);
     let (totp_uri, set_totp_uri) = signal(None::<String>);
     let (totp_code, set_totp_code) = signal(String::new());
+    let expire_session = on_logout.clone();
+    let expire_on_create = on_logout.clone();
 
     let reload = move || {
         spawn_local(async move {
@@ -393,7 +406,13 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
                     set_error.set(None);
                     set_txs.set(list);
                 }
-                (Err(problem), _) | (_, Err(problem)) => set_error.set(Some(problem)),
+                (Err(problem), _) | (_, Err(problem)) => {
+                    if problem.starts_with("session_expired:") {
+                        expire_session.run(());
+                    } else {
+                        set_error.set(Some(problem));
+                    }
+                }
             }
         });
     };
@@ -412,6 +431,7 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
             .await
             {
                 Ok(()) => reload(),
+                Err(message) if message.starts_with("session_expired:") => expire_on_create.run(()),
                 Err(message) => set_error.set(Some(message)),
             }
         });
@@ -593,6 +613,18 @@ mod tests {
 
         let without_message: ApiProblem = serde_json::from_str(r#"{"error":"not_found"}"#).unwrap();
         assert_eq!(display_problem(without_message), "not_found");
+    }
+
+    #[test]
+    fn only_unauthorized_api_responses_trigger_session_expiry() {
+        assert_eq!(
+            request_problem_for_status(401, "Log in again".into()),
+            "session_expired:Log in again"
+        );
+        assert_eq!(
+            request_problem_for_status(422, "Check the submitted fields.".into()),
+            "Check the submitted fields."
+        );
     }
 
     #[test]

@@ -37,6 +37,14 @@ fn main() -> Result<()> {
 
     let cli = Cli::parse();
 
+    // The web command owns its API process and should not initialize the TUI's local ledger.
+    if let Some(Commands::Web(args)) = cli.command.as_ref() {
+        return walnut_tui::cli_handler::run_web(walnut_tui::cli::WebArgs {
+            port: args.port,
+            api_port: args.api_port,
+        });
+    }
+
     let mut cfg = AppConfig::load_or_default(cli.config.as_deref());
     let is_clean = cli.clean;
     // Do not seed demo content into an import target.

@@ -93,6 +93,44 @@ pub enum Commands {
 
     /// Manage recurring transaction schedules and subscriptions (list, add, edit, materialize)
     Recurring(RecurringArgs),
+
+    /// Run the browser application and its local API server
+    Web(WebArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct WebArgs {
+    /// Port for the browser development server
+    #[arg(long, default_value_t = 8087)]
+    pub port: u16,
+
+    /// Port for the local Walnut API server
+    #[arg(long, default_value_t = 3000)]
+    pub api_port: u16,
+}
+
+#[cfg(test)]
+mod web_cli_tests {
+    use super::{Cli, Commands};
+    use clap::Parser;
+
+    #[test]
+    fn web_command_has_loopback_dev_ports_and_allows_overrides() {
+        let defaults = Cli::try_parse_from(["walnut", "web"]).unwrap();
+        let Some(Commands::Web(defaults)) = defaults.command else {
+            panic!("web should parse as the web command");
+        };
+        assert_eq!((defaults.port, defaults.api_port), (8087, 3000));
+
+        let configured = Cli::try_parse_from([
+            "walnut", "web", "--port", "9090", "--api-port", "3100",
+        ])
+        .unwrap();
+        let Some(Commands::Web(configured)) = configured.command else {
+            panic!("web should parse as the web command");
+        };
+        assert_eq!((configured.port, configured.api_port), (9090, 3100));
+    }
 }
 
 #[derive(Debug, Args)]

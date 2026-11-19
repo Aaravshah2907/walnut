@@ -18,6 +18,8 @@ crates/
   walnut-tui/      Terminal UI (ratatui) & CLI (clap): interactive views, modal forms, 
                    system clipboard yanking, external $EDITOR integration, customizable themes, 
                    file runner, and shell completions
+  walnut-server/   Axum authentication and finance API used by the browser app
+extras/walnut-web/ Leptos browser client compiled to WebAssembly; isolated Cargo workspace
 themes/            17 standalone TOML theme definitions (Dark, Light, Kaladin-Sylphrena, Catppuccin, Nord, Dracula, etc.)
 book/gen/          Generated outputs and screen frames used by the companion book
 STATUS.md          Detailed implementation status across all features and modules
@@ -29,6 +31,31 @@ STATUS.md          Detailed implementation status across all features and module
 
 - **Rust 1.88+** (Edition 2024 recommended; verified with Rust 1.90+)
 - **C compiler** (`cc`, `clang`, or `gcc`) for SQLite compilation from source
+- **Trunk**, **wasm-bindgen-cli 0.2.130**, and the `wasm32-unknown-unknown` target for browser builds. `./setup.sh` checks for these and offers to install missing tools.
+
+The browser app is standards based HTML, CSS, and WebAssembly and runs in current desktop and mobile browsers across macOS, Windows, and Linux. macOS is only needed for building locally; users access the app through a browser.
+
+## Browser app
+
+From the repository root, run the complete local web instance:
+
+```bash
+cargo run -p walnut-tui -- web
+# or, after building/installing the walnut CLI from this checkout:
+walnut web
+```
+
+This starts the Walnut API on `127.0.0.1:3000` and the browser app on `http://127.0.0.1:8087`. Keep the terminal open while using it; `Ctrl-C` stops the local instance. To avoid port conflicts, set both ports:
+
+```bash
+cargo run -p walnut-tui -- web --port 8088 --api-port 3001
+```
+
+The launcher configures Trunk to proxy `/api/...` requests to the Axum server on the same origin. This is required for registration, login, and the HttpOnly session cookie. Running `trunk serve` by itself does not start the API or configure this proxy; an unproxied registration POST can return `405 Method Not Allowed` from the frontend dev server.
+
+Root `cargo build` and `cargo build --workspace` also compile the Leptos/WASM client through Trunk. Install the browser build prerequisites above before building. For a standalone optimized browser bundle, run `trunk build --release` in `extras/walnut-web`; deployment must serve those files and forward `/api` unchanged to the API server through the same origin. Registration emails use the development log mailer in the local server, so the verification URL is printed in its logs.
+
+The browser currently supports registration and verification, login/TOTP, session restore/logout, accounts and categories, and transaction create/edit/delete/search/pagination/details. Remaining original-project parity work is listed in [`STATUS.md`](STATUS.md), including transfer, recurrence, budget, goal, reporting, analytics, import/export, and settings workflows.
 
 ---
 
@@ -47,7 +74,7 @@ walnut setup
 
 The setup script walks through:
 1. **Toolchain check**: Verifies `cargo` and C compilers.
-2. **Test suite check**: Runs the 103-test workspace verification.
+2. **Build and test check**: Builds the native workspace and browser bundle, then runs the workspace tests.
 3. **Preferences**: Lets you choose a color theme, base currency, number format (`1,234.56`, `1.234,56`, `1,23,456.78`), and date format.
 4. **Database Mode**:
    - `Clean / Fresh`: Real personal database (`walnut.db`) pre-seeded with starter categories and zero accounts/transactions.

@@ -4,7 +4,7 @@ This is the Leptos 0.8 client, kept in a nested workspace so its WebAssembly dep
 
 ## Build
 
-Install the WebAssembly target and matching tools:
+Install the WebAssembly target and matching tools (the root `./setup.sh` checks these prerequisites):
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -12,7 +12,9 @@ cargo install trunk --locked
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 ```
 
-From this directory, build with `trunk build --release` or run the development server with `trunk serve`. Configure the reverse proxy to serve this app and forward `/api` to the Walnut server on the same origin so the HttpOnly session cookie is sent with API calls.
+From the repository root, `cargo build` builds this browser bundle as well as the native workspace. For a standalone optimized bundle, run `trunk build --release` from this directory.
+
+For local development, run `cargo run -p walnut-tui -- web` from the repository root. It starts the Walnut API and a Trunk dev server with `/api` forwarding configured. Running `trunk serve` directly does not start the API or install the proxy, so auth requests can fail with 405. For deployments, serve the generated bundle and forward `/api` unchanged to the Walnut server on the same origin so HttpOnly session cookies are sent with API calls.
 
 The app restores sessions through `/api/me`, supports registration and email verification links, login with optional TOTP, logout, and TOTP setup/enable. It also supports account and category management, transaction create/edit/delete, text search, paginated listing, and transaction details through `/api/v1`. A same-origin reverse proxy is required so browser cookie and API requests share the deployment origin.
 

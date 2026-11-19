@@ -1,139 +1,85 @@
-# Walnut Codebase Review and Web Integration Plan
+# Walnut Codebase Comparison and Integration Plan
 
 Date: 2026-11-19  
-Repositories reviewed:
+Canonical project: `/Users/aaravshah2975/walnut`
+Reference snapshot: `/Users/aaravshah2975/Downloads/walnut-project-updated`
 
-- Original: `/Users/aaravshah2975/walnut`
-- Updated snapshot: `/Users/aaravshah2975/Downloads/walnut-project-updated`
-- Original reference tag: `walnut-pre-web-integration-2026-11-19` → `119c90bc2b99d5bf7fbb0c1c21949ac0b3282b7c`
+## Current assessment
 
-## Executive summary
+The original repository remains the canonical product and domain model. The downloaded snapshot is a source reference, not a replacement: its server and Leptos client have been selectively integrated while the original core, CLI/TUI, and storage work remain intact. The browser app is in `extras/walnut-web` as a nested Cargo workspace; the Axum API is `crates/walnut-server` and reuses `walnut-core` and `walnut-sqlite`.
 
-The original project is the stronger runtime baseline. It contains newer core, CLI, TUI, storage, and analytics work. The updated snapshot contributes a separate Axum API, a small Leptos browser client, deployment scaffolding, and Rust book materials. It should be treated as a source of selected additions, not as a replacement tree.
+The latest committed browser milestone is `47e28a2` (`walnut-web-transactions-themes-2026-11-19`), which added account/category management, transaction list/search/pagination/details/create/edit/delete, and TUI-aligned browser themes. The current integration adds `walnut web`, automatic browser asset compilation from root `cargo build`, and a Trunk proxy that forwards browser auth requests to Axum with the API path restored.
 
-The most important correction to the earlier planning is that the original financial analytics roadmap is already substantially implemented in code: `forecast.rs`, `runway.rs`, and `anomaly.rs` are exported from `walnut-core`; the CLI has analytics commands; and the dashboard/reports expose a forecast mode. The original `STATUS.md` and `ANALYTICS_PLAN.md` are stale about this work and should be reconciled before planning implementation from scratch.
+## Capability comparison
 
-The main product gap is now web parity: the server API and browser UI expose only a small subset of the original’s existing financial model and workflows. Build web parity by reusing `walnut-core` and repository behavior while keeping the web crate and browser app isolated from TUI implementation details.
+| Area | Original project | Updated snapshot contribution | Current integrated state |
+|---|---|---|---|
+| Domain and storage | Rich core, SQLite/Diesel repositories, exact money, validation, recurrence, budgets, goals, analytics, import/export | Changes to shared files are older/divergent | Original remains canonical; API uses core and SQLite |
+| CLI/TUI | Extensive commands and eight TUI areas, themes, transfers, settings, analytics | Separate server/web tooling | Preserved; `walnut web` starts the local web and API processes |
+| Web API | No initial API | Axum auth and financial endpoints | Auth lifecycle and account/category/transaction v1 endpoints are integrated |
+| Browser client | No initial browser app | Leptos WASM auth and simple ledger | Leptos app includes auth/TOTP, account/category workflows, transaction CRUD/search/paging, themes |
+| Deployment/learning | Existing book and project-specific workflows | Docker/Caddy/backup drafts, SQLx example, additional Rust notes | Deployment hardening and selected teaching assets remain separate follow-up work |
 
-## Repository and snapshot comparison
+## What the 405 meant
 
-The original working tree is at commit `119c90b` (`feat(import): make Cashew import atomic and previewable`). Its `git status --short` was clean when reviewed. The Downloads snapshot does not contain a `.git` repository, so it cannot be compared by commit ancestry; comparison here is by files and implementation surfaces.
+The browser calls `POST /api/register`; the Axum router implements that method and path. Running `trunk serve` directly serves the frontend but, without a backend proxy, the request is sent to Trunk itself and receives `405 Method Not Allowed`. The supported local entry point is `walnut web`, which starts the API and serves Trunk with `/api` proxied to the API. Production deployments must provide the same-origin `/api` proxy. See [`WEB_API_CONTRACT.md`](WEB_API_CONTRACT.md).
 
-The updated snapshot has additional files for:
+## Existing original-project capabilities that still need web support
 
-- `crates/walnut-server`: Axum API, password/session/token handling, email verification abstraction, TOTP, per-user SQLite files, and API tests.
-- `extras/leptos-ui`: a Leptos/WASM browser application with login and a small transaction dashboard.
-- `deploy`: Dockerfile, Compose, Caddy, and backup script.
-- `book/rustnotes`: Volumes 7 and 8 learning chapters and a book builder.
-- Introductory examples and TUI render snapshots.
+These should be implemented by adding API DTOs/routes over existing core behavior, followed by browser flows. Do not duplicate financial calculations or replace existing core/TUI code.
 
-It also has many changed shared files. Those changes are not safe to copy over the original: the original has newer functionality in its model, repository, transaction workflows, CLI, TUI, and themes. For example, the original repository includes atomic transaction batch insertion, richer recurring behavior, and newer import behavior.
+1. **Transfers and fees** — atomic paired transfer operation using the repository batch behavior; represent optional fee/category, and reject one-sided edits.
+2. **Recurring transactions** — create/edit/list schedules, materialize occurrences, skip/postpone, and subscription controls.
+3. **Budgets and goals** — CRUD plus progress calculations and status views.
+4. **Reports and analytics** — balances, net worth, category spending, cashflow, forecast, runway, subscription audit, anomalies. Call shared report/analytics code.
+5. **Import/export** — CSV/JSON export and import preview, validation report, and atomic commit compatible with current CLI behavior.
+6. **Settings and rates** — base currency, date/number preferences, privacy settings, and exchange-rate display/refresh with attribution.
+7. **Complete transaction parity** — structured filters, richer kinds/statuses and recurrence-aware controls, loading/error/retry states, accessibility and browser interaction coverage.
 
-## Current feature inventory
+The original analytics are already implemented in core/CLI/TUI. This is a web exposure and parity task, not a new analytics-engine task. Destructive account/category deletion needs preview and reassignment semantics before it is added; current account archival and category preservation are safer.
 
-### Original project: established capabilities
+## Next steps, ordered to limit conflicts
 
-- Shared domain core for currencies, exact money, exchange rates, transactions, accounts, categories, recurring schedules, budgets, goals, settings, reports, validation, and repositories.
-- SQLite and Diesel storage backends, with a shared repository contract and conformance coverage.
-- CLI workflows for accounts, categories, budgets, goals, transfers, recurring transactions, import/export, backup, search, database checks, themes, settings, and shell completions.
-- Eight TUI areas: dashboard, transactions, budgets, goals, accounts, categories, reports, and settings. Includes account/category management, privacy mode, file themes, transfer fees, and interactive settings.
-- Financial analytics implementation exists in `walnut-core` and CLI/TUI code: velocity, forecast trajectories, safe-to-spend, runway/burn rate, subscription auditing, anomaly detection, and forecast display.
+### A. Local web workflow — implemented and verified
 
-### Updated snapshot: web capabilities
+- `walnut web` starts both processes, serves the browser, and proxies registration to Axum. Trunk strips `/api/`, so its backend base path restores `/api/` for Axum's route table.
+- The end-to-end registration probe now returns Axum's `400 invalid_email`, instead of the earlier frontend-server 405.
+- Root `cargo build --workspace` compiles `extras/walnut-web`; setup and README list Trunk and WASM prerequisites.
+- The CLI dispatches before TUI storage initialization and defaults to loopback ports.
 
-- API routes cover health, registration, email verification, login/logout, current-user lookup, TOTP setup/enable, transaction list/create/delete, and account listing.
-- Server uses `walnut-core` validation and `walnut-sqlite` persistence. Blocking SQLite/password work is dispatched via `spawn_blocking`.
-- The Leptos browser UI provides login, recent transactions, a basic expense form, and a simple SVG cashflow visualization.
-- Deployment files and separate SQLx/Leptos projects provide useful starting points, but are not integrated into the root workspace.
+### B. Close the current browser workflow slice
 
-### Web parity gaps relative to the original
+- Add transaction filters (account, category, dates, kind, flow, status), loading/retry states, and pagination-preserving filter behavior.
+- Add browser-level tests for auth, validation, create/edit/delete and keyboard/accessibility behavior.
+- Finish the server stable-error-code audit and reconcile OpenAPI examples with actual handler semantics.
 
-The browser/API do not yet expose the original’s full transaction model or operations: income selection, edits, transfers and fees, richer filters, recurring schedules and materialization, category selection workflows, import/export, and undo. Account API currently lists balances but does not provide account CRUD or archive management. There are no category, budget, goal, reports, settings, rates, theme, or analytics endpoints/screens. The browser client also does not yet implement registration/verification, current-user/session restoration, logout, or TOTP setup flows, despite server support for most of those APIs.
+### C. Add missing original features in dependency order
 
-## Findings and recommendations
+- Transfers first, because recurring transactions and reports depend on correct movement semantics.
+- Recurring schedules and occurrence operations.
+- Budgets/goals and progress views.
+- Reports and analytics via shared core functions.
+- Import/export and settings/rates after API contracts stabilize.
 
-### 1. Keep the original as the canonical domain and storage baseline
+For each feature: document DTO semantics, add API tests, implement browser UI, add client tests, then update status and contract docs. Preserve original repository interfaces and current API compatibility routes.
 
-Do not copy the updated versions of shared core/TUI/storage files over the original. Add the server as a new crate, adapt it to current APIs, and depend on the original `walnut-core` and `walnut-sqlite`. The original workspace uses `members = ["crates/*"]`, so a server crate placed there joins automatically; verify its manifest/lints and dependency resolution before adding substantial functionality.
+### D. Harden operations before public deployment
 
-The original `Repository` already provides most CRUD and query operations needed for API parity. Prefer adding missing core abstractions only when an actual feature needs them, and keep API request/response DTOs in the server layer rather than exposing database records directly.
+- Replace development `LogMailer` with a configured delivery adapter; protect TOTP secrets at rest.
+- Define origin/CSRF controls, authentication throttling, secret handling, session revocation, database permissions/migrations, and backup restore.
+- Align Docker/Caddy/backup files with current server configuration and verify persistent storage and restore behavior.
 
-### 2. Stabilize an explicit, versioned web API contract
+## Guardrails
 
-Before implementing screens, define DTOs and semantics for amounts, currencies, dates, transaction kinds/status, filters, pagination, and errors. The current web DTO is intentionally narrow: transaction responses omit fields present in the core model (account, note, kind, status, recurrence, tags, goal, and rate), and the create request selects the first account implicitly. This prevents the web client from using the model correctly and makes later expansion harder.
+- Keep `walnut-core`, SQLite/Diesel semantics, and the current TUI as the source of domain truth.
+- Keep the Leptos client isolated as a nested workspace; do not copy divergent snapshot versions of shared core/TUI files.
+- Preserve exact decimal money and authenticated-user scoping in every API operation.
+- Do not expose account/category deletion until its data consequences are explicit and tested.
+- Preserve failing tests and fix the implementation/test isolation rather than weakening assertions. The current full workspace run previously showed six TUI integration failures, four involving sandbox home-directory writes and two involving persisted configuration; these are tracked in `STATUS.md`.
 
-Use explicit account/category identifiers in create/update requests, return enough data for the UI to render and edit records, and add pagination/filter parameters that map to `TxFilter`. Maintain stable machine-readable error codes. Avoid encoding money as binary floating-point in the browser; retain decimal strings and currency codes.
+## Reference points
 
-### 3. Complete authentication lifecycle before broad data features
-
-The server has a useful auth foundation and tests for verification, session expiry, TOTP replay prevention, and user database separation. The browser does not yet complete registration/verification or session restoration and logout. Add those flows and an authenticated app shell before building protected feature pages.
-
-Review production configuration as part of this milestone. The current executable uses `LogMailer`, which logs verification links instead of delivering mail; that is suitable for development only. TOTP secrets are stored in the auth database and should be protected at rest before production use. Add operational controls for rate limiting, origin/CSRF policy, secret management, session cleanup, and deployment configuration. Keep secure cookies enabled behind HTTPS.
-
-### 4. Treat account separation and database lifecycle as core server concerns
-
-The server uses one authentication database and a `user-{id}.db` file per account, which is a straightforward isolation model for an early deployment. Define file permissions, backup/restore behavior, migrations, cleanup, and failure recovery for both the auth DB and user DBs. Ensure every financial handler obtains its repository only from the authenticated user identity and test cross-user access at the API boundary.
-
-### 5. Make analytics a parity and documentation task, not a new core build
-
-The analytics core and original CLI/TUI already exist. First reconcile `STATUS.md` and `ANALYTICS_PLAN.md` with the code. Then expose shared analytics outputs through read-only API endpoints and browser views. Reuse the same converter, report functions, forecast, runway, and anomaly functions; do not reimplement financial formulas in Leptos.
-
-### 6. Keep independent experiments and teaching assets isolated
-
-Retain Leptos as its own workspace while it targets WASM. Keep the SQLx demo isolated because the updated notes identify an SQLite native-link conflict with rusqlite. Bring in the book sources independently from runtime crates. Treat Docker/Caddy/backup assets as drafts until paths, production mail, TLS, health checks, persistent volumes, and backup restore procedures are aligned with the integrated server.
-
-## Suggested staged implementation
-
-### Stage 0 — Make the baseline reviewable
-
-- Keep the new tag as the rollback/reference point.
-- Update `STATUS.md` and `ANALYTICS_PLAN.md` to reflect analytics already implemented.
-- Add an integration checklist of original behaviors that must remain available.
-- Record API DTO conventions and supported client/server versions.
-
-### Stage 1 — Integrate the server skeleton
-
-- Add `crates/walnut-server` from the updated snapshot as a separate crate.
-- Adapt imports and interfaces to the original workspace and current core APIs; do not copy shared crates.
-- Run the server health route and API tests against the original workspace dependency graph.
-- Confirm the user repository is always derived from the authenticated principal.
-
-### Stage 2 — Finish auth UX and production boundaries
-
-- Implement browser registration, email verification, `/api/me` session restoration, logout, and TOTP setup/enable/disable flows.
-- Add a real mailer adapter behind the existing `Mailer` trait; keep log delivery for local development.
-- Decide and document CSRF/origin protections, rate limits, cookie policy, TOTP secret protection, and backup/restore behavior.
-
-### Stage 3 — Build foundational web financial management
-
-- Add account and category list/create/edit/archive/delete flows with validation and safe deletion behavior.
-- Expand transaction list/create/update/delete to cover original transaction fields, account/category choice, kinds/status, notes/tags, and filtering.
-- Add transfer creation as an atomic paired transaction operation, including optional fee support.
-- Match original import/export semantics where appropriate, including preview and atomic import behavior.
-
-### Stage 4 — Bring original planning features to web
-
-- Add recurring/subscription management and occurrence materialization/skip/postpone controls.
-- Add budgets and goals, including progress and relevant settings.
-- Add reports, exchange rates, net worth, and analytics endpoints for forecast, runway, subscription audit, and anomalies.
-- Build corresponding browser pages using shared core calculations and stable API DTOs.
-
-### Stage 5 — Hardening, deployment, and learning content
-
-- Align deployment files with integrated config and persistent storage; document HTTPS, environment variables, mail setup, backup, and restore.
-- Validate operational readiness before public deployment, including migration behavior and user-data isolation.
-- Add Rust notes and selected examples without coupling them to runtime builds.
-- Use snapshots as supplemental UI evidence after adapting expected output to the original UI.
-
-## Review checklist for each stage
-
-- Original TUI/CLI workflows and repository behavior remain available.
-- API handlers use shared validation and domain calculations.
-- Each user can access only their own data; list, create, update, delete, search, and analytics paths follow the same authorization rule.
-- Money stays exact and currency-aware end to end.
-- Database and mail failures return stable client errors without leaking internal details.
-- Documentation reflects implemented behavior rather than the older snapshot’s status.
-
-## Scope and caveats
-
-This report is a source-level comparison and integration review, not a production security audit or a claim that either repository currently passes a fresh build. The Downloads folder has no Git metadata, and the codebase status documents disagree with observed implementation: analytics are present in the original source despite being marked pending in its roadmap. Re-run the project’s normal verification commands when implementation begins, as required by the project workflow.
+- Current implementation tracker and verification record: [`STATUS.md`](STATUS.md).
+- API and local development contract: [`WEB_API_CONTRACT.md`](WEB_API_CONTRACT.md).
+- Latest committed browser checkpoint: `47e28a2` / `walnut-web-transactions-themes-2026-11-19`.
+- The snapshot has no Git metadata, so comparison is by source files and implementation surfaces rather than commit history.

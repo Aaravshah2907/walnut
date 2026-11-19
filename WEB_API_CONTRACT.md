@@ -1,7 +1,7 @@
 # Walnut Web API Contract Proposal
 
-Status: **Partially implemented**
-Scope: first web parity slice (accounts, categories, transactions); authentication routes from the updated snapshot are documented as existing behavior, not re-specified here.
+Status: **First browser slice implemented; further original-project parity remains planned**
+Scope: browser authentication and first financial slice (accounts, categories, transactions), including the local development serving/proxy contract.
 
 ## Contract goals
 
@@ -22,6 +22,14 @@ Scope: first web parity slice (accounts, categories, transactions); authenticati
 - Enum values use `snake_case` strings. Unknown enum values are rejected with a field validation error.
 - Money amounts are decimal strings (for example `"-12.34"`) paired with an ISO currency code (for example `"USD"`). Never serialize monetary values as JSON floating-point numbers. Server parses and validates using `Money` and `validate_transaction`.
 - Collection endpoints return `{ "data": [...], "page": { ... } }`; a future incompatible shape requires a new API version.
+
+## Authentication and local development
+
+- `POST /api/register` is the browser registration endpoint. Registration returns verification instructions; the local development mailer logs the verification link. Registration does not authenticate the browser until the user verifies the address and logs in.
+- The Axum server exposes `POST /api/register`. A browser `405 Method Not Allowed` indicates the request reached a static/dev web server or proxy that is not forwarding POST requests to the API. Serve the browser and API through one origin and forward `/api` unchanged.
+- From the repository root, `walnut web` runs the API on `127.0.0.1:3000` and Trunk on `127.0.0.1:8087`. Override the ports with `walnut web --api-port <port> --port <port>`. Trunk strips the incoming `/api/` prefix before forwarding; the configured API base path restores it, so `/api/register` reaches Axum as `/api/register` and session cookies remain same-origin.
+- Root `cargo build` also runs `trunk build` for `extras/walnut-web`. Contributors need Trunk and the `wasm32-unknown-unknown` target installed. The browser app remains a nested Cargo workspace so WASM dependencies stay separate from the native workspace dependency graph.
+- The local server uses `LogMailer`; its verification link appears in server logs. Production mail delivery remains pending.
 
 ## Standard error shape
 

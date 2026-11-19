@@ -2,7 +2,11 @@
 
 use std::fs;
 use std::io::{self, IsTerminal};
+use std::net::TcpStream;
+use std::process::{Child, Command, Stdio};
 use std::str::FromStr;
+use std::thread;
+use std::time::{Duration, Instant};
 use chrono::Local;
 use clap::CommandFactory;
 use color_eyre::Result;
@@ -49,6 +53,97 @@ pub fn handle_command(
         Commands::Theme(args) => handle_theme(cfg, config_path, args),
         Commands::Settings(args) => handle_settings(repo, cfg, config_path, args),
         Commands::Recurring(args) => handle_recurring(repo.as_mut(), args),
+        Commands::Web(_) => Err(color_eyre::eyre::eyre!(
+            "The web command must be dispatched before local finance storage is opened."
+        )),
+    }
+}
+
+/// Start the API and Trunk dev server as a coordinated local web instance.
+pub fn run_web(args: WebArgs) -> Result<()> {
+    let tui_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = tui_dir.join("../..").canonicalize()?;
+    let web_dir = root.join("extras/walnut-web");
+    if !web_dir.join("index.html").exists() {
+        return Err(color_eyre::eyre::eyre!(
+            "Could not find the Walnut web app at {}",
+            web_dir.display()
+        ));
+    }
+
+    let api_addr = format!("127.0.0.1:{}", args.api_port);
+    let mut api = Command::new("cargo")
+        .args(["run", "-p", "walnut-server"])
+        .current_dir(&root)
+        .env("WALNUT_ADDR", &api_addr)
+        .env("WALNUT_BASE_URL", format!("http://{api_addr}"))
+        .stdin(Stdio::null())
+        .spawn()
+        .map_err(|e| color_eyre::eyre::eyre!("Could not start walnut-server using cargo: {e}"))?;
+
+    if let Err(error) = wait_for_api(&mut api, args.api_port) {
+        let _ = api.kill();
+        let _ = api.wait();
+        return Err(error);
+    }
+
+    println!("Walnut API is running on http://{api_addr}");
+    println!(
+        "Starting the web app at http://127.0.0.1:{} (press Ctrl-C to stop)",
+        args.port
+    );
+    let mut web = match Command::new("trunk")
+        .args([
+            "serve",
+            "--address",
+            "127.0.0.1",
+            "--port",
+            &args.port.to_string(),
+            "--proxy-backend",
+            &format!("http://{api_addr}/api/"),
+            "--proxy-rewrite",
+            "/api/",
+        ])
+        .current_dir(&web_dir)
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => {
+            let _ = api.kill();
+            let _ = api.wait();
+            return Err(color_eyre::eyre::eyre!(
+                "Could not start Trunk. Install it with `cargo install trunk --locked`: {error}"
+            ));
+        }
+    };
+
+    let web_result = web.wait();
+    let _ = api.kill();
+    let _ = api.wait();
+    let status = web_result?;
+    if !status.success() {
+        return Err(color_eyre::eyre::eyre!("Trunk exited with {status}"));
+    }
+    Ok(())
+}
+
+fn wait_for_api(api: &mut Child, port: u16) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(status) = api.try_wait()? {
+            return Err(color_eyre::eyre::eyre!(
+                "walnut-server exited before becoming ready ({status})"
+            ));
+        }
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(color_eyre::eyre::eyre!(
+                "Timed out waiting for walnut-server on 127.0.0.1:{port}"
+            ));
+        }
+        thread::sleep(Duration::from_millis(100));
     }
 }
 

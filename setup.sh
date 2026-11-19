@@ -14,13 +14,52 @@ echo "A multi-currency expense tracker built in Rust."
 echo ""
 
 # 1. Check prerequisites
-echo -e "${BOLD}[1/4] Checking prerequisites...${RESET}"
+echo -e "${BOLD}[1/6] Checking prerequisites...${RESET}"
 if ! command -v cargo &> /dev/null; then
     echo -e "${RED}Error: Cargo is not installed. Please install Rust 1.88+ via https://rustup.rs${RESET}"
     exit 1
 fi
 RUST_VER=$(cargo --version)
 echo -e "${GREEN}✓ Found Cargo: ${RUST_VER}${RESET}"
+
+# The root Cargo build also compiles the browser app through Trunk.
+if ! command -v rustup &> /dev/null; then
+    echo -e "${RED}Error: rustup is required to install the wasm32-unknown-unknown target. Install Rust via https://rustup.rs${RESET}"
+    exit 1
+fi
+if ! rustup target list --installed | grep -qx 'wasm32-unknown-unknown'; then
+    echo -e "${YELLOW}The browser build needs the wasm32-unknown-unknown target.${RESET}"
+    read -rp "Install the target now? [Y/n]: " INSTALL_WASM_TARGET
+    if [[ ! "$INSTALL_WASM_TARGET" =~ ^[Nn]$ ]]; then
+        rustup target add wasm32-unknown-unknown
+    else
+        echo -e "${RED}Cannot continue: cargo build now includes the browser app.${RESET}"
+        exit 1
+    fi
+fi
+if ! command -v trunk &> /dev/null; then
+    echo -e "${YELLOW}Trunk is required to build and serve the browser app.${RESET}"
+    read -rp "Install Trunk with Cargo now? [Y/n]: " INSTALL_TRUNK
+    if [[ ! "$INSTALL_TRUNK" =~ ^[Nn]$ ]]; then
+        cargo install trunk --locked
+        export PATH="$HOME/.cargo/bin:$PATH"
+    else
+        echo -e "${RED}Cannot continue: cargo build now includes the browser app.${RESET}"
+        exit 1
+    fi
+fi
+if ! command -v wasm-bindgen &> /dev/null || ! wasm-bindgen --version | grep -q '0.2.130'; then
+    echo -e "${YELLOW}The matching wasm-bindgen CLI is required by the browser build.${RESET}"
+    read -rp "Install wasm-bindgen-cli 0.2.130 now? [Y/n]: " INSTALL_WASM_BINDGEN
+    if [[ ! "$INSTALL_WASM_BINDGEN" =~ ^[Nn]$ ]]; then
+        cargo install wasm-bindgen-cli --version 0.2.130 --locked --force
+        export PATH="$HOME/.cargo/bin:$PATH"
+    else
+        echo -e "${RED}Cannot continue: the browser build needs wasm-bindgen-cli 0.2.130.${RESET}"
+        exit 1
+    fi
+fi
+echo -e "${GREEN}✓ Browser build prerequisites are available.${RESET}"
 
 if ! command -v cc &> /dev/null && ! command -v gcc &> /dev/null && ! command -v clang &> /dev/null; then
     echo -e "${YELLOW}Warning: C compiler not found. SQLite compilation might require Xcode Command Line Tools or build-essential.${RESET}"
@@ -30,13 +69,14 @@ fi
 
 # 2. Build binaries and test
 echo ""
-echo -e "${BOLD}[2/5] Verifying build & test suite...${RESET}"
+echo -e "${BOLD}[2/6] Building native and browser apps, then running the workspace suite...${RESET}"
+cargo build --workspace
 cargo test --workspace --quiet
-echo -e "${GREEN}✓ All workspace unit and integration tests passing.${RESET}"
+echo -e "${GREEN}✓ Workspace build and test commands completed successfully.${RESET}"
 
 # 3. Preferences Configuration
 echo ""
-echo -e "${BOLD}[3/5] User Preferences & Customization:${RESET}"
+echo -e "${BOLD}[3/6] User Preferences & Customization:${RESET}"
 read -rp "Would you like to configure your preferences now (currency, theme, formatting)? [y/N]: " CONFIGURE_PREFS
 if [[ "$CONFIGURE_PREFS" =~ ^[Yy]$ ]]; then
     echo ""

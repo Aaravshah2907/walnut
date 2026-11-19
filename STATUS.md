@@ -6,12 +6,27 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 
 ## Current baseline
 
-- Resume baseline for this work: `a319746` — `test(web): reconcile contract and expand regression coverage`.
+- Current baseline before the web runner/build integration: `47e28a2` — `feat(web): add transaction workflows and TUI themes` (`walnut-web-transactions-themes-2026-11-19`).
 - Starting tagged checkpoint for the browser integration: `d4060c4` — `docs(server): publish v1 OpenAPI schema` (`walnut-web-v1-openapi-2026-11-19`).
 - Pre-integration reference: `walnut-pre-web-integration-2026-11-19` → `119c90bc2b99d5bf7fbb0c1c21949ac0b3282b7c`.
 - The downloaded comparison project is a divergent source snapshot without Git metadata. It is not a replacement for this repository's newer core/TUI work.
 - Detailed codebase review: [`CODEBASE_COMPARISON_REPORT.md`](CODEBASE_COMPARISON_REPORT.md).
-- Web API contract: [`WEB_API_CONTRACT.md`](WEB_API_CONTRACT.md). It is partially implemented and has several details to reconcile with the actual handlers.
+- Web API contract: [`WEB_API_CONTRACT.md`](WEB_API_CONTRACT.md). The financial v1 routes and DTO semantics are implemented for the current account/category/transaction slice; further original-project workflows remain planned.
+
+## Current task: integrated local web runner and build
+
+- [x] W1 — Trace browser registration request and confirm the API has `POST /api/register`.
+- [x] W2 — Identify the 405 cause: direct `trunk serve` has no API proxy, so it handles `/api/register` itself.
+- [x] W3 — Add `walnut web` CLI command with configurable browser/API ports; it starts the API and proxies `/api` through Trunk.
+- [x] W4 — Dispatch the web command before initializing the local TUI ledger.
+- [x] W5 — Make workspace `cargo build` invoke Trunk to compile the browser app from `extras/walnut-web`.
+- [x] W6 — Add CLI argument coverage for default and overridden web ports.
+- [x] W7 — Verify the local runner proxies registration to Axum and returns an API response rather than 405.
+- [x] W8 — Run focused CLI/server/web checks, `cargo build --workspace`, and review generated assets.
+- [x] W9 — Update comparison, API contract, status, setup script, and README with implementation boundaries and next milestones.
+- [ ] W10 — Commit and tag this milestone after verification.
+
+Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown-unknown` Rust target. Run `walnut web` to start the local app (`http://127.0.0.1:8087`) and API (`127.0.0.1:3000`).
 
 ## Verification record
 
@@ -23,6 +38,12 @@ Latest web milestone checks:
 - `cargo check --target wasm32-unknown-unknown --offline` in `extras/walnut-web` — passed.
 - `trunk build --offline` in `extras/walnut-web` — passed; generated assets are ignored under `extras/walnut-web/dist`.
 - Latest browser workflow suite: `cargo test --offline` in `extras/walnut-web` — passed: 8 tests, including transaction PATCH serialization, pagination metadata, and theme catalog validation.
+- `cargo test -p walnut-tui --lib web_cli_tests --offline` — passed: verifies `web` default ports and overrides.
+- `cargo test -p walnut-server --offline` — passed: 7 unit tests and 16 API integration tests.
+- `cargo test --offline` in `extras/walnut-web` — passed: all 8 browser client tests.
+- `cargo build --workspace --offline` — passed and invoked the web asset build through the server build script.
+- `walnut web --port 8188 --api-port 3300` — browser root returned HTTP 200; invalid `POST /api/register` returned Axum's structured `400 invalid_email` response through Trunk, confirming the 405 proxy issue is fixed.
+- `bash -n setup.sh` and `git diff --check` — passed.
 - `cargo check --offline` in `extras/walnut-web` — passed for the native test/dev target.
 - `cargo check --target wasm32-unknown-unknown --offline` — passed after the transaction workflow changes.
 - `trunk serve --offline --poll --no-autoreload` — started; the development page returned HTTP 200 on `127.0.0.1:8087`.

@@ -1018,3 +1018,87 @@ async fn v1_account_category_updates_and_filter_errors_are_explicit() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(error["error"], "query_too_long");
 }
+
+#[tokio::test]
+async fn v1_pagination_edges_and_user_data_isolation_hold() {
+    let h = harness("v1-isolation-pagination");
+    let (mut owner, mut other) = (Client::new(&h.app), Client::new(&h.app));
+    register_and_verify(&h, &mut owner, "owner@example.org").await;
+    register_and_verify(&h, &mut other, "other@example.org").await;
+    login(&mut owner, "owner@example.org").await;
+    login(&mut other, "other@example.org").await;
+
+    let (status, created) = owner
+        .post(
+            "/api/v1/transactions",
+            json!({
+                "account_id": 1, "title": "Owner only", "amount": "9.00",
+                "flow": "expense", "date": "2026-11-10"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let owner_tx_id = created["id"].as_i64().unwrap();
+
+    let (_, owner_page) = owner.get("/api/v1/transactions?limit=1&q=%20%20").await;
+    assert_eq!(owner_page["data"].as_array().unwrap().len(), 1);
+    assert_eq!(owner_page["page"]["has_more"], false);
+    let (_, at_max_offset) = owner
+        .get("/api/v1/transactions?limit=1&offset=1000000")
+        .await;
+    assert!(at_max_offset["data"].as_array().unwrap().is_empty());
+    assert_eq!(at_max_offset["page"]["offset"], 1_000_000);
+    let (status, error) = owner
+        .get("/api/v1/transactions?limit=1&offset=1000001")
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error["error"], "invalid_pagination");
+
+    let (_, other_page) = other.get("/api/v1/transactions").await;
+    assert!(other_page["data"].as_array().unwrap().is_empty());
+    assert_eq!(
+        other
+            .get(&format!("/api/v1/transactions/{owner_tx_id}"))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    let (status, error) = other
+        .patch(
+            &format!("/api/v1/transactions/{owner_tx_id}"),
+            json!({ "title": "stolen edit" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(error["error"], "not_found");
+    assert_eq!(
+        other
+            .send(
+                Method::DELETE,
+                &format!("/api/v1/transactions/{owner_tx_id}"),
+                None,
+            )
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    let (status, _) = other
+        .post(
+            "/api/v1/transactions",
+            json!({
+                "account_id": 1, "title": "Other user's row", "amount": "5.00",
+                "flow": "income", "date": "2026-11-10"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        owner.get("/api/v1/transactions").await.1["data"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "another user's create must not enter the owner's ledger"
+    );
+}

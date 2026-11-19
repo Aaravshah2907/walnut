@@ -17,7 +17,7 @@ Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQ
 
 Latest web milestone checks:
 
-- `cargo test -p walnut-server --offline` — passed: 7 unit tests and 13 API tests.
+- `cargo test -p walnut-server --offline` — passed: 7 unit tests and 14 API tests.
 - `cargo test -p walnut-core --features http --offline` — passed: 51 tests, including deterministic HTTP response parsing and status mapping.
 - `cargo check --workspace --all-targets --offline` — passed.
 - `cargo test --workspace --offline` — core, Diesel, server, SQLite, and TUI library suites passed; six `walnut-tui/tests/app_flow.rs` tests failed. Four attempt writes under the home config directory and hit sandbox `Operation not permitted`; two depend on persisted config state and have UI assertions that fail. Keep these tests intact and isolate their configuration in a future TUI test-isolation task.
@@ -89,9 +89,9 @@ Items are ordered by dependency. Keep the checklist updated as work lands. Commi
 - [x] 2.3 — Test rejection of missing/non-positive category parents and non-positive account/category resource IDs.
 - [x] 2.4 — Test transaction account changes across same-currency accounts.
 - [x] 2.5 — Test that changing transaction account currency requires an explicit replacement amount.
-- [ ] 2.6 — Test empty/oversized text filters and all invalid enum values. (Oversized query and invalid kind/status/flow covered; empty query remains.)
-- [ ] 2.7 — Test maximum offset and pagination behavior when the result count is exactly the page size.
-- [ ] 2.8 — Test access isolation for v1 list, read, create, update, and delete routes.
+- [x] 2.6 — Test empty/oversized text filters and invalid transaction kind/status/flow values.
+- [x] 2.7 — Test maximum/over-maximum offset and pagination behavior when result count exactly equals the page size.
+- [x] 2.8 — Test user isolation for v1 transaction list, read, create, update, and delete routes.
 - [ ] 2.9 — Add a test for every stable API error code and status used by the first slice.
 - [x] 2.10 — Run server tests and workspace all-target check after additions; both passed. Full workspace test run found six unrelated TUI integration failures; preserve and resolve them in a dedicated TUI test-isolation/fix pass.
 

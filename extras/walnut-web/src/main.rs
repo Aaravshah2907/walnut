@@ -587,20 +587,24 @@ fn LoginForm(on_success: Callback<()>) -> impl IntoView {
     let (email, set_email) = signal(String::new());
     let (password, set_password) = signal(String::new());
     let (code, set_code) = signal(String::new());
+    let (submitting, set_submitting) = signal(false);
     let (error, set_error) = signal(None::<String>);
 
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default(); // stay on the page: we talk to the API ourselves
+        set_submitting.set(true);
+        set_error.set(None);
         spawn_local(async move {
             let code = code.get_untracked();
             let code = (!code.trim().is_empty()).then_some(code);
-            match login(
+            let result = login(
                 &email.get_untracked(),
                 &password.get_untracked(),
                 code.as_deref(),
             )
-            .await
-            {
+            .await;
+            set_submitting.set(false);
+            match result {
                 Ok(()) => on_success.run(()),
                 Err(message) => set_error.set(Some(message)),
             }
@@ -617,10 +621,10 @@ fn LoginForm(on_success: Callback<()>) -> impl IntoView {
                 <input id="login-password" type="password" autocomplete="current-password" required on:input:target=move |ev| set_password.set(ev.target().value()) />
                 <label for="login-code">"Two-factor code (only if you turned it on)"</label>
                 <input id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" on:input:target=move |ev| set_code.set(ev.target().value()) />
-                <button type="submit">"Log in"</button>
+                <button type="submit" disabled=move || submitting.get()>{move || if submitting.get() { "Logging in..." } else { "Log in" }}</button>
             </form>
             <Show when=move || error.get().is_some()>
-                <p class="error">{move || error.get().unwrap_or_default()}</p>
+                <p class="error" role="alert">{move || error.get().unwrap_or_default()}</p>
             </Show>
         </section>
     }
@@ -631,12 +635,18 @@ fn LoginForm(on_success: Callback<()>) -> impl IntoView {
 fn RegisterForm() -> impl IntoView {
     let (email, set_email) = signal(String::new());
     let (password, set_password) = signal(String::new());
+    let (submitting, set_submitting) = signal(false);
     let (message, set_message) = signal(None::<String>);
     let (error, set_error) = signal(None::<String>);
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
+        set_submitting.set(true);
+        set_error.set(None);
+        set_message.set(None);
         spawn_local(async move {
-            match register(&email.get_untracked(), &password.get_untracked()).await {
+            let result = register(&email.get_untracked(), &password.get_untracked()).await;
+            set_submitting.set(false);
+            match result {
                 Ok(note) => {
                     set_message.set(Some(note));
                     set_error.set(None);
@@ -656,10 +666,10 @@ fn RegisterForm() -> impl IntoView {
                 <input id="register-email" type="email" autocomplete="email" required on:input:target=move |ev| set_email.set(ev.target().value()) />
                 <label for="register-password">"Password (10–200 characters)"</label>
                 <input id="register-password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required on:input:target=move |ev| set_password.set(ev.target().value()) />
-                <button type="submit">"Register"</button>
+                <button type="submit" disabled=move || submitting.get()>{move || if submitting.get() { "Registering..." } else { "Register" }}</button>
             </form>
             <Show when=move || message.get().is_some()>
-                <p role="status">{move || message.get().unwrap_or_default()}</p>
+                <p class="status-notice" role="status">{move || message.get().unwrap_or_default()}</p>
             </Show>
             <Show when=move || error.get().is_some()>
                 <p class="error" role="alert">{move || error.get().unwrap_or_default()}</p>
@@ -858,7 +868,9 @@ fn category_depth(category: &Category, all: &[Category]) -> usize {
 #[component]
 fn CategoriesPanel() -> impl IntoView {
     let (items, set_items) = signal(Vec::<Category>::new());
+    let (submitting, set_submitting) = signal(false);
     let (error, set_error) = signal(None::<String>);
+    let (success, set_success) = signal(None::<String>);
     let (editing, set_editing) = signal(None::<i64>);
     let (name, set_name) = signal(String::new());
     let (flow, set_flow) = signal("expense".to_owned());
@@ -893,7 +905,11 @@ fn CategoriesPanel() -> impl IntoView {
         };
         let color_value = color.get_untracked();
         let edit_id = editing.get_untracked();
+        set_submitting.set(true);
+        set_error.set(None);
+        set_success.set(None);
         spawn_local(async move {
+            let was_edit = edit_id.is_some();
             let result = if let Some(id) = edit_id {
                 let patch = PatchCategory {
                     name: &name_value,
@@ -913,11 +929,17 @@ fn CategoriesPanel() -> impl IntoView {
                 };
                 create_category(&input).await
             };
+            set_submitting.set(false);
             match result {
                 Ok(()) => {
                     set_editing.set(None);
                     set_name.set(String::new());
                     set_parent.set(None);
+                    set_success.set(Some(if was_edit {
+                        "Category updated.".into()
+                    } else {
+                        "Category created.".into()
+                    }));
                     reload();
                 }
                 Err(problem) => set_error.set(Some(problem)),
@@ -928,13 +950,17 @@ fn CategoriesPanel() -> impl IntoView {
     view! {
         <section>
             <h2>"Categories"</h2>
+            {move || items.get().is_empty().then(|| view! { <p>"No categories yet."</p> })}
             <ul>
                 <For each=move || items.get() key=|category| category.id let:category>
+                    {let depth = category_depth(&category, &items.get());
+                    let indent = format!("padding-left: {:.2}rem;", depth as f32 * 1.1);
+                    let selected = category.clone();
+                    view! {
                     <li>
-                        <span>{"  ".repeat(category_depth(&category, &items.get()))}{category.icon.emoji.clone()} " " {category.name.clone()} " · " {category.flow.clone()}</span>
-                        <button type="button" on:click={
-                            let selected = category.clone();
-                            move |_| {
+                        <span style=indent>{category.icon.emoji.clone()} " " {category.name.clone()} " · " {category.flow.clone()}</span>
+                        <span class="row-actions">
+                            <button type="button" on:click=move |_| {
                                 set_editing.set(Some(selected.id));
                                 set_name.set(selected.name.clone());
                                 set_flow.set(selected.flow.clone());
@@ -943,9 +969,10 @@ fn CategoriesPanel() -> impl IntoView {
                                 set_nerd.set(selected.icon.nerd.to_string());
                                 set_symbol.set(selected.icon.symbol.to_string());
                                 set_color.set(selected.color.clone());
-                            }
-                        }>{"Edit"}</button>
+                            }>{"Edit"}</button>
+                        </span>
                     </li>
+                    }}
                 </For>
             </ul>
         </section>
@@ -976,13 +1003,16 @@ fn CategoriesPanel() -> impl IntoView {
                 </div>
                 <label for="category-color">"Color"</label>
                 <input id="category-color" type="color" prop:value=move || color.get() on:input:target=move |ev| set_color.set(ev.target().value()) />
-                <button type="submit">{move || if editing.get().is_some() { "Save category" } else { "Create category" }}</button>
+                <button type="submit" disabled=move || submitting.get()>{move || if submitting.get() { "Saving..." } else if editing.get().is_some() { "Save category" } else { "Create category" }}</button>
                 <Show when=move || editing.get().is_some()>
-                    <button type="button" on:click=move |_| set_editing.set(None)>"Cancel edit"</button>
+                    <button type="button" class="button-secondary" on:click=move |_| set_editing.set(None)>"Cancel edit"</button>
                 </Show>
             </form>
             <Show when=move || error.get().is_some()>
                 <p class="error" role="alert">{move || error.get().unwrap_or_default()}</p>
+            </Show>
+            <Show when=move || success.get().is_some()>
+                <p class="status-notice" role="status">{move || success.get().unwrap_or_default()}</p>
             </Show>
         </section>
     }
@@ -1805,5 +1835,42 @@ mod tests {
         }];
         assert_eq!(account_name(&accts, 7), "Checking");
         assert_eq!(account_name(&accts, 99), "Account #99");
+    }
+
+    #[test]
+    fn category_depth_computes_nested_hierarchy_and_stops_on_cycles() {
+        let icon = CategoryIcon {
+            emoji: "📦".into(),
+            nerd: 'C',
+            symbol: '•',
+        };
+        let root = Category {
+            id: 1,
+            name: "Living".into(),
+            parent_id: None,
+            flow: "expense".into(),
+            icon: icon.clone(),
+            color: "#111111".into(),
+        };
+        let child = Category {
+            id: 2,
+            name: "Utilities".into(),
+            parent_id: Some(1),
+            flow: "expense".into(),
+            icon: icon.clone(),
+            color: "#222222".into(),
+        };
+        let grandchild = Category {
+            id: 3,
+            name: "Internet".into(),
+            parent_id: Some(2),
+            flow: "expense".into(),
+            icon,
+            color: "#333333".into(),
+        };
+        let all = vec![root.clone(), child.clone(), grandchild.clone()];
+        assert_eq!(category_depth(&root, &all), 0);
+        assert_eq!(category_depth(&child, &all), 1);
+        assert_eq!(category_depth(&grandchild, &all), 2);
     }
 }

@@ -46,7 +46,7 @@ Latest web milestone checks:
 
 - `cargo test -p walnut-server --offline` — passed (2026-11-27): 7 unit tests and 19 API integration tests, including `v1_error_code_matrix_covers_auth_validation_conflicts_and_not_found`.
 - `trunk build --offline` and `python3 scripts/web_e2e.py` — passed (2026-11-27) after adding the app shell navigation, transaction filters, and responsive transaction table.
-- `cargo test --manifest-path extras/walnut-web/Cargo.toml --offline`, `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline`, and `cargo clippy --manifest-path extras/walnut-web/Cargo.toml --all-targets --offline -- -D warnings` — passed (2026-11-27): 13 frontend tests, including app shell section navigation, account lookup, transaction filter query encoding, filter composition, and pagination transition bounds.
+- `cargo test --manifest-path extras/walnut-web/Cargo.toml --offline`, `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline`, `cargo clippy --manifest-path extras/walnut-web/Cargo.toml --all-targets --offline -- -D warnings`, and `trunk build --offline` — passed (2026-11-27): 14 frontend tests, including category hierarchy depth, app shell section navigation, account lookup, transaction filter query encoding, filter composition, and pagination transition bounds.
 - `cargo build --workspace --offline` — passed during the latest runner verification.
 - `cargo test -p walnut-server --test api expired_verification_links_are_rejected --offline` — passed; advancing the controllable test clock beyond 24 hours returns `400 invalid_token` with the expected message.
 - `cargo test --offline` in `extras/walnut-web` — passed: 10 frontend tests, including URL-decoded verification-token extraction and sparse-chart geometry.
@@ -261,9 +261,10 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 - [x] 12.4 — Use a readable transaction table on wide screens and a compact card/list layout on narrow screens without hiding date, amount, account, or status.
 - [x] 12.5 — Group transaction search and filters into a clear desktop toolbar and a usable narrow-screen control panel; preserve filter state while paging.
 - [ ] 12.6 — Standardize form controls, help text, field-level errors, success notices, loading states, and destructive-action confirmation.
+- Progress on 12.6 — Added consistent `.status-notice` success feedback, `.error` alerts, and `submitting` disabled/loading states across auth, transaction, and category forms; per-field inline error rendering remains open.
 - [ ] 12.7 — Improve dashboard hierarchy so balances, recent activity, and charts are scannable without competing for attention.
 - Progress on 12.7 — A single recent expense previously filled almost the entire chart width. Bars now use fixed slots and align recent records to the right; the focused geometry regression test passes. Broader dashboard hierarchy review remains open.
-- [ ] 12.8 — Ensure account/category hierarchy and edit actions remain understandable on touch-sized screens.
+- [x] 12.8 — Ensure account/category hierarchy and edit actions remain understandable on touch-sized screens.
 - [ ] 12.9 — Validate contrast and semantic color meaning across every built-in theme; retain explicit text/icons for income, expense, pending, and error states.
 - [ ] 12.10 — Check the responsive layout on current Safari, Firefox, and Chromium-based browsers on macOS, Windows, and Linux.
 - [ ] 12.11 — Keep theme selection persistent per browser and ensure theme changes update controls, dialogs, charts, and focus states consistently.
@@ -280,6 +281,7 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 - [x] 3.6 — Add TOTP setup, display the secret and `otpauth` URI, confirm enablement, and accept a login code.
 - [x] 3.7 — Parse the server's stable `{ error, message, fields? }` response envelope; cover it with a client test.
 - [ ] 3.8 — Add labels, visible empty/error states, and keyboard focus styles. Still add loading/disabled states and verify navigation in a browser.
+- Progress on 3.8 — Added `submitting` loading/disabled button states, `role="alert"`, and `.status-notice` on `LoginForm` and `RegisterForm`; interactive browser navigation verification remains open.
 - [x] 3.9.1 — Add the same 17 built-in theme names and palette colors used by the TUI.
 - [x] 3.9.2 — Initialize the browser theme from the current TUI theme (`kaladin-sylphrena`) and persist the selection per browser.
 - [x] 3.9.3 — Add a regression test for the built-in theme catalog and unknown theme rejection.

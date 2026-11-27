@@ -335,39 +335,85 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 Purpose: let the browser on the same computer view and edit the SQLite file already used by the TUI. This is a separate **local mode**, not an authentication bypass for the hosted/multi-user web app. The local API must stay bound to loopback and must never accept a database path supplied by an HTTP request.
 
 - [ ] 10.1 — Define explicit mode selection: authenticated web mode remains the default; local-file mode requires a CLI flag or command option.
+  - `crates/walnut-tui/src/cli.rs` (`WebArgs`): add `--local` (`bool`, default `false`), `--local-write` (`bool`, `requires = "local"`, default `false`), and `--db <FILE>` (`Option<PathBuf>`, `requires = "local"`).
+  - Running `walnut web` without `--local` keeps authenticated multi-user mode unchanged.
+  - `walnut-tui/src/cli_handler.rs` (`run_web`): when `--local` is set, pass `WALNUT_LOCAL_DB=<canonical_path>` and `WALNUT_LOCAL_WRITE=true|false` to the `walnut-server` child process.
 - [ ] 10.2 — Decide local database path precedence: explicit CLI path first, then the TUI's configured database path; document behavior when neither exists.
+  - Implement `resolve_local_db_path(cli_db: Option<&Path>, cfg: &AppConfig) -> Result<PathBuf>` in `crates/walnut-tui/src/cli_handler.rs`:
+    1. Explicit `WebArgs.db` (`--db <FILE>`) — fail immediately if missing or not a file.
+    2. `cfg.general.database_path` from `AppConfig::load_or_default(cli.config.as_deref())` — fail immediately if configured path does not exist.
+    3. `./walnut.db` in the current working directory if it exists.
+    4. If none exist, exit with an actionable error instructing the user to pass `--db <FILE>` or initialize a TUI database first; never silently create an empty or demo-seeded DB in local mode.
 - [ ] 10.3 — Confirm the CLI launches the local API against the same SQLite file the TUI opens, without copying data into `data/user-{id}.db`.
+  - `crates/walnut-server/src/lib.rs`: add `AppState::finance_repo(&self, access: &FinanceAccess) -> Result<SqliteRepo, ApiError>`.
+  - `FinanceAccess::Local` opens `local_mode.db_path` directly via `SqliteRepo::open(&path)` (never touching `data_dir/user-{id}.db` and never calling the `Cash` account auto-seeder used for new web accounts).
 - [ ] 10.4 — Reuse the existing v1 DTOs, core validation, and repository behavior; avoid a second set of finance rules for local mode.
+  - All `/api/v1/accounts*`, `/api/v1/categories*`, `/api/v1/transactions*`, `/api/v1/transfers`, and `/api/v1/recurring*` handlers share the exact same validation (`validate_transaction`, `validate_parent`, `parse_positive_money`, `materialize_recurring`) and DTOs (`V1Account`, `V1Category`, `V1Transaction`, `V1TransferResult`, `Page<T>`).
 - [ ] 10.5 — Separate local identity from authenticated `CurrentUser` handling so no-login access is enabled only for the explicit local mode.
+  - `crates/walnut-server/src/routes.rs`: introduce `FinanceRead(FinanceAccess)` and `FinanceWrite(FinanceAccess)` Axum extractors (`FinanceAccess::User(i64)` vs `FinanceAccess::Local`).
+  - When `state.local_mode` is `None`: both extractors delegate to `CurrentUser` (`walnut_session` cookie required; `401 not_logged_in` otherwise).
+  - When `state.local_mode` is `Some(local)`: `FinanceRead` yields `FinanceAccess::Local` without a session cookie; `FinanceWrite` yields `FinanceAccess::Local` only if `local.writable == true`, otherwise rejects with `403 local_read_only`.
+  - Auth routes (`/api/register`, `/api/login`, `/api/verify-email`, `/api/totp/*`, `/api/me`) remain disabled/rejected (`409 auth_disabled_in_local_mode` or `404`) when `local_mode` is active.
 - [ ] 10.6 — Show an “Open local Walnut data” choice only when the API confirms local mode is enabled; keep login/register for authenticated mode.
+  - Server exposes `GET /api/mode` returning `{ "mode": "authenticated" | "local", "writable": bool, "db_label": String | null }` (and `openapi-v1.json` / `WEB_API_CONTRACT.md` updated).
+  - `extras/walnut-web/src/main.rs`: fetch `GET /api/mode` on boot; when `mode == "authenticated"`, render `LoginForm` / `RegisterForm` with zero local-mode UI; when `mode == "local"`, show the `"Open local Walnut data"` entry (and enter the local workspace without login).
 - [ ] 10.7 — Make mode and write access visible in the UI before editing; explain that edits affect the TUI database directly.
+  - Render a persistent status banner in the app header showing: `Local database: <db_label>`, mode badge (`Read-only preview` vs `Read-write — edits modify your TUI database directly`), and a `"Refresh from disk"` action.
 - [ ] 10.8 — Do not accept arbitrary filesystem paths from browser requests; keep path selection and validation in the local CLI/server process.
+  - No HTTP route accepts a `db_path` or file parameter; `GET /api/mode` returns only `Path::file_name()` (`db_label`), never the full/canonical filesystem path.
 - [ ] 10.9 — Reject non-loopback bind addresses in local mode and keep local mode disabled in production configuration.
+  - `crates/walnut-server/src/main.rs`: when `WALNUT_LOCAL_DB` is set, parse `WALNUT_ADDR` as `SocketAddr` and fail startup if `!addr.ip().is_loopback()`.
+  - Also refuse local mode if a production flag/env (e.g. `WALNUT_ENV=production` or `secure_cookies == true`) is set.
 - [ ] 10.10 — Define how the UI refreshes data changed by the TUI and how concurrent browser/TUI writes surface SQLite busy/conflict errors.
+  - Server (`crates/walnut-server/src/error.rs` + `walnut-sqlite`): map SQLite `SQLITE_BUSY` / `SQLITE_LOCKED` storage errors to HTTP `503 Service Unavailable` with `{ "error": "database_busy", "message": "The local database is busy (another Walnut process may be writing). Retry in a moment." }`.
+  - Browser (`extras/walnut-web/src/main.rs`): add a `"Refresh from disk"` button in the local-mode banner that reloads accounts, categories, transactions, and recurring schedules, and surface `database_busy` cleanly in `[role="alert"]`.
 - [ ] 10.11 — Preserve existing account/category safety rules and transaction confirmation behavior in local mode.
+  - Transfer one-sided edit/delete rejection (`409`), safe account/category deletion preview & reassignment (`delete-preview` / `delete`), and `[role="alertdialog"]` confirmations remain active in local read-write mode.
 - [ ] 10.12 — Document backup expectations and ensure local mode never resets, deletes, or migrates user data silently.
+  - Recommend running `walnut backup <dest>` (or copying the `.db` file) before enabling `--local-write`.
+  - Local mode opens the existing DB as-is, never runs demo seeding, and never deletes or recreates the file on logout/restart.
 - [ ] 10.13 — Update `WEB_API_CONTRACT.md` with the mode boundary, local endpoint behavior, and error responses before implementing local endpoints.
+  - Document `GET /api/mode`, `FinanceRead`/`FinanceWrite` semantics, `403 local_read_only`, `503 database_busy`, `409 auth_disabled_in_local_mode`, and loopback/non-disclosure invariants.
 - [ ] 10.14 — Deliver the first local-data milestone as a read-only preview of accounts, categories, and transactions from the selected TUI database.
+  - Milestone 5a-RO: `walnut web --local` opens the DB with `writable: false`; all `GET` endpoints work without login, all `POST`/`PATCH`/`DELETE` finance routes return `403 local_read_only`, and `extras/walnut-web` hides/disables mutation forms in read-only mode.
 - [ ] 10.15 — After read-only parity is verified, add an explicitly enabled edit mode with visible write-state and confirmation for destructive actions.
+  - Milestone 5a-RW: `walnut web --local --local-write` sets `writable: true`, enables `FinanceWrite` mutations, shows the prominent write-mode warning banner, and keeps all destructive `[role="alertdialog"]` confirmations.
 
 ### Step 5b: test local database mode independently from account-based web mode
 
 - [ ] 11.1 — With local mode disabled, assert the local-data choice is unavailable and all existing login/auth behavior is unchanged.
+  - Server API test: `GET /api/mode` returns `{ "mode": "authenticated", "writable": false, "db_label": null }`; unauthenticated `/api/v1/*` returns `401 not_logged_in`.
+  - Browser unit/E2E check: login/register renders normally and `"Open local Walnut data"` is absent.
 - [ ] 11.2 — With local mode enabled, assert the UI can load data without a login session and the auth database is not used as a local identity store.
+  - Server API test: start router with `local_mode: Some(...)` and no `auth.db` (or empty `auth.db`); assert `GET /api/v1/accounts`, `/categories`, `/transactions` return `200 OK` with no cookie, and `auth.db` remains untouched.
 - [ ] 11.3 — Open a TUI-created SQLite file and compare account, category, and transaction values with the TUI repository.
+  - Server API test: populate a temp `SqliteRepo` using `walnut_core` / TUI `initialize_repo`, open the same path via `local_mode`, and assert API JSON matches every account balance, category hierarchy, and transaction amount/date/kind.
 - [ ] 11.4 — Edit a transaction in the browser, reopen/refresh the TUI, and assert the same change is present in the same database file.
+  - Integration/E2E test: `PATCH /api/v1/transactions/{id}` in local read-write mode, re-open `SqliteRepo::open(&db_path)` directly, and assert the updated title/amount/category is persisted.
 - [ ] 11.5 — Edit data in the TUI while the browser is open, refresh the browser, and assert it sees the new values without stale cached state.
+  - Integration/E2E test: insert/update a transaction directly through `SqliteRepo` while the local server is running, trigger `"Refresh from disk"` (or `GET /api/v1/transactions`), and assert the new record appears immediately.
 - [ ] 11.6 — Verify creating/editing/deleting from the browser writes only to the explicitly selected local database.
+  - Server API test: assert `data_dir` contains zero `user-*.db` files before and after create/update/delete calls in local mode.
 - [ ] 11.7 — Verify `--db`, configured database path, and missing-path cases follow the documented precedence and produce clear errors.
+  - `walnut-tui` unit tests: test `WebArgs` parsing (`--local`, `--local-write`, `--db`) and `resolve_local_db_path` across (a) explicit `--db`, (b) `cfg.general.database_path`, (c) fallback `./walnut.db`, and (d) missing file error messages.
 - [ ] 11.8 — Verify a browser request cannot change the database path, read an arbitrary file, or disclose the absolute path.
+  - Server API test: assert `GET /api/mode` `db_label` contains no `/` or `\` directory separators, and sending `?db=...` or JSON `{ "db_path": "..." }` has no effect on the opened database.
 - [ ] 11.9 — Verify local mode binds only to loopback and rejects remote/network bind configuration.
+  - `walnut-server` unit/startup test: assert `validate_local_bind("0.0.0.0:3000")` and `validate_local_bind("192.168.1.10:3000")` return `Err`, while `127.0.0.1:3000` and `[::1]:3000` return `Ok`.
 - [ ] 11.10 — Verify authenticated web mode still isolates each user's `user-{id}.db` and cannot see the local TUI database.
+  - Server API test: run authenticated harness alongside a separate TUI SQLite file in the same temp parent; assert authenticated user requests never read records from the TUI file.
 - [ ] 11.11 — Exercise simultaneous TUI/browser reads and writes; assert no partial transactions and clear handling of lock/busy errors.
+  - Server API test: hold an `EXCLUSIVE` SQLite transaction on a separate connection to the local DB file, issue a write request to `local_mode`, and assert `503 database_busy` is returned without corrupting or leaving partial rows.
 - [ ] 11.12 — Verify switching modes cannot carry a local no-login identity or session into authenticated mode.
+  - Server API test: confirm local mode sets no `walnut_session` cookie; requests made after restarting/building the router in authenticated mode without a valid session cookie still return `401 not_logged_in`.
 - [ ] 11.13 — Verify browser reload, logout, and app restart do not delete or reset the local database.
+  - Integration/E2E test: record SQLite table counts and sample row values before and after browser reload and server restart; assert identical contents.
 - [ ] 11.14 — Run backup/restore against a database edited in local browser mode and verify restored values in the TUI.
+  - Integration test: create/edit a transaction in local read-write mode, run `walnut_sqlite` backup to a second file, open the restored file with `SqliteRepo::open`, and verify all edits are present.
 - [ ] 11.15 — In read-only preview mode, assert all write routes are unavailable and the source database remains byte-for-byte/data-equivalent unchanged.
+  - Server API test: in `local_mode` with `writable: false`, hit `POST/PATCH/DELETE` on accounts, categories, transactions, transfers, recurring, and safe-delete endpoints; assert every one returns `403 local_read_only` and source DB rows/counts/hash are unchanged.
 - [ ] 11.16 — In edit mode, assert create/update/delete use the same file and that the read-only mode cannot be enabled accidentally by a browser request.
+  - Server API test: confirm sending headers/query/body flags like `writable=true` or `X-Local-Write: true` in read-only mode still returns `403 local_read_only`, and that `--local-write` mutations persist to the target file.
 
 ### Step 6: expose the rest of the original finance features
 

@@ -44,6 +44,8 @@ Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown
 
 Latest web milestone checks:
 
+- `cargo test -p walnut-server --offline` — passed (2026-11-27): 7 unit tests and 19 API integration tests, including `v1_error_code_matrix_covers_auth_validation_conflicts_and_not_found`.
+- `trunk build --offline` and `python3 scripts/web_e2e.py` — passed (2026-11-27) after adding the app shell navigation, transaction filters, and responsive transaction table.
 - `cargo test --manifest-path extras/walnut-web/Cargo.toml --offline`, `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline`, and `cargo clippy --manifest-path extras/walnut-web/Cargo.toml --all-targets --offline -- -D warnings` — passed (2026-11-27): 13 frontend tests, including app shell section navigation, account lookup, transaction filter query encoding, filter composition, and pagination transition bounds.
 - `cargo build --workspace --offline` — passed during the latest runner verification.
 - `cargo test -p walnut-server --test api expired_verification_links_are_rejected --offline` — passed; advancing the controllable test clock beyond 24 hours returns `400 invalid_token` with the expected message.
@@ -293,8 +295,8 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 - [x] 2.6 — Test empty/oversized text filters and invalid transaction kind/status/flow values.
 - [x] 2.7 — Test maximum/over-maximum offset and pagination behavior when result count exactly equals the page size.
 - [x] 2.8 — Test user isolation for v1 transaction list, read, create, update, and delete routes.
-- [ ] 2.9 — Add a test for every stable API error code and status used by the first slice.
-- Progress on 2.9 — v1 transaction GET/PATCH/DELETE now consistently reject zero or negative IDs with `400 invalid_id`; the earlier v1 PATCH behavior is covered alongside the corrected GET/DELETE paths. Continue auditing the remaining account/category/transaction error codes.
+- [x] 2.9 — Add a test for every stable API error code and status used by the first slice.
+- Progress on 2.9 — Audited and verified `401 not_logged_in`, `400 invalid_id`/`invalid_parent`/`category_cycle`/`invalid_flow`/`invalid_color`/`invalid_currency`/`invalid_account_kind`/`invalid_amount`/`invalid_field`/`opening_balance_required`, `404 not_found`, `409 account_currency_in_use`, and `422 validation_failed` across accounts, categories, and transactions (`v1_error_code_matrix_covers_auth_validation_conflicts_and_not_found`).
 - [x] 2.10 — Run server tests and workspace all-target check after additions; both passed. The historical full workspace run found six TUI app-flow failures; all 38 focused app-flow tests now pass after config isolation, with the full workspace rerun pending under 8.7.
 
 ### Step 4: build web financial workflows on the existing API

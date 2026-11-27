@@ -1343,3 +1343,148 @@ async fn v1_resource_errors_have_stable_codes_and_http_statuses() {
         assert_eq!(error["error"], "not_found");
     }
 }
+
+#[tokio::test]
+async fn v1_error_code_matrix_covers_auth_validation_conflicts_and_not_found() {
+    let h = harness("v1-error-matrix");
+    let mut anon = Client::new(&h.app);
+    for path in ["/api/v1/accounts", "/api/v1/categories", "/api/v1/transactions"] {
+        let (status, body) = anon.get(path).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "path={path}");
+        assert_eq!(body["error"], "not_logged_in");
+    }
+
+    let mut c = Client::new(&h.app);
+    register_and_verify(&h, &mut c, EMAIL).await;
+    login(&mut c, EMAIL).await;
+
+    // Account ID / NotFound / CurrencyLocked
+    let (status, err) = c.patch("/api/v1/accounts/0", json!({ "name": "x" })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "invalid_id");
+    let (status, err) = c.patch("/api/v1/accounts/99999", json!({ "name": "x" })).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(err["error"], "not_found");
+
+    // Category ID / NotFound / Self-parent / Cycle
+    let (status, err) = c.patch("/api/v1/categories/0", json!({ "name": "x" })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "invalid_id");
+    let (status, err) = c
+        .patch("/api/v1/categories/99999", json!({ "name": "x" }))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(err["error"], "not_found");
+    let (status, cat) = c
+        .post(
+            "/api/v1/categories",
+            json!({
+                "name": "Food", "flow": "expense",
+                "icon": { "emoji": "🍜", "nerd": "F", "symbol": "F" }, "color": "#123456"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let cat_id = cat["id"].as_i64().unwrap();
+    let (status, err) = c
+        .patch(
+            &format!("/api/v1/categories/{cat_id}"),
+            json!({ "parent_id": cat_id }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "invalid_parent");
+    let (status, child) = c
+        .post(
+            "/api/v1/categories",
+            json!({
+                "name": "Dining", "flow": "expense", "parent_id": cat_id,
+                "icon": { "emoji": "🍽", "nerd": "D", "symbol": "D" }, "color": "#123456"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let child_id = child["id"].as_i64().unwrap();
+    let (status, err) = c
+        .patch(
+            &format!("/api/v1/categories/{cat_id}"),
+            json!({ "parent_id": child_id }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "category_cycle");
+
+    // Create account + transaction, then check currency_locked, invalid_date, invalid_account, invalid_category, validation_failed
+    let (status, acct) = c
+        .post(
+            "/api/v1/accounts",
+            json!({ "name": "Main", "kind": "checking", "currency": "USD", "opening_balance": "10.00" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let acct_id = acct["id"].as_i64().unwrap();
+
+    let (status, err) = c
+        .post(
+            "/api/v1/transactions",
+            json!({ "account_id": acct_id, "title": "Bad date", "amount": "1.00", "flow": "expense", "date": "2026/11/10" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["error"], "validation_failed");
+
+    let (status, err) = c
+        .post(
+            "/api/v1/transactions",
+            json!({ "account_id": 99999, "title": "No acct", "amount": "1.00", "flow": "expense", "date": "2026-11-10" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["error"], "validation_failed");
+
+    let (status, err) = c
+        .post(
+            "/api/v1/transactions",
+            json!({ "account_id": acct_id, "category_id": 99999, "title": "No cat", "amount": "1.00", "flow": "expense", "date": "2026-11-10" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["error"], "validation_failed");
+
+    let (status, err) = c
+        .post(
+            "/api/v1/transactions",
+            json!({ "account_id": acct_id, "title": " ", "amount": "1.00", "flow": "expense", "date": "2026-11-10" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["error"], "validation_failed");
+    assert!(err["fields"].is_array());
+
+    let (status, tx) = c
+        .post(
+            "/api/v1/transactions",
+            json!({ "account_id": acct_id, "title": "Lunch", "amount": "5.00", "flow": "expense", "date": "2026-11-10" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let tx_id = tx["id"].as_i64().unwrap();
+
+    let (status, err) = c
+        .patch(
+            &format!("/api/v1/transactions/{tx_id}"),
+            json!({ "title": " " }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["error"], "validation_failed");
+
+    let (status, err) = c
+        .patch(
+            &format!("/api/v1/accounts/{acct_id}"),
+            json!({ "currency": "EUR", "opening_balance": "10.00" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(err["error"], "account_currency_in_use");
+}

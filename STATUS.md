@@ -485,14 +485,18 @@ These are acceptance-test notes, not claims that the listed features already exi
 - [ ] 7.1 — Add the Rust notes and builder independently from runtime crates.
 - [ ] 7.2 — Keep the Leptos and SQLx examples in separate workspaces where native/WASM dependencies require it.
 - [ ] 7.3 — Reconcile TUI snapshot tests with the original project's current screens before adopting them.
+
+### Deferred QA and E2E follow-ups (from Steps 3–4)
+
+- [ ] Q1 — Re-verify WCAG contrast ratios for `nord-light` (`--accent: #436186`) and `solarized-light` (`--accent: #1A6BA8`) after the final button-text contrast adjustment.
+- [ ] Q2 — Extend `scripts/web_e2e.py` to exercise the `Transfer` form (paired + fee, `9.1.8`), `RecurringPanel` (create/edit/materialize/skip, `9.2.8`), `AccountsPanel`/`CategoriesPanel` safe delete preview/reassignment dialogs, and transaction filter/pagination state (`F6`).
+- [ ] Q3 — Manually verify responsive layout and theme rendering on **Safari**, **Firefox**, **Windows**, and **Linux** (complementing headless Chromium on macOS under `12.10`).
+- [ ] Q4 — Complete remaining `9.8.1–9.8.9` checks: baseline screenshots, `320px`/`768px`/`1024px`/`1440px` widths, `200%` zoom, `prefers-reduced-motion`, and `44px` computed target-height assertions.
+
 ## Known limitations
 
-- The Leptos browser client is now integrated under `extras/walnut-web`; basic transaction search/list/details/create/edit/delete are implemented. Structured filters, loading/retry states, and browser interaction/accessibility verification remain pending.
 - Authentication uses a development `LogMailer` in the current executable. It is not suitable for production verification email.
 - TOTP secrets are currently stored in the authentication database without encryption at rest.
-- Account/category deletion is not exposed in v1. Account deletion can cascade transaction removal; category deletion can erase classification.
-- Transfer update is rejected until a dedicated atomic paired-transfer API exists.
-- Clippy has not been rerun since web integration began; the latest workspace test run is recorded above.
-- The previous full workspace run exposed six TUI app-flow failures caused by real home config reads/writes and persisted settings. Config injection and per-test temporary CLI config/theme paths resolved them. All 38 app-flow tests and the complete workspace suite now pass in both parallel and serial modes; no assertions were weakened.
+- Cross-browser responsive checks have only been executed in headless Chromium on macOS (`375x812` and `1280x800`); Safari, Firefox, Windows, and Linux remain unverified.
 - `MemoryRepo` and SQLite search can differ for non-ASCII case folding.
 - Screenshot rendering matches layout/color data but terminal fonts and emoji presentation vary by environment.

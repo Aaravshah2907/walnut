@@ -133,6 +133,19 @@ struct NewTx<'a> {
 }
 
 #[derive(Serialize)]
+struct NewTransfer<'a> {
+    from_account_id: i64,
+    to_account_id: i64,
+    amount: &'a str,
+    to_amount: Option<&'a str>,
+    date: &'a str,
+    title: Option<&'a str>,
+    note: Option<&'a str>,
+    fee_amount: Option<&'a str>,
+    fee_category_id: Option<i64>,
+}
+
+#[derive(Serialize)]
 struct PatchTx<'a> {
     account_id: i64,
     category_id: Option<i64>,
@@ -598,7 +611,21 @@ async fn add_tx(
         Err(request_problem_for_status(status, problem(resp).await))
     }
 }
-// ANCHOR_END: api
+
+async fn create_transfer(input: &NewTransfer<'_>) -> Result<(), String> {
+    let resp = Request::post("/api/v1/transfers")
+        .json(input)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        Ok(())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
 
 // ANCHOR: login_view
 #[component]
@@ -1121,12 +1148,22 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
     let (amount, set_amount) = signal(String::new());
     let (flow, set_flow) = signal("expense".to_owned());
     let (date, set_date) = signal(String::new());
+    let (tx_from_account, set_tx_from_account) = signal(0_i64);
+    let (tx_to_account, set_tx_to_account) = signal(0_i64);
+    let (tx_xfer_amount, set_tx_xfer_amount) = signal(String::new());
+    let (tx_xfer_to_amount, set_tx_xfer_to_amount) = signal(String::new());
+    let (tx_xfer_date, set_tx_xfer_date) = signal(String::new());
+    let (tx_xfer_title, set_tx_xfer_title) = signal(String::new());
+    let (tx_xfer_fee, set_tx_xfer_fee) = signal(String::new());
+    let (tx_xfer_fee_cat, set_tx_xfer_fee_cat) = signal(None::<i64>);
+    let (xfer_submitting, set_xfer_submitting) = signal(false);
     let (totp_secret, set_totp_secret) = signal(None::<String>);
     let (totp_uri, set_totp_uri) = signal(None::<String>);
     let (totp_code, set_totp_code) = signal(String::new());
     let expire_session = on_logout;
     let expire_on_create = on_logout;
     let expire_on_delete = on_logout;
+    let expire_on_xfer = on_logout;
 
     let reload = move |filter: TxFilter, page_offset: usize| {
         set_loading_txs.set(true);
@@ -1144,6 +1181,16 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
                         && let Some(first) = available.first()
                     {
                         set_account_id.set(first.id);
+                    }
+                    if tx_from_account.get_untracked() == 0
+                        && let Some(first) = available.first()
+                    {
+                        set_tx_from_account.set(first.id);
+                    }
+                    if tx_to_account.get_untracked() == 0
+                        && let Some(second) = available.get(1).or_else(|| available.first())
+                    {
+                        set_tx_to_account.set(second.id);
                     }
                     set_account_list.set(available);
                     set_category_list.set(categories);
@@ -1213,6 +1260,49 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
                     reload(applied_filter.get_untracked(), offset.get_untracked());
                 }
                 Err(message) if message.starts_with("session_expired:") => expire_on_create.run(()),
+                Err(message) => set_error.set(Some(message)),
+            }
+        });
+    };
+
+    let submit_transfer = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let from_id = tx_from_account.get_untracked();
+        let to_id = tx_to_account.get_untracked();
+        let amount_val = tx_xfer_amount.get_untracked();
+        let to_amount_val = tx_xfer_to_amount.get_untracked();
+        let date_val = tx_xfer_date.get_untracked();
+        let title_val = tx_xfer_title.get_untracked();
+        let fee_val = tx_xfer_fee.get_untracked();
+        let fee_cat = tx_xfer_fee_cat.get_untracked();
+        set_xfer_submitting.set(true);
+        set_error.set(None);
+        set_success.set(None);
+        spawn_local(async move {
+            let input = NewTransfer {
+                from_account_id: from_id,
+                to_account_id: to_id,
+                amount: &amount_val,
+                to_amount: (!to_amount_val.trim().is_empty()).then_some(to_amount_val.as_str()),
+                date: &date_val,
+                title: (!title_val.trim().is_empty()).then_some(title_val.as_str()),
+                note: None,
+                fee_amount: (!fee_val.trim().is_empty()).then_some(fee_val.as_str()),
+                fee_category_id: fee_cat,
+            };
+            let result = create_transfer(&input).await;
+            set_xfer_submitting.set(false);
+            match result {
+                Ok(()) => {
+                    set_tx_xfer_amount.set(String::new());
+                    set_tx_xfer_to_amount.set(String::new());
+                    set_tx_xfer_title.set(String::new());
+                    set_tx_xfer_fee.set(String::new());
+                    set_tx_xfer_fee_cat.set(None);
+                    set_success.set(Some("Transfer recorded.".into()));
+                    reload(applied_filter.get_untracked(), offset.get_untracked());
+                }
+                Err(message) if message.starts_with("session_expired:") => expire_on_xfer.run(()),
                 Err(message) => set_error.set(Some(message)),
             }
         });
@@ -1549,6 +1639,71 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
                     <Show when=move || editing_tx.get().is_some()>
                         <button type="button" on:click=move |_| set_editing_tx.set(None)>"Cancel edit"</button>
                     </Show>
+                </form>
+            </section>
+            <section>
+                <h2>"Transfer between accounts"</h2>
+                <form on:submit=submit_transfer>
+                    <div class="fields-inline">
+                        <div>
+                            <label for="xfer-from">"From account"</label>
+                            <select id="xfer-from" required prop:value=move || tx_from_account.get().to_string() on:change:target=move |ev| {
+                                if let Ok(id) = ev.target().value().parse::<i64>() { set_tx_from_account.set(id); }
+                            }>
+                                <For each=move || account_list.get() key=|a| a.id let:a>
+                                    <option value=a.id>{format!("{} ({})", a.name, a.currency)}</option>
+                                </For>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="xfer-to">"To account"</label>
+                            <select id="xfer-to" required prop:value=move || tx_to_account.get().to_string() on:change:target=move |ev| {
+                                if let Ok(id) = ev.target().value().parse::<i64>() { set_tx_to_account.set(id); }
+                            }>
+                                <For each=move || account_list.get() key=|a| a.id let:a>
+                                    <option value=a.id>{format!("{} ({})", a.name, a.currency)}</option>
+                                </For>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="fields-inline">
+                        <div>
+                            <label for="xfer-amount">"Amount"</label>
+                            <input id="xfer-amount" required inputmode="decimal" placeholder="100.00" prop:value=move || tx_xfer_amount.get() on:input:target=move |ev| set_tx_xfer_amount.set(ev.target().value()) />
+                        </div>
+                        <div>
+                            <label for="xfer-to-amount">"Destination amount (if cross-currency)"</label>
+                            <input id="xfer-to-amount" inputmode="decimal" placeholder="optional" prop:value=move || tx_xfer_to_amount.get() on:input:target=move |ev| set_tx_xfer_to_amount.set(ev.target().value()) />
+                        </div>
+                    </div>
+                    <div class="fields-inline">
+                        <div>
+                            <label for="xfer-date">"Date"</label>
+                            <input id="xfer-date" type="date" required prop:value=move || tx_xfer_date.get() on:input:target=move |ev| set_tx_xfer_date.set(ev.target().value()) />
+                        </div>
+                        <div>
+                            <label for="xfer-title">"Title (optional)"</label>
+                            <input id="xfer-title" prop:value=move || tx_xfer_title.get() on:input:target=move |ev| set_tx_xfer_title.set(ev.target().value()) />
+                        </div>
+                    </div>
+                    <div class="fields-inline">
+                        <div>
+                            <label for="xfer-fee">"Fee (optional)"</label>
+                            <input id="xfer-fee" inputmode="decimal" placeholder="0.00" prop:value=move || tx_xfer_fee.get() on:input:target=move |ev| set_tx_xfer_fee.set(ev.target().value()) />
+                        </div>
+                        <div>
+                            <label for="xfer-fee-cat">"Fee category"</label>
+                            <select id="xfer-fee-cat" prop:value=move || tx_xfer_fee_cat.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
+                                set_tx_xfer_fee_cat.set(ev.target().value().parse::<i64>().ok());
+                            }>
+                                <option value="">"Uncategorized"</option>
+                                <For each=move || category_list.get() key=|c| c.id let:c>
+                                    <option value=c.id>{c.name.clone()}</option>
+                                </For>
+                            </select>
+                        </div>
+                    </div>
+                    <button type="submit" disabled=move || xfer_submitting.get()>{move || if xfer_submitting.get() { "Recording transfer..." } else { "Record transfer" }}</button>
                 </form>
             </section>
         </Show>
@@ -1923,5 +2078,26 @@ mod tests {
         assert_eq!(category_depth(&root, &all), 0);
         assert_eq!(category_depth(&child, &all), 1);
         assert_eq!(category_depth(&grandchild, &all), 2);
+    }
+
+    #[test]
+    fn transfer_payload_serializes_paired_accounts_and_optional_fee() {
+        let payload = serde_json::to_value(NewTransfer {
+            from_account_id: 1,
+            to_account_id: 2,
+            amount: "250.00",
+            to_amount: None,
+            date: "2026-11-27",
+            title: Some("Fund brokerage"),
+            note: None,
+            fee_amount: Some("5.00"),
+            fee_category_id: Some(8),
+        })
+        .unwrap();
+        assert_eq!(payload["from_account_id"], 1);
+        assert_eq!(payload["to_account_id"], 2);
+        assert_eq!(payload["amount"], "250.00");
+        assert_eq!(payload["fee_amount"], "5.00");
+        assert_eq!(payload["fee_category_id"], 8);
     }
 }

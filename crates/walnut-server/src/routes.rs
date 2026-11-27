@@ -60,8 +60,9 @@ pub fn router(state: Shared) -> Router {
             "/api/v1/transactions/{id}",
             get(v1_get_transaction)
                 .patch(v1_update_transaction)
-                .delete(delete_transaction),
+                .delete(v1_delete_transaction),
         )
+        .route("/api/v1/transfers", post(v1_create_transfer))
         .with_state(state)
 }
 // ANCHOR_END: router
@@ -1384,6 +1385,233 @@ async fn v1_add_transaction(
         )
         .map_err(ApiError::Validation)?;
         Ok(v1_transaction(repo.add_transaction(new)?))
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn v1_delete_transaction(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    if id <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_id",
+            "ID must be positive".into(),
+        ));
+    }
+    blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let tx = repo.transaction(TransactionId(id))?;
+        if tx.kind == walnut_core::model::TxKind::Transfer {
+            return Err(ApiError::Conflict(
+                "transfer_delete_not_supported",
+                "Transfers must be deleted through the paired transfer operation",
+            ));
+        }
+        Ok(repo.delete_transaction(TransactionId(id))?)
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct V1NewTransfer {
+    from_account_id: i64,
+    to_account_id: i64,
+    amount: String,
+    #[serde(default)]
+    to_amount: Option<String>,
+    date: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    fee_amount: Option<String>,
+    #[serde(default)]
+    fee_category_id: Option<i64>,
+}
+
+#[derive(Serialize)]
+struct V1TransferResult {
+    outgoing: V1Transaction,
+    incoming: V1Transaction,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fee: Option<V1Transaction>,
+}
+
+fn parse_positive_money(
+    raw: &str,
+    currency: walnut_core::currency::Currency,
+) -> Result<walnut_core::money::Money, ApiError> {
+    let parsed = walnut_core::Money::parse(raw, currency).map_err(|_| {
+        ApiError::BadRequest("invalid_amount", "Enter a valid positive amount".into())
+    })?;
+    if parsed.minor() <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_amount",
+            "Amount must be greater than zero".into(),
+        ));
+    }
+    Ok(parsed)
+}
+
+async fn v1_create_transfer(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Json(body): Json<V1NewTransfer>,
+) -> Result<(StatusCode, Json<V1TransferResult>), ApiError> {
+    if body.from_account_id <= 0 || body.to_account_id <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_id",
+            "Account IDs must be positive integers".into(),
+        ));
+    }
+    if body.from_account_id == body.to_account_id {
+        return Err(ApiError::BadRequest(
+            "same_account",
+            "Source and destination accounts must differ".into(),
+        ));
+    }
+    let date = chrono::NaiveDate::parse_from_str(body.date.trim(), "%Y-%m-%d").map_err(|_| {
+        ApiError::BadRequest("invalid_date", "Date must use YYYY-MM-DD".into())
+    })?;
+
+    let created = blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let accounts = repo.accounts()?;
+        let source = accounts
+            .iter()
+            .find(|a| a.id.0 == body.from_account_id)
+            .ok_or_else(|| {
+                ApiError::BadRequest("invalid_account", "Source account not found".into())
+            })?;
+        let dest = accounts
+            .iter()
+            .find(|a| a.id.0 == body.to_account_id)
+            .ok_or_else(|| {
+                ApiError::BadRequest("invalid_account", "Destination account not found".into())
+            })?;
+        if source.archived || dest.archived {
+            return Err(ApiError::BadRequest(
+                "archived_account",
+                "Cannot transfer to or from an archived account".into(),
+            ));
+        }
+
+        let amount = parse_positive_money(&body.amount, source.currency)?;
+        let dest_amount = match body.to_amount.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw) => parse_positive_money(raw, dest.currency)?,
+            None if source.currency == dest.currency => {
+                walnut_core::money::Money::from_minor(amount.minor(), dest.currency)
+            }
+            None => {
+                return Err(ApiError::BadRequest(
+                    "destination_amount_required",
+                    "Cross-currency transfers require to_amount in the destination currency".into(),
+                ));
+            }
+        };
+
+        let fee_money = body
+            .fee_amount
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|raw| parse_positive_money(raw, source.currency))
+            .transpose()?;
+        let fee_category = match (fee_money, body.fee_category_id) {
+            (Some(_), Some(cid)) => {
+                if cid <= 0
+                    || !repo
+                        .categories()?
+                        .iter()
+                        .any(|c| c.id.0 == cid)
+                {
+                    return Err(ApiError::BadRequest(
+                        "invalid_category",
+                        "Fee category does not exist".into(),
+                    ));
+                }
+                Some(walnut_core::model::CategoryId(cid))
+            }
+            _ => None,
+        };
+
+        let today = DateTime::from_timestamp(st.now(), 0)
+            .map(|d| d.date_naive())
+            .unwrap_or_default();
+        let status = if date <= today {
+            walnut_core::model::TxStatus::Paid
+        } else {
+            walnut_core::model::TxStatus::Upcoming
+        };
+        let note = body.note.unwrap_or_default().trim().to_owned();
+        let out_title = body
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("Transfer to {}", dest.name));
+
+        let mut batch = vec![
+            walnut_core::model::NewTransaction {
+                account: source.id,
+                category: None,
+                title: out_title,
+                note: note.clone(),
+                amount: amount.neg(),
+                date,
+                kind: walnut_core::model::TxKind::Transfer,
+                status,
+                rate_to_base: None,
+                recurrence: None,
+                tags: vec!["transfer".into()],
+                goal: None,
+            },
+            walnut_core::model::NewTransaction {
+                account: dest.id,
+                category: None,
+                title: format!("Transfer from {}", source.name),
+                note,
+                amount: dest_amount,
+                date,
+                kind: walnut_core::model::TxKind::Transfer,
+                status,
+                rate_to_base: None,
+                recurrence: None,
+                tags: vec!["transfer".into()],
+                goal: None,
+            },
+        ];
+        if let Some(fee) = fee_money {
+            batch.push(walnut_core::model::NewTransaction {
+                account: source.id,
+                category: fee_category,
+                title: format!("Transfer fee: {}", dest.name),
+                note: format!("Fee for transfer to {}", dest.name),
+                amount: fee.neg(),
+                date,
+                kind: walnut_core::model::TxKind::Normal,
+                status,
+                rate_to_base: None,
+                recurrence: None,
+                tags: vec!["transfer-fee".into()],
+                goal: None,
+            });
+        }
+        let mut saved = repo.add_transactions_atomic(batch)?;
+        let fee = (saved.len() == 3).then(|| v1_transaction(saved.remove(2)));
+        let incoming = v1_transaction(saved.remove(1));
+        let outgoing = v1_transaction(saved.remove(0));
+        Ok(V1TransferResult {
+            outgoing,
+            incoming,
+            fee,
+        })
     })
     .await?;
     Ok((StatusCode::CREATED, Json(created)))

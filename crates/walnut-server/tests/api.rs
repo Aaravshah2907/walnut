@@ -80,6 +80,7 @@ fn published_openapi_schema_tracks_the_v1_surface_and_money_representation() {
         "/categories/{id}",
         "/transactions",
         "/transactions/{id}",
+        "/transfers",
     ] {
         assert!(schema["paths"][path].is_object(), "missing path {path}");
     }
@@ -1487,4 +1488,144 @@ async fn v1_error_code_matrix_covers_auth_validation_conflicts_and_not_found() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(err["error"], "account_currency_in_use");
+}
+
+#[tokio::test]
+async fn v1_transfers_create_atomic_legs_with_optional_fee_and_reject_one_sided_changes() {
+    let h = harness("v1-transfers");
+    let mut c = Client::new(&h.app);
+    register_and_verify(&h, &mut c, EMAIL).await;
+    login(&mut c, EMAIL).await;
+
+    let (_, checking) = c
+        .post(
+            "/api/v1/accounts",
+            json!({ "name": "Checking", "kind": "checking", "currency": "USD", "opening_balance": "1000.00" }),
+        )
+        .await;
+    let (_, brokerage) = c
+        .post(
+            "/api/v1/accounts",
+            json!({ "name": "Brokerage", "kind": "investment", "currency": "USD", "opening_balance": "0.00" }),
+        )
+        .await;
+    let (_, eur) = c
+        .post(
+            "/api/v1/accounts",
+            json!({ "name": "Euro Wallet", "kind": "cash", "currency": "EUR", "opening_balance": "0.00" }),
+        )
+        .await;
+    let (_, archived) = c
+        .post(
+            "/api/v1/accounts",
+            json!({ "name": "Old Savings", "kind": "savings", "currency": "USD", "opening_balance": "0.00" }),
+        )
+        .await;
+    let checking_id = checking["id"].as_i64().unwrap();
+    let brokerage_id = brokerage["id"].as_i64().unwrap();
+    let eur_id = eur["id"].as_i64().unwrap();
+    let archived_id = archived["id"].as_i64().unwrap();
+    let (status, _) = c
+        .patch(
+            &format!("/api/v1/accounts/{archived_id}"),
+            json!({ "archived": true }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (_, fee_cat) = c
+        .post(
+            "/api/v1/categories",
+            json!({
+                "name": "Bank Fees", "flow": "expense",
+                "icon": { "emoji": "🏦", "nerd": "B", "symbol": "B" }, "color": "#cc4444"
+            }),
+        )
+        .await;
+    let fee_cat_id = fee_cat["id"].as_i64().unwrap();
+
+    // Same-currency paired transfer with fee (3 atomic legs)
+    let (status, res) = c
+        .post(
+            "/api/v1/transfers",
+            json!({
+                "from_account_id": checking_id,
+                "to_account_id": brokerage_id,
+                "amount": "250.00",
+                "date": "2026-11-10",
+                "title": "Fund brokerage",
+                "fee_amount": "5.00",
+                "fee_category_id": fee_cat_id
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(res["outgoing"]["amount"], "-250.00");
+    assert_eq!(res["outgoing"]["kind"], "transfer");
+    assert_eq!(res["incoming"]["amount"], "250.00");
+    assert_eq!(res["incoming"]["kind"], "transfer");
+    assert_eq!(res["fee"]["amount"], "-5.00");
+    assert_eq!(res["fee"]["category_id"], fee_cat_id);
+    let out_id = res["outgoing"]["id"].as_i64().unwrap();
+
+    // One-sided edit and delete are both rejected with 409 Conflict
+    let (status, err) = c
+        .patch(
+            &format!("/api/v1/transactions/{out_id}"),
+            json!({ "title": "Tampered" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(err["error"], "transfer_update_not_supported");
+    let (status, err) = c
+        .send(Method::DELETE, &format!("/api/v1/transactions/{out_id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(err["error"], "transfer_delete_not_supported");
+
+    // Cross-currency requires to_amount, then succeeds with explicit conversion
+    let (status, err) = c
+        .post(
+            "/api/v1/transfers",
+            json!({ "from_account_id": checking_id, "to_account_id": eur_id, "amount": "100.00", "date": "2026-11-10" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "destination_amount_required");
+    let (status, fx) = c
+        .post(
+            "/api/v1/transfers",
+            json!({ "from_account_id": checking_id, "to_account_id": eur_id, "amount": "100.00", "to_amount": "92.00", "date": "2026-11-10" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(fx["outgoing"]["currency"], "USD");
+    assert_eq!(fx["incoming"]["currency"], "EUR");
+    assert_eq!(fx["incoming"]["amount"], "92.00");
+
+    // Validation rejections: same account, archived account, invalid fee category
+    let (status, err) = c
+        .post(
+            "/api/v1/transfers",
+            json!({ "from_account_id": checking_id, "to_account_id": checking_id, "amount": "10.00", "date": "2026-11-10" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "same_account");
+    let (status, err) = c
+        .post(
+            "/api/v1/transfers",
+            json!({ "from_account_id": checking_id, "to_account_id": archived_id, "amount": "10.00", "date": "2026-11-10" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "archived_account");
+    let (status, err) = c
+        .post(
+            "/api/v1/transfers",
+            json!({ "from_account_id": checking_id, "to_account_id": brokerage_id, "amount": "10.00", "date": "2026-11-10", "fee_amount": "1.00", "fee_category_id": 99999 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "invalid_category");
 }

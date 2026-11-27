@@ -489,6 +489,43 @@ def verify_interactive_workflows(chrome: str, address: str, email: str, password
             "transaction deleted status notice",
         )
         cdp.wait_for("!document.body.innerText.includes('Espresso')", "deleted transaction removed from list")
+
+        # 6. Theme persistence across reload (12.11)
+        cdp.set_input("#appearance-theme", "nord")
+        cdp.wait_for(
+            "document.documentElement.getAttribute('data-theme') === 'nord' && localStorage.getItem('walnut-theme') === 'nord'",
+            "nord theme applied and saved",
+        )
+        cdp.call("Page.reload")
+        cdp.wait_for(
+            "document.querySelector('nav[aria-label=\"Primary\"]') && document.documentElement.getAttribute('data-theme') === 'nord'",
+            "theme persisted across reload",
+        )
+
+        # 7. Responsive layout check at mobile (375px) and desktop (1280px) across all 5 sections (12.1, 12.10, 12.12)
+        for width, height, mobile in ((375, 812, True), (1280, 800, False)):
+            cdp.call(
+                "Emulation.setDeviceMetricsOverride",
+                {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": mobile},
+            )
+            for section in ("Dashboard", "Transactions", "Accounts", "Categories", "Settings"):
+                cdp.eval(
+                    f"""(() => {{
+                        const btn = [...document.querySelectorAll('nav[aria-label="Primary"] button')]
+                            .find(b => b.textContent.trim() === {json.dumps(section)});
+                        if (!btn) throw new Error('missing nav tab ' + {json.dumps(section)});
+                        btn.click();
+                    }})()"""
+                )
+                cdp.wait_for(
+                    f"[...document.querySelectorAll('nav[aria-label=\"Primary\"] button')].find(b => b.textContent.trim() === {json.dumps(section)})?.getAttribute('aria-current') === 'page'",
+                    f"{section} active at {width}x{height}",
+                )
+                overflow = cdp.eval("document.documentElement.scrollWidth > window.innerWidth")
+                if overflow:
+                    scroll_w = cdp.eval("document.documentElement.scrollWidth")
+                    inner_w = cdp.eval("window.innerWidth")
+                    raise AssertionError(f"horizontal overflow on {section} at {width}x{height}: scrollWidth={scroll_w} > innerWidth={inner_w}")
     finally:
         if cdp is not None:
             try:

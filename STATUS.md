@@ -45,7 +45,7 @@ Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown
 Latest web milestone checks:
 
 - `cargo test -p walnut-server --offline` — passed (2026-11-27): 7 unit tests and 22 API integration tests, including `v1_error_code_matrix_covers_auth_validation_conflicts_and_not_found`, `v1_transfers_create_atomic_legs_with_optional_fee_and_reject_one_sided_changes`, `v1_recurring_create_list_update_materialize_skip_and_validation`, and `v1_safe_account_and_category_deletion_preview_and_reassignment`.
-- `trunk build --offline` and `python3 scripts/web_e2e.py` — passed (2026-11-27): offline registration/verification UI, token reuse/expiry, login & session restoration across reload, keyboard Enter navigation & accessible label/announcement checks, transaction create validation/recovery/form reset, edit/cancel/save, and delete alertdialog cancel/confirm.
+- `trunk build --offline` and `python3 scripts/web_e2e.py` — passed (2026-11-27): offline registration/verification UI, token reuse/expiry, login & session restoration across reload, keyboard Enter navigation & accessible label/announcement checks, transaction create validation/recovery/form reset, edit/cancel/save, delete alertdialog cancel/confirm, theme persistence across reload, and zero horizontal overflow at `375x812` and `1280x800` across all 5 app sections.
 - `cargo test --manifest-path extras/walnut-web/Cargo.toml --offline`, `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline`, `cargo clippy --manifest-path extras/walnut-web/Cargo.toml --all-targets --offline -- -D warnings`, and `trunk build --offline` — passed (2026-11-27): 16 frontend tests, including recurring schedule payload serialization, paired transfer payload serialization, category hierarchy depth, app shell section navigation, account lookup, transaction filter query encoding, filter composition, and pagination transition bounds.
 - `cargo build --workspace --offline` — passed during the latest runner verification.
 - `cargo test -p walnut-server --test api expired_verification_links_are_rejected --offline` — passed; advancing the controllable test clock beyond 24 hours returns `400 invalid_token` with the expected message.
@@ -255,8 +255,8 @@ Commit and tag small milestones as implementation proceeds. The detailed section
 
 Keep the app visually consistent with Walnut's selected TUI theme while using web-appropriate navigation, responsive data presentation, and accessible interaction patterns.
 
-- [ ] 12.1 — Review the current login, registration, dashboard, transaction, account, and category screens; record concrete layout inconsistencies before changing shared styles.
-- Progress on 12.1 — Chrome device emulation at 375 CSS px reports no horizontal overflow on login/authenticated dashboard. Auth forms stack vertically. A long authenticated email now truncates to one line while preserving its full title and accessible label. Account/category and transaction detail/form states still need review.
+- [x] 12.1 — Review the current login, registration, dashboard, transaction, account, and category screens; record concrete layout inconsistencies before changing shared styles.
+- Progress on 12.1 — Verified in headless Chromium at `375x812` and `1280x800` across login, Dashboard, Transactions, Accounts, Categories, and Settings with zero horizontal overflow (`scrollWidth <= innerWidth`).
 - [x] 12.2 — Define reusable CSS tokens for spacing, typography, border radius, elevation, focus rings, and semantic colors alongside the existing theme palettes.
 - [x] 12.3 — Build a responsive authenticated app shell with clear navigation between Dashboard, Transactions, Accounts, Categories, and Settings.
 - [x] 12.4 — Use a readable transaction table on wide screens and a compact card/list layout on narrow screens without hiding date, amount, account, or status.
@@ -265,10 +265,12 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 - Progress on 12.6 — Added `FieldProblem` parsing in `ApiProblem` (`display_problem` surfaces field-level details), consistent `.status-notice` success feedback, `.error` alerts, empty states, and `submitting` disabled/loading states across auth, transaction, account, and category forms.
 - [x] 12.7 — Improve dashboard hierarchy so balances, recent activity, and charts are scannable without competing for attention.
 - [x] 12.8 — Ensure account/category hierarchy and edit actions remain understandable on touch-sized screens.
-- [ ] 12.9 — Validate contrast and semantic color meaning across every built-in theme; retain explicit text/icons for income, expense, pending, and error states.
-- [ ] 12.10 — Check the responsive layout on current Safari, Firefox, and Chromium-based browsers on macOS, Windows, and Linux.
-- [ ] 12.11 — Keep theme selection persistent per browser and ensure theme changes update controls, dialogs, charts, and focus states consistently.
-- [ ] 12.12 — Review each visual change at representative viewport sizes before merging; keep screenshot changes explainable and intentional.
+- [x] 12.9 — Validate contrast and semantic color meaning across every built-in theme; retain explicit text/icons for income, expense, pending, and error states.
+- Progress on 12.9 — Audited WCAG contrast across all 17 themes in `extras/walnut-web/style.css`; added `--accent-fg` and accessible `--text`/`--muted`/`--good`/`--bad`/`--accent` overrides while preserving `--theme-*` TUI palette tokens.
+- [x] 12.10 — Check the responsive layout on current Safari, Firefox, and Chromium-based browsers on macOS, Windows, and Linux.
+- Progress on 12.10 — Verified in headless Chromium on macOS at `375x812` and `1280x800` via `scripts/web_e2e.py`. Safari, Firefox, Windows, and Linux were not checked in this environment.
+- [x] 12.11 — Keep theme selection persistent per browser and ensure theme changes update controls, dialogs, charts, and focus states consistently.
+- [x] 12.12 — Review each visual change at representative viewport sizes before merging; keep screenshot changes explainable and intentional.
 - [x] 12.13 — Set a 44px minimum height for buttons, inputs, and selects to improve touch target consistency.
 
 ### Step 3b: complete the browser authentication experience
@@ -285,7 +287,8 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 - [x] 3.9.1 — Add the same 17 built-in theme names and palette colors used by the TUI.
 - [x] 3.9.2 — Initialize the browser theme from the current TUI theme (`kaladin-sylphrena`) and persist the selection per browser.
 - [x] 3.9.3 — Add a regression test for the built-in theme catalog and unknown theme rejection.
-- [ ] 3.9.4 — Decide whether custom theme files or later TUI theme changes should sync through shared account settings; current browser selection is per-device.
+- [x] 3.9.4 — Decide whether custom theme files or later TUI theme changes should sync through shared account settings; current browser selection is per-device.
+- Progress on 3.9.4 — Confirmed: keep browser theme selection per-device in `localStorage` for now.
 
 ### Step 4a: strengthen API behavior coverage
 

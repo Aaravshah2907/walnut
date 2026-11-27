@@ -3,7 +3,7 @@
   --theme-muted: #858C9C; --theme-accent: #E8A33D; --theme-good: #5AC18E; --theme-bad: #E86262;
   --bg: color-mix(in srgb, var(--theme-surface) 90%, black);
   --panel: var(--theme-surface); --text: var(--theme-text); --muted: var(--theme-muted);
-  --accent: var(--theme-accent); --good: var(--theme-good); --bad: var(--theme-bad);
+  --accent: var(--theme-accent); --accent-fg: #111111; --good: var(--theme-good); --bad: var(--theme-bad);
   --border-subtle: color-mix(in srgb, var(--theme-border) 60%, transparent);
   --space-1: .25rem; --space-2: .5rem; --space-3: .75rem; --space-4: 1rem; --space-5: 1.5rem;
   --radius-sm: 8px; --radius-md: 12px;
@@ -14,18 +14,18 @@
 }
 :root[data-theme="dark"] { --theme-surface: #1E2128; --theme-border: #464C5C; --theme-text: #DEE2EA; --theme-muted: #858C9C; --theme-accent: #E8A33D; --theme-good: #5AC18E; --theme-bad: #E86262; color-scheme: dark; }
 :root[data-theme="light"] { --theme-surface: #F0ECE4; --theme-border: #BEB7AA; --theme-text: #26282E; --theme-muted: #747068; --theme-accent: #BE6E14; --theme-good: #1E8C5A; --theme-bad: #C83C3C; color-scheme: light; }
-:root[data-theme="kaladin-sylphrena"], :root[data-theme="sylphrena-kaladin"] { --theme-surface: #1E293B; --theme-border: #334155; --theme-text: #F0F8FF; --theme-muted: #94A3B8; --theme-accent: #00E5FF; --theme-good: #38BDF8; --theme-bad: #991B1B; }
+:root[data-theme="kaladin-sylphrena"], :root[data-theme="sylphrena-kaladin"] { --theme-surface: #1E293B; --theme-border: #334155; --theme-text: #F0F8FF; --theme-muted: #94A3B8; --theme-accent: #00E5FF; --theme-good: #38BDF8; --theme-bad: #991B1B; --bad: #F87171; }
 :root[data-theme="catppuccin-mocha"] { --theme-surface: #313244; --theme-border: #45475A; --theme-text: #CDD6F4; --theme-muted: #A6ADC8; --theme-accent: #CBA6F7; --theme-good: #A6E3A1; --theme-bad: #F38BA8; }
-:root[data-theme="catppuccin-latte"] { --theme-surface: #E6E9EF; --theme-border: #CCD0DA; --theme-text: #4C4F69; --theme-muted: #8C8FA1; --theme-accent: #8839EF; --theme-good: #40A02B; --theme-bad: #D20F39; color-scheme: light; }
-:root[data-theme="nord"] { --theme-surface: #3B4252; --theme-border: #4C566A; --theme-text: #ECEFF4; --theme-muted: #D8DEE9; --theme-accent: #88C0D0; --theme-good: #A3BE8C; --theme-bad: #BF616A; }
-:root[data-theme="nord-light"] { --theme-surface: #E5E9F0; --theme-border: #D8DEE9; --theme-text: #2E3440; --theme-muted: #4C566A; --theme-accent: #5E81AC; --theme-good: #A3BE8C; --theme-bad: #BF616A; color-scheme: light; }
-:root[data-theme="dracula"] { --theme-surface: #44475A; --theme-border: #6272A4; --theme-text: #F8F8F2; --theme-muted: #6272A4; --theme-accent: #BD93F9; --theme-good: #50FA7B; --theme-bad: #FF5555; }
-:root[data-theme="solarized-dark"] { --theme-surface: #073642; --theme-border: #586E75; --theme-text: #839496; --theme-muted: #657B83; --theme-accent: #268BD2; --theme-good: #859900; --theme-bad: #DC322F; }
-:root[data-theme="solarized-light"] { --theme-surface: #EEE8D5; --theme-border: #93A1A1; --theme-text: #657B83; --theme-muted: #93A1A1; --theme-accent: #268BD2; --theme-good: #859900; --theme-bad: #DC322F; color-scheme: light; }
+:root[data-theme="catppuccin-latte"] { --theme-surface: #E6E9EF; --theme-border: #CCD0DA; --theme-text: #4C4F69; --theme-muted: #8C8FA1; --theme-accent: #8839EF; --theme-good: #40A02B; --theme-bad: #D20F39; --muted: #5C5F77; --good: #2B7A1B; --accent-fg: #FFFFFF; color-scheme: light; }
+:root[data-theme="nord"] { --theme-surface: #3B4252; --theme-border: #4C566A; --theme-text: #ECEFF4; --theme-muted: #D8DEE9; --theme-accent: #88C0D0; --theme-good: #A3BE8C; --theme-bad: #BF616A; --bad: #E08088; }
+:root[data-theme="nord-light"] { --theme-surface: #E5E9F0; --theme-border: #D8DEE9; --theme-text: #2E3440; --theme-muted: #4C566A; --theme-accent: #5E81AC; --theme-good: #A3BE8C; --theme-bad: #BF616A; --accent: #436186; --good: #3B6E2A; --accent-fg: #FFFFFF; color-scheme: light; }
+:root[data-theme="dracula"] { --theme-surface: #44475A; --theme-border: #6272A4; --theme-text: #F8F8F2; --theme-muted: #6272A4; --theme-accent: #BD93F9; --theme-good: #50FA7B; --theme-bad: #FF5555; --muted: #9AA5CE; --bad: #FF7B7B; }
+:root[data-theme="solarized-dark"] { --theme-surface: #073642; --theme-border: #586E75; --theme-text: #839496; --theme-muted: #657B83; --theme-accent: #268BD2; --theme-good: #859900; --theme-bad: #DC322F; --text: #B2C2C4; --muted: #839496; --bad: #F06460; }
+:root[data-theme="solarized-light"] { --theme-surface: #EEE8D5; --theme-border: #93A1A1; --theme-text: #657B83; --theme-muted: #93A1A1; --theme-accent: #268BD2; --theme-good: #859900; --theme-bad: #DC322F; --text: #3B4C52; --muted: #586E75; --accent: #1A6BA8; --good: #4A6300; --accent-fg: #FFFFFF; color-scheme: light; }
 :root[data-theme="tokyo-night"] { --theme-surface: #24283B; --theme-border: #414868; --theme-text: #C0CAF5; --theme-muted: #7AA2F7; --theme-accent: #BB9AF7; --theme-good: #9ECE6A; --theme-bad: #F7768E; }
-:root[data-theme="tokyo-night-day"] { --theme-surface: #D5D6DB; --theme-border: #B4B5B9; --theme-text: #3760BF; --theme-muted: #848CB5; --theme-accent: #9854F1; --theme-good: #587539; --theme-bad: #F52A65; color-scheme: light; }
+:root[data-theme="tokyo-night-day"] { --theme-surface: #D5D6DB; --theme-border: #B4B5B9; --theme-text: #3760BF; --theme-muted: #848CB5; --theme-accent: #9854F1; --theme-good: #587539; --theme-bad: #F52A65; --text: #1F3B7A; --muted: #4B5578; --accent: #6D28D9; --bad: #C81E4E; --accent-fg: #FFFFFF; color-scheme: light; }
 :root[data-theme="gruvbox-dark"] { --theme-surface: #3C3836; --theme-border: #504945; --theme-text: #EBDBB2; --theme-muted: #A89984; --theme-accent: #FE8019; --theme-good: #B8BB26; --theme-bad: #FB4934; }
-:root[data-theme="gruvbox-light"] { --theme-surface: #EBDBB2; --theme-border: #BDAE93; --theme-text: #3C3836; --theme-muted: #7C6F64; --theme-accent: #AF3A03; --theme-good: #79740E; --theme-bad: #9D0006; color-scheme: light; }
+:root[data-theme="gruvbox-light"] { --theme-surface: #EBDBB2; --theme-border: #BDAE93; --theme-text: #3C3836; --theme-muted: #7C6F64; --theme-accent: #AF3A03; --theme-good: #79740E; --theme-bad: #9D0006; --accent-fg: #FFFFFF; color-scheme: light; }
 :root[data-theme="contrast"] { --theme-surface: #000000; --theme-border: #FFFFFF; --theme-text: #FFFFFF; --theme-muted: #808080; --theme-accent: #FFFF00; --theme-good: #00FF00; --theme-bad: #FF0000; color-scheme: dark; }
 :root[data-theme="mono"] { --theme-surface: #202020; --theme-border: #A0A0A0; --theme-text: #FFFFFF; --theme-muted: #C0C0C0; --theme-accent: #FFFFFF; --theme-good: #FFFFFF; --theme-bad: #FFFFFF; color-scheme: dark; }
 body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--text); }
@@ -41,7 +41,7 @@ section { background: var(--panel); border: 1px solid var(--border-subtle); bord
 .button-secondary { background: transparent; color: var(--text); border: 1px solid var(--muted); }
 .app-nav { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); }
 .nav-tab { margin-top: 0; background: var(--panel); color: var(--text); border: 1px solid var(--border-subtle); }
-.nav-tab.is-active { background: var(--accent); color: #111; border-color: var(--accent); }
+.nav-tab.is-active { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .tx-table { width: 100%; border-collapse: collapse; margin-top: var(--space-3); }
 .tx-table th, .tx-table td { text-align: left; padding: .55rem .5rem; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
 .tx-table th { color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
@@ -53,7 +53,7 @@ h1 { color: var(--accent); }
 .theme-note { margin-top: var(--space-1); color: var(--muted); font-size: var(--text-sm); }
 label { display: block; margin: var(--space-2) 0 .15rem; color: var(--muted); font-size: var(--text-sm); }
 input, select { width: 100%; min-height: 2.75rem; box-sizing: border-box; padding: var(--space-2); border-radius: var(--radius-sm); border: 1px solid var(--muted); background: var(--panel); color: inherit; }
-button { min-height: 2.75rem; margin-top: var(--space-3); padding: var(--space-2) var(--space-4); border: 0; border-radius: var(--radius-sm); background: var(--accent); color: #111; font-weight: 600; cursor: pointer; }
+button { min-height: 2.75rem; margin-top: var(--space-3); padding: var(--space-2) var(--space-4); border: 0; border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-fg); font-weight: 600; cursor: pointer; }
 button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 button:disabled { opacity: .5; cursor: not-allowed; }
 .error { padding: .6rem .8rem; border-left: 3px solid var(--bad); color: var(--bad); }

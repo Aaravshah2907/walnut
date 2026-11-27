@@ -44,9 +44,9 @@ Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown
 
 Latest web milestone checks:
 
-- `cargo test -p walnut-server --offline` — passed (2026-11-27): 7 unit tests and 20 API integration tests, including `v1_error_code_matrix_covers_auth_validation_conflicts_and_not_found` and `v1_transfers_create_atomic_legs_with_optional_fee_and_reject_one_sided_changes`.
+- `cargo test -p walnut-server --offline` — passed (2026-11-27): 7 unit tests and 21 API integration tests, including `v1_error_code_matrix_covers_auth_validation_conflicts_and_not_found`, `v1_transfers_create_atomic_legs_with_optional_fee_and_reject_one_sided_changes`, and `v1_recurring_create_list_update_materialize_skip_and_validation`.
 - `trunk build --offline` and `python3 scripts/web_e2e.py` — passed (2026-11-27) after adding the app shell navigation, transaction filters, and responsive transaction table.
-- `cargo test --manifest-path extras/walnut-web/Cargo.toml --offline`, `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline`, `cargo clippy --manifest-path extras/walnut-web/Cargo.toml --all-targets --offline -- -D warnings`, and `trunk build --offline` — passed (2026-11-27): 15 frontend tests, including paired transfer payload serialization, category hierarchy depth, app shell section navigation, account lookup, transaction filter query encoding, filter composition, and pagination transition bounds.
+- `cargo test --manifest-path extras/walnut-web/Cargo.toml --offline`, `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline`, `cargo clippy --manifest-path extras/walnut-web/Cargo.toml --all-targets --offline -- -D warnings`, and `trunk build --offline` — passed (2026-11-27): 16 frontend tests, including recurring schedule payload serialization, paired transfer payload serialization, category hierarchy depth, app shell section navigation, account lookup, transaction filter query encoding, filter composition, and pagination transition bounds.
 - `cargo build --workspace --offline` — passed during the latest runner verification.
 - `cargo test -p walnut-server --test api expired_verification_links_are_rejected --offline` — passed; advancing the controllable test clock beyond 24 hours returns `400 invalid_token` with the expected message.
 - `cargo test --offline` in `extras/walnut-web` — passed: 10 frontend tests, including URL-decoded verification-token extraction and sparse-chart geometry.
@@ -323,7 +323,7 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 - [ ] 4.5.5 — Verify keyboard interaction and accessible focus/announcement behavior in a browser.
 - [x] 4.6 — Design a dedicated atomic transfer endpoint with optional fee and category.
 - [x] 4.7 — Add tests for paired transfer creation and prevent one-sided changes.
-- [ ] 4.8 — Add recurring schedule create/edit/list and occurrence materialization controls.
+- [x] 4.8 — Add recurring schedule create/edit/list and occurrence materialization controls.
 - [ ] 4.9 — Define safe account/category deletion only if needed; include preview and explicit reassignment semantics.
 
 ### Step 5a: add an opt-in no-login browser mode for the TUI local database

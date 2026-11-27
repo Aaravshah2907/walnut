@@ -63,6 +63,13 @@ pub fn router(state: Shared) -> Router {
                 .delete(v1_delete_transaction),
         )
         .route("/api/v1/transfers", post(v1_create_transfer))
+        .route(
+            "/api/v1/recurring",
+            get(v1_list_recurring).post(v1_create_recurring),
+        )
+        .route("/api/v1/recurring/{id}", patch(v1_update_recurring))
+        .route("/api/v1/recurring/materialize", post(v1_materialize_recurring))
+        .route("/api/v1/recurring/{id}/skip", post(v1_skip_recurring))
         .with_state(state)
 }
 // ANCHOR_END: router
@@ -773,11 +780,12 @@ struct V1NewCategory {
     color: String,
 }
 
-fn deserialize_nullable<'de, D>(deserializer: D) -> Result<Option<Option<i64>>, D::Error>
+fn deserialize_nullable<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
+    T: serde::Deserialize<'de>,
     D: serde::Deserializer<'de>,
 {
-    Ok(Some(Option::<i64>::deserialize(deserializer)?))
+    Ok(Some(Option::<T>::deserialize(deserializer)?))
 }
 
 impl<'de> Deserialize<'de> for V1Icon {
@@ -1615,4 +1623,357 @@ async fn v1_create_transfer(
     })
     .await?;
     Ok((StatusCode::CREATED, Json(created)))
+}
+
+
+#[derive(Deserialize)]
+struct V1NewRecurring {
+    account_id: i64,
+    category_id: Option<i64>,
+    title: String,
+    #[serde(default)]
+    note: Option<String>,
+    amount: String,
+    flow: String,
+    #[serde(default)]
+    kind: Option<String>,
+    start_date: String,
+    every: u32,
+    unit: String,
+    #[serde(default)]
+    end_date: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct V1PatchRecurring {
+    title: Option<String>,
+    note: Option<String>,
+    amount: Option<String>,
+    flow: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    category_id: Option<Option<i64>>,
+    every: Option<u32>,
+    unit: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_nullable")]
+    end_date: Option<Option<String>>,
+}
+
+#[derive(Deserialize)]
+struct V1MaterializeReq {
+    #[serde(default)]
+    until_date: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct V1SkipReq {
+    date: String,
+}
+
+fn parse_unit(raw: &str) -> Result<walnut_core::recurrence::Unit, ApiError> {
+    use walnut_core::recurrence::Unit;
+    match raw.to_ascii_lowercase().as_str() {
+        "day" => Ok(Unit::Day),
+        "week" => Ok(Unit::Week),
+        "month" => Ok(Unit::Month),
+        "year" => Ok(Unit::Year),
+        _ => Err(ApiError::BadRequest(
+            "invalid_unit",
+            "Unit must be day, week, month, or year".into(),
+        )),
+    }
+}
+
+async fn v1_list_recurring(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+) -> Result<Json<Page<V1Transaction>>, ApiError> {
+    let data = blocking(&state, move |st| {
+        let repo = st.user_repo(user.id)?;
+        let mut items: Vec<V1Transaction> = repo
+            .transactions(&walnut_core::repo::TxFilter::default())?
+            .into_iter()
+            .filter(|t| t.recurrence.is_some())
+            .map(v1_transaction)
+            .collect();
+        items.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.id.cmp(&b.id)));
+        Ok(items)
+    })
+    .await?;
+    let limit = data.len().max(1);
+    Ok(Json(Page {
+        data,
+        page: PageInfo {
+            limit,
+            offset: 0,
+            has_more: false,
+        },
+    }))
+}
+
+async fn v1_create_recurring(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Json(body): Json<V1NewRecurring>,
+) -> Result<(StatusCode, Json<V1Transaction>), ApiError> {
+    if body.every == 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_interval",
+            "Interval must be at least 1".into(),
+        ));
+    }
+    let unit = parse_unit(&body.unit)?;
+    let expense = match body.flow.as_str() {
+        "expense" => true,
+        "income" => false,
+        _ => {
+            return Err(ApiError::BadRequest(
+                "invalid_flow",
+                "Flow must be expense or income".into(),
+            ));
+        }
+    };
+    let kind = match body.kind.as_deref().unwrap_or("repeating") {
+        "repeating" => walnut_core::model::TxKind::Repeating,
+        "subscription" => walnut_core::model::TxKind::Subscription,
+        _ => {
+            return Err(ApiError::BadRequest(
+                "invalid_kind",
+                "Recurring kind must be repeating or subscription".into(),
+            ));
+        }
+    };
+    let start = chrono::NaiveDate::parse_from_str(body.start_date.trim(), "%Y-%m-%d")
+        .map_err(|_| ApiError::BadRequest("invalid_date", "start_date must use YYYY-MM-DD".into()))?;
+    let end = body
+        .end_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| {
+                ApiError::BadRequest("invalid_date", "end_date must use YYYY-MM-DD".into())
+            })
+        })
+        .transpose()?;
+    if end.is_some_and(|e| e < start) {
+        return Err(ApiError::BadRequest(
+            "invalid_date",
+            "end_date must be on or after start_date".into(),
+        ));
+    }
+
+    let created = blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let accounts = repo.accounts()?;
+        let categories = repo.categories()?;
+        let today = DateTime::from_timestamp(st.now(), 0)
+            .map(|d| d.date_naive())
+            .unwrap_or_default();
+        let input = TransactionInput {
+            account: Some(walnut_core::model::AccountId(body.account_id)),
+            category: body.category_id.map(walnut_core::model::CategoryId),
+            title: body.title,
+            amount: body.amount,
+            date: body.start_date,
+            note: body.note.unwrap_or_default(),
+            expense,
+            rate: String::new(),
+        };
+        let mut new = validate_transaction(
+            &input,
+            &Context {
+                today,
+                accounts: &accounts,
+                categories: &categories,
+            },
+        )
+        .map_err(ApiError::Validation)?;
+        new.kind = kind;
+        new.recurrence = Some(walnut_core::recurrence::Recurrence {
+            every: body.every,
+            unit,
+            start,
+            end,
+        });
+        Ok(v1_transaction(repo.add_transaction(new)?))
+    })
+    .await?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn v1_update_recurring(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+    Json(body): Json<V1PatchRecurring>,
+) -> Result<Json<V1Transaction>, ApiError> {
+    if id <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_id",
+            "ID must be positive".into(),
+        ));
+    }
+    if body.every.is_some_and(|e| e == 0) {
+        return Err(ApiError::BadRequest(
+            "invalid_interval",
+            "Interval must be at least 1".into(),
+        ));
+    }
+    let unit = body.unit.as_deref().map(parse_unit).transpose()?;
+    if body
+        .flow
+        .as_deref()
+        .is_some_and(|f| !matches!(f, "expense" | "income"))
+    {
+        return Err(ApiError::BadRequest(
+            "invalid_flow",
+            "Flow must be expense or income".into(),
+        ));
+    }
+    let end_patch = body
+        .end_date
+        .map(|opt| {
+            opt.map(|s| {
+                chrono::NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").map_err(|_| {
+                    ApiError::BadRequest("invalid_date", "end_date must use YYYY-MM-DD".into())
+                })
+            })
+            .transpose()
+        })
+        .transpose()?;
+
+    let updated = blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let mut tx = repo.transaction(TransactionId(id))?;
+        let Some(mut rec) = tx.recurrence else {
+            return Err(ApiError::BadRequest(
+                "not_recurring",
+                "Transaction does not have a recurrence schedule".into(),
+            ));
+        };
+        if let Some(every) = body.every {
+            rec.every = every;
+        }
+        if let Some(u) = unit {
+            rec.unit = u;
+        }
+        if let Some(end) = end_patch {
+            if end.is_some_and(|e| e < rec.start) {
+                return Err(ApiError::BadRequest(
+                    "invalid_date",
+                    "end_date must be on or after start_date".into(),
+                ));
+            }
+            rec.end = end;
+        }
+        if let Some(title) = body.title {
+            let trimmed = title.trim();
+            if trimmed.is_empty() {
+                return Err(ApiError::BadRequest(
+                    "invalid_field",
+                    "Title cannot be blank".into(),
+                ));
+            }
+            tx.title = trimmed.to_owned();
+        }
+        if let Some(note) = body.note {
+            tx.note = note.trim().to_owned();
+        }
+        if let Some(cat_opt) = body.category_id {
+            if let Some(cid) = cat_opt
+                && (cid <= 0 || !repo.categories()?.iter().any(|c| c.id.0 == cid))
+            {
+                return Err(ApiError::BadRequest(
+                    "invalid_category",
+                    "Category does not exist".into(),
+                ));
+            }
+            tx.category = cat_opt.map(walnut_core::model::CategoryId);
+        }
+        if body.amount.is_some() || body.flow.is_some() {
+            let currency = tx.amount.currency();
+            let raw_amount = body
+                .amount
+                .unwrap_or_else(|| tx.amount.abs().to_decimal().to_string());
+            let parsed = parse_positive_money(&raw_amount, currency)?;
+            let is_expense = body
+                .flow
+                .as_deref()
+                .map(|f| f == "expense")
+                .unwrap_or_else(|| tx.amount.minor() < 0);
+            tx.amount = if is_expense { parsed.neg() } else { parsed };
+        }
+        tx.recurrence = Some(rec);
+        repo.update_transaction(&tx)?;
+        Ok(v1_transaction(tx))
+    })
+    .await?;
+    Ok(Json(updated))
+}
+
+async fn v1_materialize_recurring(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Json(body): Json<V1MaterializeReq>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let custom_until = body
+        .until_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| {
+                ApiError::BadRequest("invalid_date", "until_date must use YYYY-MM-DD".into())
+            })
+        })
+        .transpose()?;
+
+    let count = blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let until = custom_until.unwrap_or_else(|| {
+            DateTime::from_timestamp(st.now(), 0)
+                .map(|d| d.date_naive())
+                .unwrap_or_default()
+        });
+        Ok(walnut_core::scheduler::materialize_recurring(
+            &mut repo,
+            until,
+        )?)
+    })
+    .await?;
+    Ok(Json(serde_json::json!({ "materialized": count })))
+}
+
+async fn v1_skip_recurring(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+    Json(body): Json<V1SkipReq>,
+) -> Result<Json<V1Transaction>, ApiError> {
+    if id <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_id",
+            "ID must be positive".into(),
+        ));
+    }
+    let skip_date = chrono::NaiveDate::parse_from_str(body.date.trim(), "%Y-%m-%d")
+        .map_err(|_| ApiError::BadRequest("invalid_date", "date must use YYYY-MM-DD".into()))?;
+    let updated = blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let mut tx = repo.transaction(TransactionId(id))?;
+        if tx.recurrence.is_none() {
+            return Err(ApiError::BadRequest(
+                "not_recurring",
+                "Transaction does not have a recurrence schedule".into(),
+            ));
+        }
+        let tag = format!("__walnut_skip:{skip_date}");
+        if !tx.tags.contains(&tag) {
+            tx.tags.push(tag);
+            repo.update_transaction(&tx)?;
+        }
+        Ok(v1_transaction(tx))
+    })
+    .await?;
+    Ok(Json(updated))
 }

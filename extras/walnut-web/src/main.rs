@@ -46,6 +46,14 @@ fn apply_web_theme(name: &str) {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Recurrence {
+    pub every: u32,
+    pub unit: String,
+    pub start: String,
+    pub end: Option<String>,
+}
+
 // ANCHOR: api
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Tx {
@@ -64,6 +72,8 @@ pub struct Tx {
     pub status: String,
     #[serde(default)]
     pub kind: String,
+    #[serde(default)]
+    pub recurrence: Option<Recurrence>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -143,6 +153,48 @@ struct NewTransfer<'a> {
     note: Option<&'a str>,
     fee_amount: Option<&'a str>,
     fee_category_id: Option<i64>,
+}
+
+#[derive(Serialize)]
+struct NewRecurring<'a> {
+    account_id: i64,
+    category_id: Option<i64>,
+    title: &'a str,
+    note: Option<&'a str>,
+    amount: &'a str,
+    flow: &'a str,
+    kind: &'a str,
+    start_date: &'a str,
+    every: u32,
+    unit: &'a str,
+    end_date: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct PatchRecurring<'a> {
+    title: Option<&'a str>,
+    amount: Option<&'a str>,
+    flow: Option<&'a str>,
+    category_id: Option<Option<i64>>,
+    every: Option<u32>,
+    unit: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end_date: Option<Option<&'a str>>,
+}
+
+#[derive(Serialize)]
+struct MaterializeReq<'a> {
+    until_date: Option<&'a str>,
+}
+
+#[derive(Deserialize)]
+struct MaterializeResp {
+    materialized: usize,
+}
+
+#[derive(Serialize)]
+struct SkipReq<'a> {
+    date: &'a str,
 }
 
 #[derive(Serialize)]
@@ -627,6 +679,81 @@ async fn create_transfer(input: &NewTransfer<'_>) -> Result<(), String> {
     }
 }
 
+async fn fetch_recurring() -> Result<Vec<Tx>, String> {
+    let resp = Request::get("/api/v1/recurring")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        let page: Page<Tx> = resp.json().await.map_err(|e| e.to_string())?;
+        Ok(page.data)
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn create_recurring(input: &NewRecurring<'_>) -> Result<(), String> {
+    let resp = Request::post("/api/v1/recurring")
+        .json(input)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        Ok(())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn update_recurring(id: i64, input: &PatchRecurring<'_>) -> Result<(), String> {
+    let resp = Request::patch(&format!("/api/v1/recurring/{id}"))
+        .json(input)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        Ok(())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn materialize_recurring(until_date: Option<&str>) -> Result<usize, String> {
+    let resp = Request::post("/api/v1/recurring/materialize")
+        .json(&MaterializeReq { until_date })
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        let body: MaterializeResp = resp.json().await.map_err(|e| e.to_string())?;
+        Ok(body.materialized)
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn skip_recurring(id: i64, date: &str) -> Result<(), String> {
+    let resp = Request::post(&format!("/api/v1/recurring/{id}/skip"))
+        .json(&SkipReq { date })
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        Ok(())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
 // ANCHOR: login_view
 #[component]
 fn LoginForm(on_success: Callback<()>) -> impl IntoView {
@@ -1080,6 +1207,337 @@ fn CategoriesPanel() -> impl IntoView {
     }
 }
 
+#[component]
+fn RecurringPanel(
+    accounts: ReadSignal<Vec<Account>>,
+    categories: ReadSignal<Vec<Category>>,
+    on_change: Callback<()>,
+    on_unauthorized: Callback<()>,
+) -> impl IntoView {
+    let (items, set_items) = signal(Vec::<Tx>::new());
+    let (loading, set_loading) = signal(true);
+    let (editing, set_editing) = signal(None::<i64>);
+    let (skip_target, set_skip_target) = signal(None::<i64>);
+    let (skip_date, set_skip_date) = signal(String::new());
+    let (until_date, set_until_date) = signal(String::new());
+    let (account_id, set_account_id) = signal(0_i64);
+    let (category_id, set_category_id) = signal(None::<i64>);
+    let (title, set_title) = signal(String::new());
+    let (amount, set_amount) = signal(String::new());
+    let (flow, set_flow) = signal("expense".to_owned());
+    let (kind, set_kind) = signal("repeating".to_owned());
+    let (start_date, set_start_date) = signal(String::new());
+    let (every, set_every) = signal("1".to_owned());
+    let (unit, set_unit) = signal("month".to_owned());
+    let (end_date, set_end_date) = signal(String::new());
+    let (submitting, set_submitting) = signal(false);
+    let (error, set_error) = signal(None::<String>);
+    let (success, set_success) = signal(None::<String>);
+
+    let reload = move || {
+        set_loading.set(true);
+        spawn_local(async move {
+            match fetch_recurring().await {
+                Ok(list) => {
+                    set_items.set(list);
+                    set_error.set(None);
+                }
+                Err(message) if message.starts_with("session_expired:") => on_unauthorized.run(()),
+                Err(message) => set_error.set(Some(message)),
+            }
+            set_loading.set(false);
+        });
+    };
+
+    Effect::new(move |_| {
+        if account_id.get() == 0
+            && let Some(first) = accounts.get().first()
+        {
+            set_account_id.set(first.id);
+        }
+    });
+    Effect::new(move |_| reload());
+
+    let save = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let edit_id = editing.get_untracked();
+        let acc = account_id.get_untracked();
+        let cat = category_id.get_untracked();
+        let title_val = title.get_untracked();
+        let amount_val = amount.get_untracked();
+        let flow_val = flow.get_untracked();
+        let kind_val = kind.get_untracked();
+        let start_val = start_date.get_untracked();
+        let every_val = every.get_untracked().trim().parse::<u32>().unwrap_or(0);
+        let unit_val = unit.get_untracked();
+        let end_val = end_date.get_untracked();
+        set_submitting.set(true);
+        set_error.set(None);
+        set_success.set(None);
+        spawn_local(async move {
+            let end_opt = (!end_val.trim().is_empty()).then_some(end_val.trim());
+            let result = match edit_id {
+                Some(id) => {
+                    update_recurring(
+                        id,
+                        &PatchRecurring {
+                            title: Some(&title_val),
+                            amount: Some(&amount_val),
+                            flow: Some(&flow_val),
+                            category_id: Some(cat),
+                            every: Some(every_val),
+                            unit: Some(&unit_val),
+                            end_date: Some(end_opt),
+                        },
+                    )
+                    .await
+                }
+                None => {
+                    create_recurring(&NewRecurring {
+                        account_id: acc,
+                        category_id: cat,
+                        title: &title_val,
+                        note: None,
+                        amount: &amount_val,
+                        flow: &flow_val,
+                        kind: &kind_val,
+                        start_date: &start_val,
+                        every: every_val,
+                        unit: &unit_val,
+                        end_date: end_opt,
+                    })
+                    .await
+                }
+            };
+            set_submitting.set(false);
+            match result {
+                Ok(()) => {
+                    set_editing.set(None);
+                    set_title.set(String::new());
+                    set_amount.set(String::new());
+                    set_end_date.set(String::new());
+                    set_success.set(Some(if edit_id.is_some() {
+                        "Recurring schedule updated.".into()
+                    } else {
+                        "Recurring schedule created.".into()
+                    }));
+                    reload();
+                    on_change.run(());
+                }
+                Err(message) if message.starts_with("session_expired:") => on_unauthorized.run(()),
+                Err(message) => set_error.set(Some(message)),
+            }
+        });
+    };
+
+    let run_materialize = move |_| {
+        let until_val = until_date.get_untracked();
+        set_submitting.set(true);
+        set_error.set(None);
+        set_success.set(None);
+        spawn_local(async move {
+            let opt = (!until_val.trim().is_empty()).then_some(until_val.trim());
+            let result = materialize_recurring(opt).await;
+            set_submitting.set(false);
+            match result {
+                Ok(count) => {
+                    set_success.set(Some(format!("Materialized {count} due occurrence(s).")));
+                    on_change.run(());
+                }
+                Err(message) if message.starts_with("session_expired:") => on_unauthorized.run(()),
+                Err(message) => set_error.set(Some(message)),
+            }
+        });
+    };
+
+    let submit_skip = move |id: i64| {
+        let date_val = skip_date.get_untracked();
+        set_submitting.set(true);
+        set_error.set(None);
+        set_success.set(None);
+        spawn_local(async move {
+            let result = skip_recurring(id, date_val.trim()).await;
+            set_submitting.set(false);
+            match result {
+                Ok(()) => {
+                    set_skip_target.set(None);
+                    set_skip_date.set(String::new());
+                    set_success.set(Some(format!("Skipped occurrence on {}.", date_val.trim())));
+                    reload();
+                }
+                Err(message) if message.starts_with("session_expired:") => on_unauthorized.run(()),
+                Err(message) => set_error.set(Some(message)),
+            }
+        });
+    };
+
+    view! {
+        <section>
+            <h2>"Recurring schedules"</h2>
+            <div class="fields-inline">
+                <div>
+                    <label for="rec-until">"Materialize until (optional)"</label>
+                    <input id="rec-until" type="date" prop:value=move || until_date.get() on:input:target=move |ev| set_until_date.set(ev.target().value()) />
+                </div>
+                <div>
+                    <button type="button" class="button-secondary" disabled=move || submitting.get() on:click=run_materialize>
+                        "Materialize due"
+                    </button>
+                </div>
+            </div>
+            {move || loading.get().then(|| view! { <p>"Loading recurring schedules..."</p> })}
+            {move || (!loading.get() && items.get().is_empty()).then(|| view! { <p>"No recurring schedules yet."</p> })}
+            <ul>
+                <For each=move || items.get() key=|tx| tx.id let:tx>
+                    {let selected = tx.clone();
+                    let rec_summary = tx
+                        .recurrence
+                        .as_ref()
+                        .map(|r| {
+                            let end_txt = r
+                                .end
+                                .as_deref()
+                                .map(|e| format!(", until {e}"))
+                                .unwrap_or_default();
+                            format!("Every {} {} from {}{}", r.every, r.unit.to_lowercase(), r.start, end_txt)
+                        })
+                        .unwrap_or_default();
+                    let tx_id = tx.id;
+                    view! {
+                        <li>
+                            <span>
+                                <strong>{tx.title.clone()}</strong>
+                                " · " {tx.amount.clone()} " " {tx.currency.clone()}
+                                " · " {tx.kind.clone()}
+                                " (" {rec_summary} ")"
+                            </span>
+                            <span class="row-actions">
+                                <button type="button" on:click=move |_| {
+                                    set_editing.set(Some(selected.id));
+                                    set_category_id.set(selected.category_id);
+                                    set_title.set(selected.title.clone());
+                                    set_amount.set(selected.amount.trim_start_matches('-').to_owned());
+                                    set_flow.set(if selected.amount.starts_with('-') { "expense".into() } else { "income".into() });
+                                    if let Some(ref r) = selected.recurrence {
+                                        set_every.set(r.every.to_string());
+                                        set_unit.set(r.unit.to_lowercase());
+                                        set_start_date.set(r.start.clone());
+                                        set_end_date.set(r.end.clone().unwrap_or_default());
+                                    }
+                                }>"Edit"</button>
+                                <button type="button" class="button-secondary" on:click=move |_| {
+                                    set_skip_target.set(Some(tx_id));
+                                    set_skip_date.set(String::new());
+                                }>"Skip date"</button>
+                            </span>
+                            <Show when=move || skip_target.get() == Some(tx_id)>
+                                <div class="fields-inline">
+                                    <input type="date" aria-label="Skip occurrence date" prop:value=move || skip_date.get() on:input:target=move |ev| set_skip_date.set(ev.target().value()) />
+                                    <button type="button" disabled=move || submitting.get() on:click=move |_| submit_skip(tx_id)>"Confirm skip"</button>
+                                    <button type="button" class="button-secondary" on:click=move |_| set_skip_target.set(None)>"Cancel"</button>
+                                </div>
+                            </Show>
+                        </li>
+                    }}
+                </For>
+            </ul>
+            <h3>{move || if editing.get().is_some() { "Edit recurring schedule" } else { "Add recurring schedule" }}</h3>
+            <form on:submit=save>
+                <Show when=move || editing.get().is_none()>
+                    <div class="fields-inline">
+                        <div>
+                            <label for="rec-account">"Account"</label>
+                            <select id="rec-account" required prop:value=move || account_id.get().to_string() on:change:target=move |ev| {
+                                if let Ok(id) = ev.target().value().parse::<i64>() { set_account_id.set(id); }
+                            }>
+                                <For each=move || accounts.get() key=|a| a.id let:a>
+                                    <option value=a.id>{format!("{} ({})", a.name, a.currency)}</option>
+                                </For>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="rec-kind">"Kind"</label>
+                            <select id="rec-kind" prop:value=move || kind.get() on:change:target=move |ev| set_kind.set(ev.target().value())>
+                                <option value="repeating">"Repeating"</option>
+                                <option value="subscription">"Subscription"</option>
+                            </select>
+                        </div>
+                    </div>
+                </Show>
+                <div class="fields-inline">
+                    <div>
+                        <label for="rec-title">"Title"</label>
+                        <input id="rec-title" required prop:value=move || title.get() on:input:target=move |ev| set_title.set(ev.target().value()) />
+                    </div>
+                    <div>
+                        <label for="rec-amount">"Amount"</label>
+                        <input id="rec-amount" required inputmode="decimal" placeholder="15.99" prop:value=move || amount.get() on:input:target=move |ev| set_amount.set(ev.target().value()) />
+                    </div>
+                </div>
+                <div class="fields-inline">
+                    <div>
+                        <label for="rec-flow">"Flow"</label>
+                        <select id="rec-flow" prop:value=move || flow.get() on:change:target=move |ev| set_flow.set(ev.target().value())>
+                            <option value="expense">"Expense"</option>
+                            <option value="income">"Income"</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="rec-category">"Category"</label>
+                        <select id="rec-category" prop:value=move || category_id.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
+                            set_category_id.set(ev.target().value().parse::<i64>().ok());
+                        }>
+                            <option value="">"Uncategorized"</option>
+                            <For each=move || categories.get() key=|c| c.id let:c>
+                                <option value=c.id>{c.name.clone()}</option>
+                            </For>
+                        </select>
+                    </div>
+                </div>
+                <div class="fields-inline">
+                    <div>
+                        <label for="rec-every">"Every"</label>
+                        <input id="rec-every" type="number" min="1" required prop:value=move || every.get() on:input:target=move |ev| set_every.set(ev.target().value()) />
+                    </div>
+                    <div>
+                        <label for="rec-unit">"Unit"</label>
+                        <select id="rec-unit" prop:value=move || unit.get() on:change:target=move |ev| set_unit.set(ev.target().value())>
+                            <option value="day">"Day"</option>
+                            <option value="week">"Week"</option>
+                            <option value="month">"Month"</option>
+                            <option value="year">"Year"</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="fields-inline">
+                    <Show when=move || editing.get().is_none()>
+                        <div>
+                            <label for="rec-start">"Start date"</label>
+                            <input id="rec-start" type="date" required prop:value=move || start_date.get() on:input:target=move |ev| set_start_date.set(ev.target().value()) />
+                        </div>
+                    </Show>
+                    <div>
+                        <label for="rec-end">"End date (optional)"</label>
+                        <input id="rec-end" type="date" prop:value=move || end_date.get() on:input:target=move |ev| set_end_date.set(ev.target().value()) />
+                    </div>
+                </div>
+                <button type="submit" disabled=move || submitting.get()>
+                    {move || if submitting.get() { "Saving..." } else if editing.get().is_some() { "Save schedule" } else { "Add schedule" }}
+                </button>
+                <Show when=move || editing.get().is_some()>
+                    <button type="button" class="button-secondary" on:click=move |_| set_editing.set(None)>"Cancel edit"</button>
+                </Show>
+            </form>
+            <Show when=move || error.get().is_some()>
+                <p class="error" role="alert">{move || error.get().unwrap_or_default()}</p>
+            </Show>
+            <Show when=move || success.get().is_some()>
+                <p class="status-notice" role="status">{move || success.get().unwrap_or_default()}</p>
+            </Show>
+        </section>
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AppSection {
     Dashboard,
@@ -1395,6 +1853,8 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
             }
         });
     });
+    let refresh_txs =
+        Callback::new(move |_| reload(applied_filter.get_untracked(), offset.get_untracked()));
 
     view! {
         <section class="toolbar">
@@ -1706,6 +2166,12 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
                     <button type="submit" disabled=move || xfer_submitting.get()>{move || if xfer_submitting.get() { "Recording transfer..." } else { "Record transfer" }}</button>
                 </form>
             </section>
+            <RecurringPanel
+                accounts=account_list
+                categories=category_list
+                on_change=refresh_txs
+                on_unauthorized=on_logout
+            />
         </Show>
         <Show when=move || active_section.get() == AppSection::Accounts>
             <AccountsPanel on_change=refresh_accounts />
@@ -2099,5 +2565,41 @@ mod tests {
         assert_eq!(payload["amount"], "250.00");
         assert_eq!(payload["fee_amount"], "5.00");
         assert_eq!(payload["fee_category_id"], 8);
+    }
+
+    #[test]
+    fn recurring_payloads_serialize_expected_fields() {
+        let create = serde_json::to_value(NewRecurring {
+            account_id: 1,
+            category_id: Some(3),
+            title: "Rent",
+            note: None,
+            amount: "1200.00",
+            flow: "expense",
+            kind: "repeating",
+            start_date: "2026-12-01",
+            every: 1,
+            unit: "month",
+            end_date: None,
+        })
+        .unwrap();
+        assert_eq!(create["every"], 1);
+        assert_eq!(create["unit"], "month");
+        assert_eq!(create["kind"], "repeating");
+        assert_eq!(create["start_date"], "2026-12-01");
+
+        let patch = serde_json::to_value(PatchRecurring {
+            title: Some("Rent updated"),
+            amount: None,
+            flow: None,
+            category_id: None,
+            every: Some(2),
+            unit: Some("week"),
+            end_date: Some(None),
+        })
+        .unwrap();
+        assert_eq!(patch["every"], 2);
+        assert_eq!(patch["unit"], "week");
+        assert!(patch["end_date"].is_null());
     }
 }

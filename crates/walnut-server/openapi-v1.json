@@ -96,6 +96,43 @@
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewTransfer" } } } },
         "responses": { "201": { "description": "Created transfer legs", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransferResult" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" } }
       }
+    },
+    "/recurring": {
+      "get": {
+        "summary": "List recurring transaction templates",
+        "responses": { "200": { "description": "Recurring transaction page", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TransactionPage" } } } }, "401": { "$ref": "#/components/responses/Error" } }
+      },
+      "post": {
+        "summary": "Create a recurring transaction schedule",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewRecurring" } } } },
+        "responses": { "201": { "description": "Created recurring transaction", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transaction" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "422": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/recurring/{id}": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "patch": {
+        "summary": "Update recurrence parameters",
+        "description": "Omitted fields are preserved. Explicit null on end_date clears it. Only applies to transactions with an existing recurrence schedule.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PatchRecurring" } } } },
+        "responses": { "200": { "description": "Updated recurring transaction", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transaction" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/recurring/materialize": {
+      "post": {
+        "summary": "Materialize due recurring occurrences",
+        "description": "Creates concrete transactions for all recurring schedules with due dates on or before the specified date. Idempotent: re-materialization produces no duplicates.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MaterializeRequest" } } } },
+        "responses": { "200": { "description": "Materialization count", "content": { "application/json": { "schema": { "type": "object", "required": ["materialized"], "properties": { "materialized": { "type": "integer" } } } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/recurring/{id}/skip": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "post": {
+        "summary": "Skip a specific occurrence date",
+        "description": "Adds a __walnut_skip tag for the given date. Idempotent: skipping the same date twice does not duplicate the tag.",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SkipRequest" } } } },
+        "responses": { "200": { "description": "Updated recurring transaction with skip tag", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Transaction" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" } }
+      }
     }
   },
   "components": {
@@ -119,6 +156,10 @@
       "NewTransaction": { "type": "object", "required": ["account_id", "title", "amount", "flow", "date"], "properties": { "account_id": { "type": "integer", "minimum": 1 }, "category_id": { "type": ["integer", "null"] }, "title": { "type": "string" }, "note": { "type": ["string", "null"] }, "amount": { "type": "string" }, "flow": { "type": "string", "enum": ["expense", "income"] }, "date": { "type": "string", "format": "date" } } },
       "NewTransfer": { "type": "object", "required": ["from_account_id", "to_account_id", "amount", "date"], "properties": { "from_account_id": { "type": "integer", "minimum": 1 }, "to_account_id": { "type": "integer", "minimum": 1 }, "amount": { "type": "string" }, "to_amount": { "type": ["string", "null"] }, "date": { "type": "string", "format": "date" }, "title": { "type": ["string", "null"] }, "note": { "type": ["string", "null"] }, "fee_amount": { "type": ["string", "null"] }, "fee_category_id": { "type": ["integer", "null"] } } },
       "TransferResult": { "type": "object", "required": ["outgoing", "incoming"], "properties": { "outgoing": { "$ref": "#/components/schemas/Transaction" }, "incoming": { "$ref": "#/components/schemas/Transaction" }, "fee": { "$ref": "#/components/schemas/Transaction" } } },
+      "NewRecurring": { "type": "object", "required": ["account_id", "title", "amount", "flow", "start_date", "every", "unit"], "properties": { "account_id": { "type": "integer", "minimum": 1 }, "category_id": { "type": ["integer", "null"] }, "title": { "type": "string" }, "note": { "type": ["string", "null"] }, "amount": { "type": "string" }, "flow": { "type": "string", "enum": ["expense", "income"] }, "kind": { "type": "string", "enum": ["repeating", "subscription"], "default": "repeating" }, "start_date": { "type": "string", "format": "date" }, "every": { "type": "integer", "minimum": 1 }, "unit": { "type": "string", "enum": ["day", "week", "month", "year"] }, "end_date": { "type": ["string", "null"], "format": "date" } } },
+      "PatchRecurring": { "type": "object", "properties": { "title": { "type": "string" }, "note": { "type": "string" }, "amount": { "type": "string" }, "flow": { "type": "string", "enum": ["expense", "income"] }, "category_id": { "type": ["integer", "null"] }, "every": { "type": "integer", "minimum": 1 }, "unit": { "type": "string", "enum": ["day", "week", "month", "year"] }, "end_date": { "type": ["string", "null"], "format": "date" } } },
+      "MaterializeRequest": { "type": "object", "properties": { "until_date": { "type": ["string", "null"], "format": "date", "description": "Materialize occurrences up to this date. Defaults to today." } } },
+      "SkipRequest": { "type": "object", "required": ["date"], "properties": { "date": { "type": "string", "format": "date" } } },
       "PatchTransaction": { "type": "object", "properties": { "account_id": { "type": "integer", "minimum": 1 }, "category_id": { "type": ["integer", "null"] }, "title": { "type": "string" }, "note": { "type": "string" }, "amount": { "type": "string" }, "flow": { "type": "string", "enum": ["expense", "income"] }, "date": { "type": "string", "format": "date" } } },
       "AccountPage": { "type": "object", "required": ["data", "page"], "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } }, "page": { "$ref": "#/components/schemas/PageInfo" } } },
       "CategoryPage": { "type": "object", "required": ["data", "page"], "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Category" } }, "page": { "$ref": "#/components/schemas/PageInfo" } } },

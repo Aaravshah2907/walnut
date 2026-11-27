@@ -81,6 +81,10 @@ fn published_openapi_schema_tracks_the_v1_surface_and_money_representation() {
         "/transactions",
         "/transactions/{id}",
         "/transfers",
+        "/recurring",
+        "/recurring/{id}",
+        "/recurring/materialize",
+        "/recurring/{id}/skip",
     ] {
         assert!(schema["paths"][path].is_object(), "missing path {path}");
     }
@@ -1628,4 +1632,269 @@ async fn v1_transfers_create_atomic_legs_with_optional_fee_and_reject_one_sided_
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(err["error"], "invalid_category");
+}
+
+
+#[tokio::test]
+async fn v1_recurring_create_list_update_materialize_skip_and_validation() {
+    let h = harness("recurring");
+    let mut c = Client::new(&h.app);
+    register_and_verify(&h, &mut c, EMAIL).await;
+    assert_eq!(login(&mut c, EMAIL).await, StatusCode::OK);
+
+    // List starts empty.
+    let (status, body) = c.get("/api/v1/recurring").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["data"].as_array().unwrap().len(), 0);
+
+    // Create a monthly recurring expense.
+    let (status, created) = c
+        .post(
+            "/api/v1/recurring",
+            json!({
+                "account_id": 1,
+                "title": "Netflix",
+                "amount": "15.99",
+                "flow": "expense",
+                "kind": "subscription",
+                "start_date": "2026-11-01",
+                "every": 1,
+                "unit": "month"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let rec_id = created["id"].as_i64().unwrap();
+    assert!(rec_id > 0);
+    assert_eq!(created["title"], "Netflix");
+    assert_eq!(created["amount"], "-15.99");
+    assert_eq!(created["kind"], "subscription");
+    assert!(created["recurrence"].is_object());
+    assert_eq!(created["recurrence"]["every"], 1);
+    assert_eq!(created["recurrence"]["unit"], "Month");
+    assert_eq!(created["recurrence"]["start"], "2026-11-01");
+    assert!(created["recurrence"]["end"].is_null());
+
+    // List now has one entry.
+    let (_, body) = c.get("/api/v1/recurring").await;
+    assert_eq!(body["data"].as_array().unwrap().len(), 1);
+    assert_eq!(body["data"][0]["id"], rec_id);
+
+    // Update: change interval and add an end date.
+    let (status, updated) = c
+        .patch(
+            &format!("/api/v1/recurring/{rec_id}"),
+            json!({ "every": 2, "unit": "week", "end_date": "2027-06-01" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["recurrence"]["every"], 2);
+    assert_eq!(updated["recurrence"]["unit"], "Week");
+    assert_eq!(updated["recurrence"]["end"], "2027-06-01");
+
+    // Update title and amount.
+    let (status, updated) = c
+        .patch(
+            &format!("/api/v1/recurring/{rec_id}"),
+            json!({ "title": "Streaming", "amount": "19.99" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["title"], "Streaming");
+    assert_eq!(updated["amount"], "-19.99");
+
+    // Clear end date with explicit null.
+    let (status, updated) = c
+        .patch(
+            &format!("/api/v1/recurring/{rec_id}"),
+            json!({ "end_date": null }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(updated["recurrence"]["end"].is_null());
+
+    // Create a second recurring for materialization test (daily, starts today).
+    let (status, daily) = c
+        .post(
+            "/api/v1/recurring",
+            json!({
+                "account_id": 1,
+                "title": "Daily coffee",
+                "amount": "5.00",
+                "flow": "expense",
+                "start_date": "2026-11-19",
+                "every": 1,
+                "unit": "day"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let daily_id = daily["id"].as_i64().unwrap();
+
+    // Materialize up to today (2026-11-19) — the start date itself is the template,
+    // so materialization count depends on core scheduler behavior.
+    let (status, mat) = c
+        .post(
+            "/api/v1/recurring/materialize",
+            json!({ "until_date": "2026-11-19" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let _count = mat["materialized"].as_i64().unwrap();
+
+    // Re-materialize same date — no duplicates.
+    let (status, mat2) = c
+        .post(
+            "/api/v1/recurring/materialize",
+            json!({ "until_date": "2026-11-19" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(mat2["materialized"], 0, "no duplicate materialization");
+
+    // Skip a future occurrence.
+    let (status, skipped) = c
+        .post(
+            &format!("/api/v1/recurring/{daily_id}/skip"),
+            json!({ "date": "2026-11-25" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        skipped["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t == "__walnut_skip:2026-11-25"),
+        "skip tag present"
+    );
+
+    // Skip same date again — idempotent, no error.
+    let (status, skipped2) = c
+        .post(
+            &format!("/api/v1/recurring/{daily_id}/skip"),
+            json!({ "date": "2026-11-25" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let skip_count = skipped2["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t.as_str() == Some("__walnut_skip:2026-11-25"))
+        .count();
+    assert_eq!(skip_count, 1, "no duplicate skip tag");
+
+    // --- Validation errors ---
+
+    // zero interval
+    let (status, err) = c
+        .post(
+            "/api/v1/recurring",
+            json!({ "account_id": 1, "title": "Bad", "amount": "10", "flow": "expense", "start_date": "2026-01-01", "every": 0, "unit": "month" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "invalid_interval");
+
+    // invalid unit
+    let (status, err) = c
+        .post(
+            "/api/v1/recurring",
+            json!({ "account_id": 1, "title": "Bad", "amount": "10", "flow": "expense", "start_date": "2026-01-01", "every": 1, "unit": "fortnight" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "invalid_unit");
+
+    // invalid flow
+    let (status, err) = c
+        .post(
+            "/api/v1/recurring",
+            json!({ "account_id": 1, "title": "Bad", "amount": "10", "flow": "refund", "start_date": "2026-01-01", "every": 1, "unit": "month" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "invalid_flow");
+
+    // invalid kind
+    let (status, err) = c
+        .post(
+            "/api/v1/recurring",
+            json!({ "account_id": 1, "title": "Bad", "amount": "10", "flow": "expense", "kind": "once", "start_date": "2026-01-01", "every": 1, "unit": "month" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "invalid_kind");
+
+    // end_date before start_date
+    let (status, err) = c
+        .post(
+            "/api/v1/recurring",
+            json!({ "account_id": 1, "title": "Bad", "amount": "10", "flow": "expense", "start_date": "2026-06-01", "end_date": "2026-01-01", "every": 1, "unit": "month" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "invalid_date");
+
+    // Update non-recurring transaction should fail.
+    // Create a normal transaction first.
+    let (_, normal_tx) = c
+        .post(
+            "/api/v1/transactions",
+            json!({ "account_id": 1, "title": "One-off", "amount": "50", "flow": "expense", "date": "2026-11-15" }),
+        )
+        .await;
+    let normal_id = normal_tx["id"].as_i64().unwrap();
+    let (status, err) = c
+        .patch(
+            &format!("/api/v1/recurring/{normal_id}"),
+            json!({ "every": 2 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "not_recurring");
+
+    // Skip a non-recurring transaction should fail.
+    let (status, err) = c
+        .post(
+            &format!("/api/v1/recurring/{normal_id}/skip"),
+            json!({ "date": "2026-12-01" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "not_recurring");
+
+    // Invalid ID.
+    let (status, err) = c
+        .patch("/api/v1/recurring/0", json!({ "every": 1 }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "invalid_id");
+
+    let (status, err) = c
+        .post("/api/v1/recurring/0/skip", json!({ "date": "2026-12-01" }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "invalid_id");
+
+    // Update with zero interval.
+    let (status, err) = c
+        .patch(
+            &format!("/api/v1/recurring/{rec_id}"),
+            json!({ "every": 0 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "invalid_interval");
+
+    // Update with blank title.
+    let (status, err) = c
+        .patch(
+            &format!("/api/v1/recurring/{rec_id}"),
+            json!({ "title": "  " }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "invalid_field");
 }

@@ -418,14 +418,45 @@ Purpose: let the browser on the same computer view and edit the SQLite file alre
 ### Step 6: expose the rest of the original finance features
 
 - [ ] 5.1 — Add budget API list/create/update/delete and progress summaries.
+  - Routes (`crates/walnut-server/src/routes.rs`, `openapi-v1.json`):
+    - `GET /api/v1/budgets` → list budgets with computed `BudgetProgress` (`spent`, `limit`, `remaining`, `percent_used`, `window_start`, `window_end`, `on_track`) via `Budget::progress_with_fiscal_year` (`crates/walnut-core/src/budget.rs`).
+    - `POST /api/v1/budgets` → create budget (`name`, `amount`, `currency`, `period`, `categories`, `accounts`, `start_date`/`end_date`) using `Repository::add_budget`; validate positive money, valid currency, and existing category/account IDs.
+    - `PATCH /api/v1/budgets/{id}` & `DELETE /api/v1/budgets/{id}` → update/delete with `400 invalid_id`, `404 not_found`, and user isolation.
+  - Tests (`9.3.1–9.3.3`): compare empty, partial, at-limit, and over-limit progress directly against `walnut_core::budget::Budget::progress_with_fiscal_year`, including category/account scoping and archived resources.
 - [ ] 5.2 — Add goal API list/create/update/delete and progress summaries.
+  - Routes (`crates/walnut-server/src/routes.rs`, `openapi-v1.json`):
+    - `GET /api/v1/goals` → list goals with `GoalProgress` (`saved`, `target`, `remaining`, `percent_complete`, `monthly_needed`, `completed`) via `Goal::progress` (`crates/walnut-core/src/budget.rs`).
+    - `POST /api/v1/goals`, `PATCH /api/v1/goals/{id}`, `DELETE /api/v1/goals/{id}` → validate positive target amount, valid currency, optional `deadline` (`YYYY-MM-DD`), and linked transaction contributions (`goal_id`).
+  - Tests (`9.3.4–9.3.5`): target amount, deadline, contributions, remaining, monthly-needed, invalid inputs, and cross-user isolation.
 - [ ] 5.3 — Add CSV/JSON import preview, validation report, and atomic commit behavior.
+  - Routes (`crates/walnut-server/src/routes.rs`, `openapi-v1.json`):
+    - `POST /api/v1/import/preview` → parse CSV/JSON payload (`format: "csv" | "json"`, `content: String`, bounded max payload size) into a temporary `MemoryRepo` or dry-run validator; return `{ "valid": bool, "row_count": usize, "will_create": { "accounts", "categories", "transactions" }, "warnings": [...], "errors": [...] }` without mutating the user's SQLite DB (`9.5.1`).
+    - `POST /api/v1/import/commit` → execute inside an atomic SQLite transaction (`impex::import_csv` / `impex::import_json` in `crates/walnut-core/src/impex.rs`, or atomic batch) so any row/validation failure rolls back completely (`9.5.2`, `9.5.3`).
+    - Document duplicate-detection policy before implementing (`9.5.4`).
 - [ ] 5.4 — Add CSV/JSON export with filters.
+  - Route: `GET /api/v1/export?format=csv|json&from=...&to=...&account_id=...&category_id=...&kind=...&status=...&flow=...&q=...` → reuse the existing `TxFilter` parser and call `walnut_core::impex::export_csv` / `export_json`, returning `Content-Type: text/csv; charset=utf-8` or `application/json` with `Content-Disposition: attachment; filename="walnut-export.<ext>"` (`9.5.5`).
 - [ ] 5.5 — Add reports for balances, net worth, category spending, and cashflow.
+  - Routes (`crates/walnut-server/src/routes.rs`, `openapi-v1.json`):
+    - `GET /api/v1/reports/summary?from=...&to=...&months=...` → call `report::account_balance`, `report::net_worth`, `report::spending_by_category` (with `report::with_descendants`), `report::monthly_totals`, `report::daily_spending`, and `report::balance_series` (`crates/walnut-core/src/report.rs`) using `Converter` for multi-currency roll-ups.
+    - Enforce bounded `months` (e.g. `1..=60`) and valid inclusive `from`/`to` date ranges (`9.4.1`, `9.4.2`, `9.4.7`).
 - [ ] 5.6 — Add exchange-rate read/refresh behavior and attribution.
+  - Routes (`crates/walnut-server/src/routes.rs`, `openapi-v1.json`):
+    - `GET /api/v1/rates` → return current `RateTable` (`base`, `fetched_at`, `next_update`, `is_stale`, `entries`, and source attribution) from `crates/walnut-core/src/rates.rs`.
+    - `POST /api/v1/rates/refresh` → trigger rate fetch when network is enabled, falling back cleanly to cached/stale rates with explicit status/error (`503 rates_unavailable` / stale indicator) when offline (`9.5.7`).
 - [ ] 5.7 — Expose forecast, runway, subscription audit, and anomaly results by calling shared core functions.
+  - Route: `GET /api/v1/analytics?horizon_days=90` → compute and return:
+    - Velocity & cashflow forecast (`forecast::calculate_velocity`, `forecast::generate_forecast`: 30d/60d/90d projected balances, `safe_to_spend`, `safe_to_spend_with_buffer`, `crates/walnut-core/src/forecast.rs`).
+    - Runway / burn rate (`runway::calculate_runway`, `crates/walnut-core/src/runway.rs`) with explicit `"unavailable"` / `null` representation when cashflow is non-negative or history is insufficient (`9.4.3`, `9.4.4`).
+    - Subscription audit (`anomaly::audit_subscriptions`, annualized totals and price-change flags, `crates/walnut-core/src/anomaly.rs`, `9.4.5`).
+    - Outlier anomalies (`anomaly::detect_anomalies`, `9.4.6`).
 - [ ] 5.8 — Add browser pages for budgets, goals, reports, and analytics.
+  - `extras/walnut-web/src/main.rs`: extend `AppSection` (or secondary navigation) with **Budgets**, **Goals**, **Reports & Analytics**, and **Import / Export** views:
+    - Budgets & Goals: progress bars, pace/remaining/monthly-needed labels, create/edit forms, `[role="alertdialog"]` delete confirmations (`9.3.6`).
+    - Reports & Analytics: net worth & account balance cards, category spending breakdown, monthly cashflow SVG chart, 30/60/90d forecast, runway card, subscription audit list, and anomaly alerts (`9.4.8`).
+    - Import / Export: file/text preview table before commit, cancel/commit actions, and filtered CSV/JSON download links (`9.5.8`).
 - [ ] 5.9 — Add profile settings for base currency, date/number formatting, and privacy preferences.
+  - Routes: `GET /api/v1/settings` and `PATCH /api/v1/settings` backed by per-user `Repository::settings` / `update_settings` (base currency, fiscal year start month, regional date format, decimal/grouping style, privacy mask toggle).
+  - Browser (`AppSection::Settings`): form controls for base currency, date/number formatting, and privacy mask (masking amounts across Dashboard/Transactions when enabled), persisted across reload (`9.5.6`, `9.5.8`).
 
 ### Step 6 acceptance matrix: detailed tests for remaining features
 

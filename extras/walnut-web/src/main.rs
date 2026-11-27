@@ -178,14 +178,33 @@ struct PatchCategory<'a> {
     color: &'a str,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct FieldProblem {
+    field: String,
+    message: String,
+}
+
 #[derive(Deserialize)]
 struct ApiProblem {
     message: Option<String>,
     error: String,
+    #[serde(default)]
+    fields: Vec<FieldProblem>,
 }
 
 fn display_problem(problem: ApiProblem) -> String {
-    problem.message.unwrap_or(problem.error)
+    let summary = problem.message.unwrap_or(problem.error);
+    if problem.fields.is_empty() {
+        summary
+    } else {
+        let details = problem
+            .fields
+            .into_iter()
+            .map(|f| format!("{}: {}", f.field, f.message))
+            .collect::<Vec<_>>()
+            .join("; ");
+        format!("{summary} ({details})")
+    }
 }
 
 /// Turn a failed response into text the user can read.
@@ -720,7 +739,9 @@ fn chart_bar_geometry(chart_width: f64, value_count: usize, index: usize) -> (f6
 #[component]
 fn AccountsPanel(on_change: Callback<()>) -> impl IntoView {
     let (items, set_items) = signal(Vec::<Account>::new());
+    let (submitting, set_submitting) = signal(false);
     let (error, set_error) = signal(None::<String>);
+    let (success, set_success) = signal(None::<String>);
     let (editing, set_editing) = signal(None::<i64>);
     let (archived, set_archived) = signal(false);
     let (name, set_name) = signal(String::new());
@@ -748,7 +769,11 @@ fn AccountsPanel(on_change: Callback<()>) -> impl IntoView {
         let currency_value = currency.get_untracked();
         let opening_value = opening.get_untracked();
         let edit_id = editing.get_untracked();
+        set_submitting.set(true);
+        set_error.set(None);
+        set_success.set(None);
         spawn_local(async move {
+            let was_edit = edit_id.is_some();
             let result = if let Some(id) = edit_id {
                 let patch = PatchAccount {
                     name: &name_value,
@@ -761,6 +786,7 @@ fn AccountsPanel(on_change: Callback<()>) -> impl IntoView {
             } else {
                 create_account(&name_value, &kind_value, &currency_value, &opening_value).await
             };
+            set_submitting.set(false);
             match result {
                 Ok(()) => {
                     set_editing.set(None);
@@ -769,6 +795,11 @@ fn AccountsPanel(on_change: Callback<()>) -> impl IntoView {
                     set_kind.set("cash".into());
                     set_currency.set("USD".into());
                     set_opening.set("0.00".into());
+                    set_success.set(Some(if was_edit {
+                        "Account updated.".into()
+                    } else {
+                        "Account created.".into()
+                    }));
                     reload();
                     on_change.run(());
                 }
@@ -781,6 +812,7 @@ fn AccountsPanel(on_change: Callback<()>) -> impl IntoView {
     view! {
         <section>
             <h2>"Accounts"</h2>
+            {move || items.get().is_empty().then(|| view! { <p>"No accounts yet."</p> })}
             <ul>
                 <For each=move || items.get() key=|a| a.id let:account>
                     <li>
@@ -837,13 +869,16 @@ fn AccountsPanel(on_change: Callback<()>) -> impl IntoView {
                 <input id="account-currency" required minlength="3" maxlength="3" pattern="[A-Za-z]{3}" on:input:target=move |ev| set_currency.set(ev.target().value().to_uppercase()) prop:value=move || currency.get() />
                 <label for="account-opening">"Opening balance"</label>
                 <input id="account-opening" required inputmode="decimal" on:input:target=move |ev| set_opening.set(ev.target().value()) prop:value=move || opening.get() />
-                <button type="submit">{move || if editing.get().is_some() { "Save account" } else { "Create account" }}</button>
+                <button type="submit" disabled=move || submitting.get()>{move || if submitting.get() { "Saving..." } else if editing.get().is_some() { "Save account" } else { "Create account" }}</button>
                 <Show when=move || editing.get().is_some()>
-                    <button type="button" on:click=move |_| set_editing.set(None)>"Cancel edit"</button>
+                    <button type="button" class="button-secondary" on:click=move |_| set_editing.set(None)>"Cancel edit"</button>
                 </Show>
             </form>
             <Show when=move || error.get().is_some()>
                 <p class="error" role="alert">{move || error.get().unwrap_or_default()}</p>
+            </Show>
+            <Show when=move || success.get().is_some()>
+                <p class="status-notice" role="status">{move || success.get().unwrap_or_default()}</p>
             </Show>
         </section>
     }
@@ -1293,8 +1328,11 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
         </nav>
         <Show when=move || active_section.get() == AppSection::Dashboard>
             <section>
-                <h2>"Overview"</h2>
-                {move || (!txs.get().is_empty()).then(|| view! { <Bars txs=txs.get() /> })}
+                <div class="toolbar">
+                    <h2>"Account balances"</h2>
+                    <button type="button" class="button-secondary" on:click=move |_| set_active_section.set(AppSection::Accounts)>"Manage accounts"</button>
+                </div>
+                {move || account_list.get().iter().all(|a| a.archived).then(|| view! { <p>"No active accounts yet."</p> })}
                 <ul>
                     <For each=move || {
                         let active: Vec<Account> = account_list.get().into_iter().filter(|a| !a.archived).collect();
@@ -1306,7 +1344,17 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
                         </li>
                     </For>
                 </ul>
-                <button type="button" on:click=move |_| set_active_section.set(AppSection::Transactions)>"View transactions"</button>
+            </section>
+            <section>
+                <div class="toolbar">
+                    <h2>"Recent activity"</h2>
+                    <button type="button" on:click=move |_| set_active_section.set(AppSection::Transactions)>"View transactions"</button>
+                </div>
+                <Show when=move || loading_txs.get()>
+                    <p role="status">"Loading recent activity..."</p>
+                </Show>
+                {move || (!loading_txs.get() && txs.get().is_empty()).then(|| view! { <p>"No recent transactions yet."</p> })}
+                {move || (!txs.get().is_empty()).then(|| view! { <Bars txs=txs.get() /> })}
             </section>
         </Show>
         <Show when=move || active_section.get() == AppSection::Transactions>
@@ -1753,7 +1801,10 @@ mod tests {
     fn browser_error_parser_reads_the_server_error_envelope() {
         let body = r#"{"error":"validation_failed","message":"Check the submitted fields.","fields":[{"field":"amount","code":"invalid_amount","message":"Enter a valid amount."}]}"#;
         let parsed: ApiProblem = serde_json::from_str(body).unwrap();
-        assert_eq!(display_problem(parsed), "Check the submitted fields.");
+        assert_eq!(
+            display_problem(parsed),
+            "Check the submitted fields. (amount: Enter a valid amount.)"
+        );
 
         let without_message: ApiProblem = serde_json::from_str(r#"{"error":"not_found"}"#).unwrap();
         assert_eq!(display_problem(without_message), "not_found");

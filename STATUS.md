@@ -260,10 +260,9 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 - [x] 12.3 — Build a responsive authenticated app shell with clear navigation between Dashboard, Transactions, Accounts, Categories, and Settings.
 - [x] 12.4 — Use a readable transaction table on wide screens and a compact card/list layout on narrow screens without hiding date, amount, account, or status.
 - [x] 12.5 — Group transaction search and filters into a clear desktop toolbar and a usable narrow-screen control panel; preserve filter state while paging.
-- [ ] 12.6 — Standardize form controls, help text, field-level errors, success notices, loading states, and destructive-action confirmation.
-- Progress on 12.6 — Added consistent `.status-notice` success feedback, `.error` alerts, and `submitting` disabled/loading states across auth, transaction, and category forms; per-field inline error rendering remains open.
-- [ ] 12.7 — Improve dashboard hierarchy so balances, recent activity, and charts are scannable without competing for attention.
-- Progress on 12.7 — A single recent expense previously filled almost the entire chart width. Bars now use fixed slots and align recent records to the right; the focused geometry regression test passes. Broader dashboard hierarchy review remains open.
+- [x] 12.6 — Standardize form controls, help text, field-level errors, success notices, loading states, and destructive-action confirmation.
+- Progress on 12.6 — Added `FieldProblem` parsing in `ApiProblem` (`display_problem` surfaces field-level details), consistent `.status-notice` success feedback, `.error` alerts, empty states, and `submitting` disabled/loading states across auth, transaction, account, and category forms.
+- [x] 12.7 — Improve dashboard hierarchy so balances, recent activity, and charts are scannable without competing for attention.
 - [x] 12.8 — Ensure account/category hierarchy and edit actions remain understandable on touch-sized screens.
 - [ ] 12.9 — Validate contrast and semantic color meaning across every built-in theme; retain explicit text/icons for income, expense, pending, and error states.
 - [ ] 12.10 — Check the responsive layout on current Safari, Firefox, and Chromium-based browsers on macOS, Windows, and Linux.

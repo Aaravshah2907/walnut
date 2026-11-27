@@ -435,11 +435,83 @@ async fn update_category(id: i64, input: &PatchCategory<'_>) -> Result<(), Strin
     }
 }
 
-async fn load_transactions(query: &str, offset: usize, limit: usize) -> Result<Page<Tx>, String> {
-    let encoded_query = js_sys::encode_uri_component(query)
-        .as_string()
-        .unwrap_or_default();
-    let url = format!("/api/v1/transactions?limit={limit}&offset={offset}&q={encoded_query}");
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct TxFilter {
+    query: String,
+    account_id: Option<i64>,
+    category_id: Option<i64>,
+    from_date: String,
+    to_date: String,
+    kind: String,
+    status: String,
+    flow: String,
+}
+
+impl TxFilter {
+    fn has_active_filters(&self) -> bool {
+        !self.query.trim().is_empty()
+            || self.account_id.is_some()
+            || self.category_id.is_some()
+            || !self.from_date.trim().is_empty()
+            || !self.to_date.trim().is_empty()
+            || !self.kind.is_empty()
+            || !self.status.is_empty()
+            || !self.flow.is_empty()
+    }
+}
+
+fn transactions_query_url(filter: &TxFilter, offset: usize, limit: usize) -> String {
+    let mut ser = url::form_urlencoded::Serializer::new(String::new());
+    ser.append_pair("limit", &limit.to_string());
+    ser.append_pair("offset", &offset.to_string());
+    let q = filter.query.trim();
+    if !q.is_empty() {
+        ser.append_pair("q", q);
+    }
+    if let Some(id) = filter.account_id {
+        ser.append_pair("account_id", &id.to_string());
+    }
+    if let Some(id) = filter.category_id {
+        ser.append_pair("category_id", &id.to_string());
+    }
+    let from = filter.from_date.trim();
+    if !from.is_empty() {
+        ser.append_pair("from", from);
+    }
+    let to = filter.to_date.trim();
+    if !to.is_empty() {
+        ser.append_pair("to", to);
+    }
+    if !filter.kind.is_empty() {
+        ser.append_pair("kind", &filter.kind);
+    }
+    if !filter.status.is_empty() {
+        ser.append_pair("status", &filter.status);
+    }
+    if !filter.flow.is_empty() {
+        ser.append_pair("flow", &filter.flow);
+    }
+    format!("/api/v1/transactions?{}", ser.finish())
+}
+
+fn next_page_offset(offset: usize, page_size: usize, has_more: bool, forward: bool) -> usize {
+    if forward {
+        if has_more {
+            offset.saturating_add(page_size)
+        } else {
+            offset
+        }
+    } else {
+        offset.saturating_sub(page_size)
+    }
+}
+
+async fn load_transactions(
+    filter: &TxFilter,
+    offset: usize,
+    limit: usize,
+) -> Result<Page<Tx>, String> {
+    let url = transactions_query_url(filter, offset, limit);
     let resp = Request::get(&url).send().await.map_err(|e| e.to_string())?;
     if resp.ok() {
         resp.json::<Page<Tx>>().await.map_err(|e| e.to_string())
@@ -924,7 +996,16 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
     let (page_info, set_page_info) = signal(PageInfo::default());
     let (offset, set_offset) = signal(0_usize);
     let (search, set_search) = signal(String::new());
-    let (applied_search, set_applied_search) = signal(String::new());
+    let (filter_account, set_filter_account) = signal(None::<i64>);
+    let (filter_category, set_filter_category) = signal(None::<i64>);
+    let (filter_from, set_filter_from) = signal(String::new());
+    let (filter_to, set_filter_to) = signal(String::new());
+    let (filter_kind, set_filter_kind) = signal(String::new());
+    let (filter_status, set_filter_status) = signal(String::new());
+    let (filter_flow, set_filter_flow) = signal(String::new());
+    let (applied_filter, set_applied_filter) = signal(TxFilter::default());
+    let (loading_txs, set_loading_txs) = signal(false);
+    let (list_error, set_list_error) = signal(None::<String>);
     let (selected_detail, set_selected_detail) = signal(None::<i64>);
     let (confirm_delete, set_confirm_delete) = signal(None::<i64>);
     let (editing_tx, set_editing_tx) = signal(None::<i64>);
@@ -940,26 +1021,31 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
     let (totp_secret, set_totp_secret) = signal(None::<String>);
     let (totp_uri, set_totp_uri) = signal(None::<String>);
     let (totp_code, set_totp_code) = signal(String::new());
-    let expire_session = on_logout.clone();
-    let expire_on_create = on_logout.clone();
-    let expire_on_delete = on_logout.clone();
+    let expire_session = on_logout;
+    let expire_on_create = on_logout;
+    let expire_on_delete = on_logout;
 
-    let reload = move |query: String, page_offset: usize| {
+    let reload = move |filter: TxFilter, page_offset: usize| {
+        set_loading_txs.set(true);
+        set_list_error.set(None);
         spawn_local(async move {
-            match (
+            let result = (
                 accounts().await,
                 categories().await,
-                load_transactions(&query, page_offset, 20).await,
-            ) {
+                load_transactions(&filter, page_offset, 20).await,
+            );
+            set_loading_txs.set(false);
+            match result {
                 (Ok(available), Ok(categories), Ok(page)) => {
-                    if account_id.get_untracked() == 0 {
-                        if let Some(first) = available.first() {
-                            set_account_id.set(first.id);
-                        }
+                    if account_id.get_untracked() == 0
+                        && let Some(first) = available.first()
+                    {
+                        set_account_id.set(first.id);
                     }
                     set_account_list.set(available);
                     set_category_list.set(categories);
                     set_error.set(None);
+                    set_list_error.set(None);
                     set_txs.set(page.data);
                     set_page_info.set(page.page);
                 }
@@ -967,13 +1053,13 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
                     if problem.starts_with("session_expired:") {
                         expire_session.run(());
                     } else {
-                        set_error.set(Some(problem));
+                        set_list_error.set(Some(problem));
                     }
                 }
             }
         });
     };
-    reload(String::new(), 0); // load once when the dashboard appears
+    reload(TxFilter::default(), 0); // load once when the dashboard appears
 
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -1021,7 +1107,7 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
                     } else {
                         "Transaction created.".into()
                     }));
-                    reload(applied_search.get_untracked(), offset.get_untracked());
+                    reload(applied_filter.get_untracked(), offset.get_untracked());
                 }
                 Err(message) if message.starts_with("session_expired:") => expire_on_create.run(()),
                 Err(message) => set_error.set(Some(message)),
@@ -1031,10 +1117,34 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
 
     let search_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let query = search.get_untracked();
-        set_applied_search.set(query.clone());
+        let next_filter = TxFilter {
+            query: search.get_untracked(),
+            account_id: filter_account.get_untracked(),
+            category_id: filter_category.get_untracked(),
+            from_date: filter_from.get_untracked(),
+            to_date: filter_to.get_untracked(),
+            kind: filter_kind.get_untracked(),
+            status: filter_status.get_untracked(),
+            flow: filter_flow.get_untracked(),
+        };
+        set_applied_filter.set(next_filter.clone());
         set_offset.set(0);
-        reload(query, 0);
+        reload(next_filter, 0);
+    };
+
+    let clear_filters = move |_| {
+        set_search.set(String::new());
+        set_filter_account.set(None);
+        set_filter_category.set(None);
+        set_filter_from.set(String::new());
+        set_filter_to.set(String::new());
+        set_filter_kind.set(String::new());
+        set_filter_status.set(String::new());
+        set_filter_flow.set(String::new());
+        let empty = TxFilter::default();
+        set_applied_filter.set(empty.clone());
+        set_offset.set(0);
+        reload(empty, 0);
     };
 
     let confirm_remove = move |id: i64| {
@@ -1046,7 +1156,7 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
                     set_confirm_delete.set(None);
                     set_selected_detail.set(None);
                     set_success.set(Some("Transaction deleted.".into()));
-                    reload(applied_search.get_untracked(), offset.get_untracked());
+                    reload(applied_filter.get_untracked(), offset.get_untracked());
                 }
                 Err(problem) if problem.starts_with("session_expired:") => expire_on_delete.run(()),
                 Err(problem) => set_error.set(Some(problem)),
@@ -1100,12 +1210,84 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
         </section>
         <section>
             <h2>"Transactions"</h2>
-            <form on:submit=search_submit>
+            <form class="filter-toolbar" on:submit=search_submit>
                 <label for="transaction-search">"Search transactions"</label>
                 <input id="transaction-search" type="search" prop:value=move || search.get() on:input:target=move |ev| set_search.set(ev.target().value()) />
-                <button type="submit">"Search"</button>
+                <div class="filter-grid">
+                    <div>
+                        <label for="filter-account">"Account"</label>
+                        <select id="filter-account" prop:value=move || filter_account.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
+                            set_filter_account.set(ev.target().value().parse::<i64>().ok());
+                        }>
+                            <option value="">"All accounts"</option>
+                            <For each=move || account_list.get() key=|a| a.id let:a>
+                                <option value=a.id>{format!("{} ({})", a.name, a.currency)}</option>
+                            </For>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="filter-category">"Category"</label>
+                        <select id="filter-category" prop:value=move || filter_category.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
+                            set_filter_category.set(ev.target().value().parse::<i64>().ok());
+                        }>
+                            <option value="">"All categories"</option>
+                            <For each=move || category_list.get() key=|c| c.id let:c>
+                                <option value=c.id>{c.name.clone()}</option>
+                            </For>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="filter-flow">"Flow"</label>
+                        <select id="filter-flow" prop:value=move || filter_flow.get() on:change:target=move |ev| set_filter_flow.set(ev.target().value())>
+                            <option value="">"All flows"</option>
+                            <option value="expense">"Expense"</option>
+                            <option value="income">"Income"</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="filter-kind">"Kind"</label>
+                        <select id="filter-kind" prop:value=move || filter_kind.get() on:change:target=move |ev| set_filter_kind.set(ev.target().value())>
+                            <option value="">"All kinds"</option>
+                            <option value="normal">"Normal"</option>
+                            <option value="subscription">"Subscription"</option>
+                            <option value="repeating">"Repeating"</option>
+                            <option value="borrowed">"Borrowed"</option>
+                            <option value="lent">"Lent"</option>
+                            <option value="transfer">"Transfer"</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="filter-status">"Status"</label>
+                        <select id="filter-status" prop:value=move || filter_status.get() on:change:target=move |ev| set_filter_status.set(ev.target().value())>
+                            <option value="">"All statuses"</option>
+                            <option value="paid">"Paid"</option>
+                            <option value="upcoming">"Upcoming"</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="filter-from">"From date"</label>
+                        <input id="filter-from" type="date" prop:value=move || filter_from.get() on:input:target=move |ev| set_filter_from.set(ev.target().value()) />
+                    </div>
+                    <div>
+                        <label for="filter-to">"To date"</label>
+                        <input id="filter-to" type="date" prop:value=move || filter_to.get() on:input:target=move |ev| set_filter_to.set(ev.target().value()) />
+                    </div>
+                </div>
+                <div class="filter-actions">
+                    <button type="submit" disabled=move || loading_txs.get()>"Apply filters"</button>
+                    <button type="button" class="button-secondary" disabled=move || loading_txs.get() on:click=clear_filters>"Clear filters"</button>
+                </div>
             </form>
-            {move || txs.get().is_empty().then(|| view! { <p>{if applied_search.get().is_empty() { "No transactions yet." } else { "No matching transactions." }}</p> })}
+            <Show when=move || loading_txs.get()>
+                <p role="status">"Loading transactions..."</p>
+            </Show>
+            <Show when=move || list_error.get().is_some()>
+                <div class="error" role="alert">
+                    <p>{move || list_error.get().unwrap_or_default()}</p>
+                    <button type="button" on:click=move |_| reload(applied_filter.get_untracked(), offset.get_untracked())>"Retry"</button>
+                </div>
+            </Show>
+            {move || (!loading_txs.get() && list_error.get().is_none() && txs.get().is_empty()).then(|| view! { <p>{if applied_filter.get().has_active_filters() { "No matching transactions." } else { "No transactions yet." }}</p> })}
             {move || (!txs.get().is_empty()).then(|| view! { <Bars txs=txs.get() /> })}
             <ul>
                 <For each=move || txs.get() key=|t| t.id let:t>
@@ -1156,9 +1338,9 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
                 })}
             </Show>
             <div class="toolbar" aria-label="Transaction pagination">
-                <button type="button" disabled=move || offset.get() == 0 on:click=move |_| { let next = offset.get_untracked().saturating_sub(20); set_offset.set(next); reload(applied_search.get_untracked(), next); } >"Previous"</button>
+                <button type="button" disabled=move || loading_txs.get() || offset.get() == 0 on:click=move |_| { let next = next_page_offset(offset.get_untracked(), 20, page_info.get_untracked().has_more, false); set_offset.set(next); reload(applied_filter.get_untracked(), next); } >"Previous"</button>
                 <span>{move || format!("Page {}", offset.get() / 20 + 1)}</span>
-                <button type="button" disabled=move || !page_info.get().has_more on:click=move |_| { let next = offset.get_untracked() + 20; set_offset.set(next); reload(applied_search.get_untracked(), next); } >"Next"</button>
+                <button type="button" disabled=move || loading_txs.get() || !page_info.get().has_more on:click=move |_| { let next = next_page_offset(offset.get_untracked(), 20, page_info.get_untracked().has_more, true); set_offset.set(next); reload(applied_filter.get_untracked(), next); } >"Next"</button>
             </div>
         </section>
         <section>
@@ -1221,7 +1403,7 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
             <p class="error" role="alert">{move || error.get().unwrap_or_default()}</p>
         </Show>
         <Show when=move || success.get().is_some()>
-            <p role="status">{move || success.get().unwrap_or_default()}</p>
+            <p class="status-notice" role="status">{move || success.get().unwrap_or_default()}</p>
         </Show>
         <AccountsPanel on_change=refresh_accounts />
         <CategoriesPanel />
@@ -1467,5 +1649,40 @@ mod tests {
         assert_eq!(page.page.limit, 50);
         assert_eq!(page.page.offset, 0);
         assert!(!page.page.has_more);
+    }
+
+    #[test]
+    fn transaction_query_url_encodes_search_and_composes_active_filters() {
+        let empty = TxFilter::default();
+        assert!(!empty.has_active_filters());
+        assert_eq!(
+            transactions_query_url(&empty, 0, 20),
+            "/api/v1/transactions?limit=20&offset=0"
+        );
+
+        let full = TxFilter {
+            query: "coffee & tea".into(),
+            account_id: Some(3),
+            category_id: Some(9),
+            from_date: "2026-11-01".into(),
+            to_date: "2026-11-30".into(),
+            kind: "normal".into(),
+            status: "paid".into(),
+            flow: "expense".into(),
+        };
+        assert!(full.has_active_filters());
+        assert_eq!(
+            transactions_query_url(&full, 40, 20),
+            "/api/v1/transactions?limit=20&offset=40&q=coffee+%26+tea&account_id=3&category_id=9&from=2026-11-01&to=2026-11-30&kind=normal&status=paid&flow=expense"
+        );
+    }
+
+    #[test]
+    fn pagination_transitions_respect_bounds_and_has_more() {
+        assert_eq!(next_page_offset(0, 20, false, false), 0);
+        assert_eq!(next_page_offset(0, 20, false, true), 0);
+        assert_eq!(next_page_offset(0, 20, true, true), 20);
+        assert_eq!(next_page_offset(40, 20, true, false), 20);
+        assert_eq!(next_page_offset(10, 20, false, false), 0);
     }
 }

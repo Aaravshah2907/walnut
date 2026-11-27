@@ -1,6 +1,6 @@
 # Walnut Project Status
 
-Updated: 2026-11-19
+Updated: 2026-11-27
 
 Walnut is a Rust personal finance tracker with a shared domain core, CLI/TUI, SQLite and Diesel backends, and an integrated Axum API/browser client. The original core and CLI/TUI remain canonical. The web client is expanding parity through the existing domain validation and repository behavior.
 
@@ -44,6 +44,7 @@ Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown
 
 Latest web milestone checks:
 
+- `cargo test --manifest-path extras/walnut-web/Cargo.toml --offline`, `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline`, and `cargo clippy --manifest-path extras/walnut-web/Cargo.toml --all-targets --offline -- -D warnings` — passed (2026-11-27): 12 frontend tests, including transaction filter query encoding, filter composition, and pagination transition bounds.
 - `cargo build --workspace --offline` — passed during the latest runner verification.
 - `cargo test -p walnut-server --test api expired_verification_links_are_rejected --offline` — passed; advancing the controllable test clock beyond 24 hours returns `400 invalid_token` with the expected message.
 - `cargo test --offline` in `extras/walnut-web` — passed: 10 frontend tests, including URL-decoded verification-token extraction and sparse-chart geometry.
@@ -253,10 +254,10 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 
 - [ ] 12.1 — Review the current login, registration, dashboard, transaction, account, and category screens; record concrete layout inconsistencies before changing shared styles.
 - Progress on 12.1 — Chrome device emulation at 375 CSS px reports no horizontal overflow on login/authenticated dashboard. Auth forms stack vertically. A long authenticated email now truncates to one line while preserving its full title and accessible label. Account/category and transaction detail/form states still need review.
-- [ ] 12.2 — Define reusable CSS tokens for spacing, typography, border radius, elevation, focus rings, and semantic colors alongside the existing theme palettes.
+- [x] 12.2 — Define reusable CSS tokens for spacing, typography, border radius, elevation, focus rings, and semantic colors alongside the existing theme palettes.
 - [ ] 12.3 — Build a responsive authenticated app shell with clear navigation between Dashboard, Transactions, Accounts, Categories, and Settings.
 - [ ] 12.4 — Use a readable transaction table on wide screens and a compact card/list layout on narrow screens without hiding date, amount, account, or status.
-- [ ] 12.5 — Group transaction search and filters into a clear desktop toolbar and a usable narrow-screen control panel; preserve filter state while paging.
+- [x] 12.5 — Group transaction search and filters into a clear desktop toolbar and a usable narrow-screen control panel; preserve filter state while paging.
 - [ ] 12.6 — Standardize form controls, help text, field-level errors, success notices, loading states, and destructive-action confirmation.
 - [ ] 12.7 — Improve dashboard hierarchy so balances, recent activity, and charts are scannable without competing for attention.
 - Progress on 12.7 — A single recent expense previously filled almost the entire chart width. Bars now use fixed slots and align recent records to the right; the focused geometry regression test passes. Broader dashboard hierarchy review remains open.
@@ -304,9 +305,9 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 - [x] 4.3.2 — Add text search with URI-encoded query text and reset pagination when a new search is submitted.
 - [x] 4.3.3 — Add 20-row previous/next pagination driven by server `has_more` metadata.
 - [x] 4.3.4 — Show transaction details including date, amount, currency, note, and status.
-- [ ] 4.3.5 — Add account, category, date range, kind, flow, and status filters; preserve them across pagination.
-- [ ] 4.3.6 — Add a loading state and retry action for list requests.
-- [ ] 4.3.7 — Add focused tests for query encoding, pagination transitions, and filter composition.
+- [x] 4.3.5 — Add account, category, date range, kind, flow, and status filters; preserve them across pagination.
+- [x] 4.3.6 — Add a loading state and retry action for list requests.
+- [x] 4.3.7 — Add focused tests for query encoding, pagination transitions, and filter composition.
 - [x] 4.4.1 — Load account and category choices for the transaction form.
 - [x] 4.4.2 — Add transaction creation with explicit account, optional category, title, note, amount, flow, and date.
 - [x] 4.4.3 — Add transaction editing through the v1 PATCH contract; keep transfer legs out of the normal edit path.

@@ -197,6 +197,40 @@ struct SkipReq<'a> {
     date: &'a str,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct AccountCandidate {
+    id: i64,
+    name: String,
+    currency: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct AccountDeletePreview {
+    account_id: i64,
+    transaction_count: usize,
+    can_delete_directly: bool,
+    reassignment_candidates: Vec<AccountCandidate>,
+}
+
+#[derive(Serialize)]
+struct DeleteAccountReq {
+    reassign_to_account_id: Option<i64>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct CategoryDeletePreview {
+    category_id: i64,
+    transaction_count: usize,
+    child_category_count: usize,
+    can_delete_directly: bool,
+}
+
+#[derive(Serialize)]
+struct DeleteCategoryReq {
+    reassign_to_category_id: Option<i64>,
+    clear_references: bool,
+}
+
 #[derive(Serialize)]
 struct PatchTx<'a> {
     account_id: i64,
@@ -754,6 +788,71 @@ async fn skip_recurring(id: i64, date: &str) -> Result<(), String> {
     }
 }
 
+async fn account_delete_preview(id: i64) -> Result<AccountDeletePreview, String> {
+    let resp = Request::get(&format!("/api/v1/accounts/{id}/delete-preview"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        resp.json().await.map_err(|e| e.to_string())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn delete_account_safe(id: i64, reassign_to_account_id: Option<i64>) -> Result<(), String> {
+    let resp = Request::post(&format!("/api/v1/accounts/{id}/delete"))
+        .json(&DeleteAccountReq {
+            reassign_to_account_id,
+        })
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        Ok(())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn category_delete_preview(id: i64) -> Result<CategoryDeletePreview, String> {
+    let resp = Request::get(&format!("/api/v1/categories/{id}/delete-preview"))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        resp.json().await.map_err(|e| e.to_string())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
+async fn delete_category_safe(
+    id: i64,
+    reassign_to_category_id: Option<i64>,
+    clear_references: bool,
+) -> Result<(), String> {
+    let resp = Request::post(&format!("/api/v1/categories/{id}/delete"))
+        .json(&DeleteCategoryReq {
+            reassign_to_category_id,
+            clear_references,
+        })
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if resp.ok() {
+        Ok(())
+    } else {
+        let status = resp.status();
+        Err(request_problem_for_status(status, problem(resp).await))
+    }
+}
+
 // ANCHOR: login_view
 #[component]
 fn LoginForm(on_success: Callback<()>) -> impl IntoView {
@@ -902,6 +1001,8 @@ fn AccountsPanel(on_change: Callback<()>) -> impl IntoView {
     let (kind, set_kind) = signal("cash".to_owned());
     let (currency, set_currency) = signal("USD".to_owned());
     let (opening, set_opening) = signal("0.00".to_owned());
+    let (delete_preview, set_delete_preview) = signal(None::<AccountDeletePreview>);
+    let (reassign_account, set_reassign_account) = signal(None::<i64>);
 
     let reload = move || {
         spawn_local(async move {
@@ -968,10 +1069,10 @@ fn AccountsPanel(on_change: Callback<()>) -> impl IntoView {
             <h2>"Accounts"</h2>
             {move || items.get().is_empty().then(|| view! { <p>"No accounts yet."</p> })}
             <ul>
-                <For each=move || items.get() key=|a| a.id let:account>
+                <For each=move || items.get() key=|a| (a.id, a.name.clone(), a.kind.clone(), a.currency.clone(), a.balance.clone(), a.archived) let:account>
                     <li>
                         <span>{account.name.clone()} " · " {account.kind.clone()} " · " {account.currency.clone()} " · " {account.balance.clone()}</span>
-                        <span>
+                        <span class="row-actions">
                             <button type="button" on:click={
                                 let selected = account.clone();
                                 move |_| {
@@ -1002,10 +1103,73 @@ fn AccountsPanel(on_change: Callback<()>) -> impl IntoView {
                                     });
                                 }
                             }>{if account.archived { "Unarchive" } else { "Archive" }}</button>
+                            <button type="button" class="button-secondary" on:click={
+                                let account_id = account.id;
+                                move |_| {
+                                    set_error.set(None);
+                                    set_success.set(None);
+                                    spawn_local(async move {
+                                        match account_delete_preview(account_id).await {
+                                            Ok(preview) => {
+                                                set_reassign_account.set(preview.reassignment_candidates.first().map(|c| c.id));
+                                                set_delete_preview.set(Some(preview));
+                                            }
+                                            Err(problem) => set_error.set(Some(problem)),
+                                        }
+                                    });
+                                }
+                            }>"Delete"</button>
                         </span>
                     </li>
                 </For>
             </ul>
+            <Show when=move || delete_preview.get().is_some()>
+                {move || delete_preview.get().map(|preview| {
+                    let target_id = preview.account_id;
+                    let tx_count = preview.transaction_count;
+                    let candidates = preview.reassignment_candidates.clone();
+                    let no_candidates = tx_count > 0 && candidates.is_empty();
+                    view! {
+                        <div class="confirm" role="alertdialog" aria-label="Confirm account deletion">
+                            <p>{format!("Delete account #{target_id}? {tx_count} transaction(s) reference this account.")}</p>
+                            <Show when=move || (tx_count > 0) && !no_candidates>
+                                <label for="account-reassign">"Reassign transactions to"</label>
+                                <select id="account-reassign" prop:value=move || reassign_account.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
+                                    set_reassign_account.set(ev.target().value().parse::<i64>().ok());
+                                }>
+                                    <For each=move || delete_preview.get().map(|p| p.reassignment_candidates).unwrap_or_default() key=|c| c.id let:c>
+                                        <option value=c.id>{format!("{} ({})", c.name, c.currency)}</option>
+                                    </For>
+                                </select>
+                            </Show>
+                            <Show when=move || no_candidates>
+                                <p class="error">"No active same-currency account is available to receive these transactions."</p>
+                            </Show>
+                            <div class="row-actions">
+                                <button type="button" disabled=move || submitting.get() || no_candidates on:click=move |_| {
+                                    let reassign = (tx_count > 0).then(|| reassign_account.get_untracked()).flatten();
+                                    set_submitting.set(true);
+                                    set_error.set(None);
+                                    spawn_local(async move {
+                                        let res = delete_account_safe(target_id, reassign).await;
+                                        set_submitting.set(false);
+                                        match res {
+                                            Ok(()) => {
+                                                set_delete_preview.set(None);
+                                                set_success.set(Some("Account deleted.".into()));
+                                                reload();
+                                                on_change.run(());
+                                            }
+                                            Err(problem) => set_error.set(Some(problem)),
+                                        }
+                                    });
+                                }>"Confirm delete"</button>
+                                <button type="button" class="button-secondary" on:click=move |_| set_delete_preview.set(None)>"Cancel"</button>
+                            </div>
+                        </div>
+                    }
+                })}
+            </Show>
         </section>
         <section>
             <h2>{move || if editing.get().is_some() { "Edit account" } else { "Add account" }}</h2>
@@ -1068,6 +1232,8 @@ fn CategoriesPanel() -> impl IntoView {
     let (nerd, set_nerd) = signal("C".to_owned());
     let (symbol, set_symbol) = signal("•".to_owned());
     let (color, set_color) = signal("#e8a33d".to_owned());
+    let (delete_preview, set_delete_preview) = signal(None::<CategoryDeletePreview>);
+    let (reassign_category, set_reassign_category) = signal(None::<i64>);
 
     let reload = move || {
         spawn_local(async move {
@@ -1141,10 +1307,11 @@ fn CategoriesPanel() -> impl IntoView {
             <h2>"Categories"</h2>
             {move || items.get().is_empty().then(|| view! { <p>"No categories yet."</p> })}
             <ul>
-                <For each=move || items.get() key=|category| category.id let:category>
+                <For each=move || items.get() key=|category| (category.id, category.name.clone(), category.flow.clone(), category.parent_id) let:category>
                     {let depth = category_depth(&category, &items.get());
                     let indent = format!("padding-left: {:.2}rem;", depth as f32 * 1.1);
                     let selected = category.clone();
+                    let cat_id = category.id;
                     view! {
                     <li>
                         <span style=indent>{category.icon.emoji.clone()} " " {category.name.clone()} " · " {category.flow.clone()}</span>
@@ -1159,11 +1326,71 @@ fn CategoriesPanel() -> impl IntoView {
                                 set_symbol.set(selected.icon.symbol.to_string());
                                 set_color.set(selected.color.clone());
                             }>{"Edit"}</button>
+                            <button type="button" class="button-secondary" on:click=move |_| {
+                                set_error.set(None);
+                                set_success.set(None);
+                                spawn_local(async move {
+                                    match category_delete_preview(cat_id).await {
+                                        Ok(preview) => {
+                                            set_reassign_category.set(None);
+                                            set_delete_preview.set(Some(preview));
+                                        }
+                                        Err(problem) => set_error.set(Some(problem)),
+                                    }
+                                });
+                            }>"Delete"</button>
                         </span>
                     </li>
                     }}
                 </For>
             </ul>
+            <Show when=move || delete_preview.get().is_some()>
+                {move || delete_preview.get().map(|preview| {
+                    let target_id = preview.category_id;
+                    let tx_count = preview.transaction_count;
+                    let child_count = preview.child_category_count;
+                    let in_use = tx_count > 0 || child_count > 0;
+                    view! {
+                        <div class="confirm" role="alertdialog" aria-label="Confirm category deletion">
+                            <p>{format!("Delete category #{target_id}? {tx_count} transaction(s) and {child_count} child category(ies) reference it.")}</p>
+                            <Show when=move || in_use>
+                                <label for="category-reassign">"Reassign references to"</label>
+                                <select id="category-reassign" prop:value=move || reassign_category.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
+                                    set_reassign_category.set(ev.target().value().parse::<i64>().ok());
+                                }>
+                                    <option value="">"Clear references (uncategorized)"</option>
+                                    <For each=move || {
+                                        items.get().into_iter().filter(|c| c.id != target_id).collect::<Vec<_>>()
+                                    } key=|c| c.id let:c>
+                                        <option value=c.id>{c.name.clone()}</option>
+                                    </For>
+                                </select>
+                            </Show>
+                            <div class="row-actions">
+                                <button type="button" disabled=move || submitting.get() on:click=move |_| {
+                                    let reassign = reassign_category.get_untracked();
+                                    let clear_refs = in_use && reassign.is_none();
+                                    set_submitting.set(true);
+                                    set_error.set(None);
+                                    spawn_local(async move {
+                                        let res = delete_category_safe(target_id, reassign, clear_refs).await;
+                                        set_submitting.set(false);
+                                        match res {
+                                            Ok(()) => {
+                                                set_delete_preview.set(None);
+                                                set_success.set(Some("Category deleted.".into()));
+                                                reload();
+                                            }
+                                            Err(problem) => set_error.set(Some(problem)),
+                                        }
+                                    });
+                                }>"Confirm delete"</button>
+                                <button type="button" class="button-secondary" on:click=move |_| set_delete_preview.set(None)>"Cancel"</button>
+                            </div>
+                        </div>
+                    }
+                })}
+            </Show>
         </section>
         <section>
             <h2>{move || if editing.get().is_some() { "Edit category" } else { "Add category" }}</h2>

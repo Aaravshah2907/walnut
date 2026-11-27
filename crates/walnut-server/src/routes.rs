@@ -48,10 +48,20 @@ pub fn router(state: Shared) -> Router {
         .route("/api/v1/accounts", get(v1_accounts).post(v1_add_account))
         .route("/api/v1/accounts/{id}", patch(v1_update_account))
         .route(
+            "/api/v1/accounts/{id}/delete-preview",
+            get(v1_account_delete_preview),
+        )
+        .route("/api/v1/accounts/{id}/delete", post(v1_delete_account))
+        .route(
             "/api/v1/categories",
             get(v1_categories).post(v1_add_category),
         )
         .route("/api/v1/categories/{id}", patch(v1_update_category))
+        .route(
+            "/api/v1/categories/{id}/delete-preview",
+            get(v1_category_delete_preview),
+        )
+        .route("/api/v1/categories/{id}/delete", post(v1_delete_category))
         .route(
             "/api/v1/transactions",
             get(v1_list_transactions).post(v1_add_transaction),
@@ -1976,4 +1986,253 @@ async fn v1_skip_recurring(
     })
     .await?;
     Ok(Json(updated))
+}
+
+
+#[derive(Serialize)]
+struct V1AccountCandidate {
+    id: i64,
+    name: String,
+    currency: String,
+}
+
+#[derive(Serialize)]
+struct V1AccountDeletePreview {
+    account_id: i64,
+    transaction_count: usize,
+    can_delete_directly: bool,
+    reassignment_candidates: Vec<V1AccountCandidate>,
+}
+
+#[derive(Deserialize)]
+struct V1DeleteAccountReq {
+    #[serde(default)]
+    reassign_to_account_id: Option<i64>,
+}
+
+#[derive(Serialize)]
+struct V1CategoryDeletePreview {
+    category_id: i64,
+    transaction_count: usize,
+    child_category_count: usize,
+    can_delete_directly: bool,
+}
+
+#[derive(Deserialize)]
+struct V1DeleteCategoryReq {
+    #[serde(default)]
+    reassign_to_category_id: Option<i64>,
+    #[serde(default)]
+    clear_references: bool,
+}
+
+async fn v1_account_delete_preview(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<Json<V1AccountDeletePreview>, ApiError> {
+    if id <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_id",
+            "ID must be positive".into(),
+        ));
+    }
+    let preview = blocking(&state, move |st| {
+        let repo = st.user_repo(user.id)?;
+        let accounts = repo.accounts()?;
+        let target = accounts
+            .iter()
+            .find(|a| a.id.0 == id)
+            .ok_or(ApiError::NotFound)?;
+        let txs = repo.transactions(&TxFilter::default())?;
+        let transaction_count = txs.iter().filter(|t| t.account.0 == id).count();
+        let reassignment_candidates = accounts
+            .iter()
+            .filter(|a| a.id.0 != id && !a.archived && a.currency == target.currency)
+            .map(|a| V1AccountCandidate {
+                id: a.id.0,
+                name: a.name.clone(),
+                currency: a.currency.to_string(),
+            })
+            .collect();
+        Ok(V1AccountDeletePreview {
+            account_id: id,
+            transaction_count,
+            can_delete_directly: transaction_count == 0 && accounts.len() > 1,
+            reassignment_candidates,
+        })
+    })
+    .await?;
+    Ok(Json(preview))
+}
+
+async fn v1_delete_account(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+    Json(body): Json<V1DeleteAccountReq>,
+) -> Result<StatusCode, ApiError> {
+    if id <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_id",
+            "ID must be positive".into(),
+        ));
+    }
+    blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let accounts = repo.accounts()?;
+        let source = accounts
+            .iter()
+            .find(|a| a.id.0 == id)
+            .ok_or(ApiError::NotFound)?
+            .clone();
+        if accounts.len() <= 1 {
+            return Err(ApiError::Conflict(
+                "last_account",
+                "Cannot delete your only remaining account",
+            ));
+        }
+        let txs = repo.transactions(&TxFilter::default())?;
+        let matching: Vec<_> = txs.into_iter().filter(|t| t.account.0 == id).collect();
+        if !matching.is_empty() {
+            let Some(target_id) = body.reassign_to_account_id else {
+                return Err(ApiError::Conflict(
+                    "account_has_transactions",
+                    "Account has transactions; provide reassign_to_account_id before deleting",
+                ));
+            };
+            if target_id <= 0 || target_id == id {
+                return Err(ApiError::BadRequest(
+                    "invalid_account",
+                    "Reassignment account is invalid".into(),
+                ));
+            }
+            let target = accounts
+                .iter()
+                .find(|a| a.id.0 == target_id)
+                .ok_or_else(|| {
+                    ApiError::BadRequest("invalid_account", "Reassignment account not found".into())
+                })?;
+            if target.archived {
+                return Err(ApiError::BadRequest(
+                    "archived_account",
+                    "Cannot reassign transactions to an archived account".into(),
+                ));
+            }
+            if target.currency != source.currency {
+                return Err(ApiError::Conflict(
+                    "currency_mismatch",
+                    "Reassignment account must use the same currency",
+                ));
+            }
+            for mut tx in matching {
+                tx.account = target.id;
+                repo.update_transaction(&tx)?;
+            }
+        }
+        repo.delete_account(walnut_core::model::AccountId(id))?;
+        Ok(())
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn v1_category_delete_preview(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<Json<V1CategoryDeletePreview>, ApiError> {
+    if id <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_id",
+            "ID must be positive".into(),
+        ));
+    }
+    let preview = blocking(&state, move |st| {
+        let repo = st.user_repo(user.id)?;
+        let categories = repo.categories()?;
+        if !categories.iter().any(|c| c.id.0 == id) {
+            return Err(ApiError::NotFound);
+        }
+        let txs = repo.transactions(&TxFilter::default())?;
+        let transaction_count = txs
+            .iter()
+            .filter(|t| t.category.is_some_and(|c| c.0 == id))
+            .count();
+        let child_category_count = categories
+            .iter()
+            .filter(|c| c.parent.is_some_and(|p| p.0 == id))
+            .count();
+        Ok(V1CategoryDeletePreview {
+            category_id: id,
+            transaction_count,
+            child_category_count,
+            can_delete_directly: transaction_count == 0 && child_category_count == 0,
+        })
+    })
+    .await?;
+    Ok(Json(preview))
+}
+
+async fn v1_delete_category(
+    State(state): State<Shared>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+    Json(body): Json<V1DeleteCategoryReq>,
+) -> Result<StatusCode, ApiError> {
+    if id <= 0 {
+        return Err(ApiError::BadRequest(
+            "invalid_id",
+            "ID must be positive".into(),
+        ));
+    }
+    blocking(&state, move |st| {
+        let mut repo = st.user_repo(user.id)?;
+        let categories = repo.categories()?;
+        if !categories.iter().any(|c| c.id.0 == id) {
+            return Err(ApiError::NotFound);
+        }
+        let txs = repo.transactions(&TxFilter::default())?;
+        let matching_txs: Vec<_> = txs
+            .into_iter()
+            .filter(|t| t.category.is_some_and(|c| c.0 == id))
+            .collect();
+        let matching_children: Vec<_> = categories
+            .iter()
+            .filter(|c| c.parent.is_some_and(|p| p.0 == id))
+            .cloned()
+            .collect();
+
+        if !matching_txs.is_empty() || !matching_children.is_empty() {
+            if let Some(target_id) = body.reassign_to_category_id {
+                let target_cat = validate_parent(&categories, Some(target_id), Some(id))?;
+                for mut tx in matching_txs {
+                    tx.category = target_cat;
+                    repo.update_transaction(&tx)?;
+                }
+                for mut child in matching_children {
+                    child.parent = target_cat;
+                    repo.update_category(&child)?;
+                }
+            } else if body.clear_references {
+                for mut tx in matching_txs {
+                    tx.category = None;
+                    repo.update_transaction(&tx)?;
+                }
+                for mut child in matching_children {
+                    child.parent = None;
+                    repo.update_category(&child)?;
+                }
+            } else {
+                return Err(ApiError::Conflict(
+                    "category_in_use",
+                    "Category is in use; provide reassign_to_category_id or clear_references: true",
+                ));
+            }
+        }
+        repo.delete_category(walnut_core::model::CategoryId(id))?;
+        Ok(())
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }

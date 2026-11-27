@@ -32,6 +32,21 @@
         "responses": { "200": { "description": "Updated account", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Account" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } }
       }
     },
+    "/accounts/{id}/delete-preview": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "get": {
+        "summary": "Preview account deletion impact and reassignment candidates",
+        "responses": { "200": { "description": "Deletion preview", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountDeletePreview" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/accounts/{id}/delete": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "post": {
+        "summary": "Safely delete an account with explicit transaction reassignment",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeleteAccountRequest" } } } },
+        "responses": { "204": { "description": "Deleted" }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } }
+      }
+    },
     "/categories": {
       "get": {
         "summary": "List categories",
@@ -55,6 +70,21 @@
         "description": "Omitted parent_id preserves the parent; explicit null clears it.",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PatchCategory" } } } },
         "responses": { "200": { "description": "Updated category", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Category" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/categories/{id}/delete-preview": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "get": {
+        "summary": "Preview category deletion impact on transactions and child categories",
+        "responses": { "200": { "description": "Deletion preview", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CategoryDeletePreview" } } } }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" } }
+      }
+    },
+    "/categories/{id}/delete": {
+      "parameters": [{ "$ref": "#/components/parameters/Id" }],
+      "post": {
+        "summary": "Safely delete a category with reassignment or explicit reference clearing",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeleteCategoryRequest" } } } },
+        "responses": { "204": { "description": "Deleted" }, "400": { "$ref": "#/components/responses/Error" }, "401": { "$ref": "#/components/responses/Error" }, "404": { "$ref": "#/components/responses/Error" }, "409": { "$ref": "#/components/responses/Error" } }
       }
     },
     "/transactions": {
@@ -160,6 +190,10 @@
       "PatchRecurring": { "type": "object", "properties": { "title": { "type": "string" }, "note": { "type": "string" }, "amount": { "type": "string" }, "flow": { "type": "string", "enum": ["expense", "income"] }, "category_id": { "type": ["integer", "null"] }, "every": { "type": "integer", "minimum": 1 }, "unit": { "type": "string", "enum": ["day", "week", "month", "year"] }, "end_date": { "type": ["string", "null"], "format": "date" } } },
       "MaterializeRequest": { "type": "object", "properties": { "until_date": { "type": ["string", "null"], "format": "date", "description": "Materialize occurrences up to this date. Defaults to today." } } },
       "SkipRequest": { "type": "object", "required": ["date"], "properties": { "date": { "type": "string", "format": "date" } } },
+      "AccountDeletePreview": { "type": "object", "required": ["account_id", "transaction_count", "can_delete_directly", "reassignment_candidates"], "properties": { "account_id": { "type": "integer" }, "transaction_count": { "type": "integer" }, "can_delete_directly": { "type": "boolean" }, "reassignment_candidates": { "type": "array", "items": { "type": "object", "required": ["id", "name", "currency"], "properties": { "id": { "type": "integer" }, "name": { "type": "string" }, "currency": { "type": "string" } } } } } },
+      "DeleteAccountRequest": { "type": "object", "properties": { "reassign_to_account_id": { "type": ["integer", "null"], "minimum": 1 } } },
+      "CategoryDeletePreview": { "type": "object", "required": ["category_id", "transaction_count", "child_category_count", "can_delete_directly"], "properties": { "category_id": { "type": "integer" }, "transaction_count": { "type": "integer" }, "child_category_count": { "type": "integer" }, "can_delete_directly": { "type": "boolean" } } },
+      "DeleteCategoryRequest": { "type": "object", "properties": { "reassign_to_category_id": { "type": ["integer", "null"], "minimum": 1 }, "clear_references": { "type": "boolean", "default": false } } },
       "PatchTransaction": { "type": "object", "properties": { "account_id": { "type": "integer", "minimum": 1 }, "category_id": { "type": ["integer", "null"] }, "title": { "type": "string" }, "note": { "type": "string" }, "amount": { "type": "string" }, "flow": { "type": "string", "enum": ["expense", "income"] }, "date": { "type": "string", "format": "date" } } },
       "AccountPage": { "type": "object", "required": ["data", "page"], "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } }, "page": { "$ref": "#/components/schemas/PageInfo" } } },
       "CategoryPage": { "type": "object", "required": ["data", "page"], "properties": { "data": { "type": "array", "items": { "$ref": "#/components/schemas/Category" } }, "page": { "$ref": "#/components/schemas/PageInfo" } } },

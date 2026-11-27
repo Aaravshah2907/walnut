@@ -76,8 +76,12 @@ fn published_openapi_schema_tracks_the_v1_surface_and_money_representation() {
     for path in [
         "/accounts",
         "/accounts/{id}",
+        "/accounts/{id}/delete-preview",
+        "/accounts/{id}/delete",
         "/categories",
         "/categories/{id}",
+        "/categories/{id}/delete-preview",
+        "/categories/{id}/delete",
         "/transactions",
         "/transactions/{id}",
         "/transfers",
@@ -1897,4 +1901,190 @@ async fn v1_recurring_create_list_update_materialize_skip_and_validation() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(err["error"], "invalid_field");
+}
+
+
+#[tokio::test]
+async fn v1_safe_account_and_category_deletion_preview_and_reassignment() {
+    let h = harness("safe-delete");
+    let mut c = Client::new(&h.app);
+    register_and_verify(&h, &mut c, EMAIL).await;
+    assert_eq!(login(&mut c, EMAIL).await, StatusCode::OK);
+
+    // Cannot delete the user's only remaining account.
+    let (status, preview) = c.get("/api/v1/accounts/1/delete-preview").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(preview["can_delete_directly"], false);
+    let (status, err) = c.post("/api/v1/accounts/1/delete", json!({})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(err["error"], "last_account");
+
+    // Create a second USD account and a EUR account.
+    let (status, checking) = c
+        .post(
+            "/api/v1/accounts",
+            json!({ "name": "Checking", "kind": "checking", "currency": "USD", "opening_balance": "100.00" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let checking_id = checking["id"].as_i64().unwrap();
+    let (status, euro) = c
+        .post(
+            "/api/v1/accounts",
+            json!({ "name": "Euro", "kind": "checking", "currency": "EUR", "opening_balance": "50.00" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let euro_id = euro["id"].as_i64().unwrap();
+
+    // Add a transaction to Checking.
+    let (status, tx) = c
+        .post(
+            "/api/v1/transactions",
+            json!({ "account_id": checking_id, "title": "Groceries", "amount": "25.00", "flow": "expense", "date": "2026-11-20" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let tx_id = tx["id"].as_i64().unwrap();
+
+    // Preview shows 1 transaction and only USD Cash (id 1) as reassignment candidate.
+    let (status, preview) = c
+        .get(&format!("/api/v1/accounts/{checking_id}/delete-preview"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(preview["transaction_count"], 1);
+    assert_eq!(preview["can_delete_directly"], false);
+    let candidates = preview["reassignment_candidates"].as_array().unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0]["id"], 1);
+
+    // Deleting without reassignment or with cross-currency account is rejected.
+    let (status, err) = c
+        .post(&format!("/api/v1/accounts/{checking_id}/delete"), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(err["error"], "account_has_transactions");
+
+    let (status, err) = c
+        .post(
+            &format!("/api/v1/accounts/{checking_id}/delete"),
+            json!({ "reassign_to_account_id": euro_id }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(err["error"], "currency_mismatch");
+
+    // Reassign to Cash (1) and delete Checking.
+    let (status, _) = c
+        .post(
+            &format!("/api/v1/accounts/{checking_id}/delete"),
+            json!({ "reassign_to_account_id": 1 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Transaction survived and now belongs to Cash (1).
+    let (status, moved_tx) = c.get(&format!("/api/v1/transactions/{tx_id}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(moved_tx["account_id"], 1);
+
+    // Empty Euro account can be deleted directly.
+    let (status, preview) = c
+        .get(&format!("/api/v1/accounts/{euro_id}/delete-preview"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(preview["can_delete_directly"], true);
+    let (status, _) = c
+        .post(&format!("/api/v1/accounts/{euro_id}/delete"), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // --- Category safe deletion ---
+    let (_, food) = c
+        .post(
+            "/api/v1/categories",
+            json!({ "name": "Food", "flow": "expense", "icon": { "emoji": "🍔", "nerd": "f", "symbol": "f" }, "color": "#ff6600" }),
+        )
+        .await;
+    let food_id = food["id"].as_i64().unwrap();
+    let (_, dining) = c
+        .post(
+            "/api/v1/categories",
+            json!({ "name": "Dining", "flow": "expense", "parent_id": food_id, "icon": { "emoji": "🍽", "nerd": "d", "symbol": "d" }, "color": "#ff8800" }),
+        )
+        .await;
+    let dining_id = dining["id"].as_i64().unwrap();
+    let (_, misc) = c
+        .post(
+            "/api/v1/categories",
+            json!({ "name": "Misc", "flow": "expense", "icon": { "emoji": "📦", "nerd": "m", "symbol": "m" }, "color": "#888888" }),
+        )
+        .await;
+    let misc_id = misc["id"].as_i64().unwrap();
+
+    // Assign tx to Food.
+    let (status, _) = c
+        .patch(
+            &format!("/api/v1/transactions/{tx_id}"),
+            json!({ "category_id": food_id }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, preview) = c
+        .get(&format!("/api/v1/categories/{food_id}/delete-preview"))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(preview["transaction_count"], 1);
+    assert_eq!(preview["child_category_count"], 1);
+    assert_eq!(preview["can_delete_directly"], false);
+
+    // Reject delete without reassignment or clear_references.
+    let (status, err) = c
+        .post(&format!("/api/v1/categories/{food_id}/delete"), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(err["error"], "category_in_use");
+
+    // Reject reassigning Food to its own child Dining (would create a cycle).
+    let (status, err) = c
+        .post(
+            &format!("/api/v1/categories/{food_id}/delete"),
+            json!({ "reassign_to_category_id": dining_id }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err["error"], "category_cycle");
+
+    // Reassign Food -> Misc and delete Food.
+    let (status, _) = c
+        .post(
+            &format!("/api/v1/categories/{food_id}/delete"),
+            json!({ "reassign_to_category_id": misc_id }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (_, tx_after) = c.get(&format!("/api/v1/transactions/{tx_id}")).await;
+    assert_eq!(tx_after["category_id"], misc_id);
+    let (_, cats_after) = c.get("/api/v1/categories").await;
+    let dining_after = cats_after["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|cat| cat["id"] == dining_id)
+        .unwrap();
+    assert_eq!(dining_after["parent_id"], misc_id);
+
+    // Delete Misc with clear_references: true -> tx category_id and dining parent_id become null.
+    let (status, _) = c
+        .post(
+            &format!("/api/v1/categories/{misc_id}/delete"),
+            json!({ "clear_references": true }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (_, tx_cleared) = c.get(&format!("/api/v1/transactions/{tx_id}")).await;
+    assert!(tx_cleared["category_id"].is_null());
 }

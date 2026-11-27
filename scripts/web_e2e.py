@@ -197,6 +197,307 @@ def register(opener, web_port: int, email: str):
         raise AssertionError(f"registration returned HTTP {status}: {body.decode(errors='replace')}")
 
 
+class CdpClient:
+    """Minimal Chrome DevTools Protocol client over websocket-client."""
+
+    def __init__(self, ws_url: str):
+        import websocket
+
+        self.ws = websocket.create_connection(ws_url, timeout=10)
+        self.seq = 0
+
+    def close(self):
+        self.ws.close()
+
+    def call(self, method: str, params: dict | None = None) -> dict:
+        self.seq += 1
+        call_id = self.seq
+        self.ws.send(json.dumps({"id": call_id, "method": method, "params": params or {}}))
+        while True:
+            msg = json.loads(self.ws.recv())
+            if msg.get("id") == call_id:
+                if "error" in msg:
+                    raise RuntimeError(f"CDP {method} failed: {msg['error']}")
+                return msg.get("result", {})
+
+    def eval(self, expression: str):
+        res = self.call(
+            "Runtime.evaluate",
+            {"expression": expression, "returnByValue": True, "awaitPromise": True},
+        )
+        if "exceptionDetails" in res:
+            raise RuntimeError(f"JS exception: {res['exceptionDetails']}")
+        return res.get("result", {}).get("value")
+
+    def wait_for(self, js_predicate: str, description: str, timeout: float = 12.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.eval(f"Boolean({js_predicate})"):
+                return
+            time.sleep(0.15)
+        raise AssertionError(f"timed out waiting for: {description}")
+
+    def set_input(self, selector: str, value: str):
+        self.eval(
+            f"""(() => {{
+                const el = document.querySelector({json.dumps(selector)});
+                if (!el) throw new Error('missing element ' + {json.dumps(selector)});
+                el.value = {json.dumps(value)};
+                el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+            }})()"""
+        )
+
+    def press_enter(self):
+        self.call(
+            "Input.dispatchKeyEvent",
+            {
+                "type": "keyDown",
+                "key": "Enter",
+                "code": "Enter",
+                "text": "\r",
+                "unmodifiedText": "\r",
+                "windowsVirtualKeyCode": 13,
+                "nativeVirtualKeyCode": 13,
+            },
+        )
+        self.call(
+            "Input.dispatchKeyEvent",
+            {
+                "type": "keyUp",
+                "key": "Enter",
+                "code": "Enter",
+                "windowsVirtualKeyCode": 13,
+                "nativeVirtualKeyCode": 13,
+            },
+        )
+
+
+def verify_interactive_workflows(chrome: str, address: str, email: str, password: str, profile: Path):
+    cdp_port = free_loopback_port()
+    args = [
+        chrome,
+        "--headless=new",
+        "--no-sandbox",
+        "--disable-gpu",
+        "--disable-dev-shm-usage",
+        "--disable-background-networking",
+        "--disable-extensions",
+        "--no-first-run",
+        "--no-proxy-server",
+        "--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1,EXCLUDE localhost",
+        f"--user-data-dir={profile}",
+        f"--remote-debugging-port={cdp_port}",
+        "--remote-allow-origins=*",
+        address,
+    ]
+    options = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if os.name == "nt":
+        options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        options["start_new_session"] = True
+    process = subprocess.Popen(args, **options)
+    opener = local_opener()
+    cdp = None
+    try:
+        ws_url = None
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            try:
+                status, raw = request(opener, f"http://127.0.0.1:{cdp_port}/json/list")
+                if status == 200:
+                    targets = json.loads(raw)
+                    for target in targets:
+                        if target.get("type") == "page" and target.get("webSocketDebuggerUrl"):
+                            ws_url = target["webSocketDebuggerUrl"]
+                            break
+                    if ws_url:
+                        break
+            except (OSError, urllib.error.URLError, json.JSONDecodeError):
+                pass
+            time.sleep(0.15)
+        if not ws_url:
+            raise TimeoutError("Chrome remote debugging target did not appear")
+
+        cdp = CdpClient(ws_url)
+        cdp.call("Page.enable")
+        cdp.call("Runtime.enable")
+
+        # 1. Login and session restore across reload
+        cdp.wait_for("document.querySelector('#login-email')", "login form")
+        cdp.set_input("#login-email", email)
+        cdp.set_input("#login-password", password)
+        cdp.eval("document.querySelector('form button[type=\"submit\"]').click()")
+        cdp.wait_for("document.querySelector('nav[aria-label=\"Primary\"]')", "authenticated app shell")
+
+        cdp.call("Page.reload")
+        cdp.wait_for("document.querySelector('nav[aria-label=\"Primary\"]')", "session restored after reload")
+
+        # 2. Keyboard navigation to Transactions tab (4.5.5)
+        cdp.call("Page.bringToFront")
+        focused = cdp.eval(
+            """(() => {
+                const btn = [...document.querySelectorAll('nav[aria-label="Primary"] button')]
+                    .find(b => b.textContent.trim() === 'Transactions');
+                if (!btn) throw new Error('missing Transactions nav button');
+                btn.focus();
+                return document.activeElement === btn;
+            })()"""
+        )
+        if not focused:
+            raise AssertionError("Transactions nav button could not receive keyboard focus")
+        cdp.press_enter()
+        cdp.wait_for(
+            """(() => {
+                const btn = [...document.querySelectorAll('nav[aria-label="Primary"] button')]
+                    .find(b => b.textContent.trim() === 'Transactions');
+                return btn && btn.getAttribute('aria-current') === 'page' && document.querySelector('#tx-title');
+            })()""",
+            "Transactions section active via keyboard Enter",
+        )
+
+        # Verify every visible input/select in Transactions has an accessible label
+        unlabeled = cdp.eval(
+            """(() => {
+                const els = [...document.querySelectorAll('input, select')].filter(e => e.offsetParent !== null);
+                return els.filter(e => {
+                    if (e.getAttribute('aria-label')) return false;
+                    if (!e.id) return true;
+                    return !document.querySelector('label[for="' + e.id + '"]');
+                }).map(e => e.id || e.tagName);
+            })()"""
+        )
+        if unlabeled:
+            raise AssertionError(f"unlabeled form controls found: {unlabeled}")
+
+        # 3. Create transaction validation error -> recovery -> form reset (4.4.5)
+        cdp.set_input("#tx-title", "Morning Coffee")
+        cdp.set_input("#tx-amount", "not-a-number")
+        cdp.set_input("#tx-date", "2026-11-20")
+        cdp.eval(
+            """(() => {
+                const form = document.querySelector('#tx-title').closest('form');
+                form.querySelector('button[type="submit"]').click();
+            })()"""
+        )
+        cdp.wait_for(
+            "document.querySelector('p.error[role=\"alert\"]')?.textContent?.trim()?.length > 0",
+            "validation alert after invalid amount",
+        )
+        if cdp.eval("document.querySelector('#tx-title').value") != "Morning Coffee":
+            raise AssertionError("form unexpectedly cleared title after validation error")
+
+        cdp.set_input("#tx-amount", "4.50")
+        cdp.eval(
+            """(() => {
+                const form = document.querySelector('#tx-title').closest('form');
+                form.querySelector('button[type="submit"]').click();
+            })()"""
+        )
+        cdp.wait_for(
+            "document.querySelector('p.status-notice[role=\"status\"]')?.textContent?.includes('Transaction created')",
+            "transaction created status notice",
+        )
+        cdp.wait_for("document.body.innerText.includes('Morning Coffee')", "created transaction visible in list")
+        if cdp.eval("document.querySelector('#tx-title').value") != "":
+            raise AssertionError("tx-title was not reset after create")
+
+        # 4. Edit transaction, cancel edit reset, then save edit (4.4.5)
+        cdp.eval(
+            """(() => {
+                const row = [...document.querySelectorAll('tr, li')].find(r => r.textContent.includes('Morning Coffee'));
+                const btn = [...row.querySelectorAll('button')].find(b => b.textContent.trim() === 'Edit');
+                btn.click();
+            })()"""
+        )
+        cdp.wait_for(
+            "document.querySelector('#tx-title').value === 'Morning Coffee' && [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Cancel edit')",
+            "edit form populated",
+        )
+        cdp.eval("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel edit').click()")
+        cdp.wait_for(
+            "![...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Cancel edit')",
+            "cancel edit reset form state",
+        )
+
+        cdp.eval(
+            """(() => {
+                const row = [...document.querySelectorAll('tr, li')].find(r => r.textContent.includes('Morning Coffee'));
+                const btn = [...row.querySelectorAll('button')].find(b => b.textContent.trim() === 'Edit');
+                btn.click();
+            })()"""
+        )
+        cdp.wait_for("document.querySelector('#tx-title').value === 'Morning Coffee'", "edit mode reopened")
+        cdp.set_input("#tx-title", "Espresso")
+        cdp.set_input("#tx-amount", "5.25")
+        cdp.eval(
+            """(() => {
+                const form = document.querySelector('#tx-title').closest('form');
+                form.querySelector('button[type="submit"]').click();
+            })()"""
+        )
+        cdp.wait_for(
+            "document.querySelector('p.status-notice[role=\"status\"]')?.textContent?.includes('Transaction updated')",
+            "transaction updated status notice",
+        )
+        cdp.wait_for("document.body.innerText.includes('Espresso')", "updated transaction visible")
+
+        # 5. Deletion confirmation dialog: cancel preserves, confirm deletes (4.5.4)
+        cdp.eval(
+            """(() => {
+                const row = [...document.querySelectorAll('tr, li')].find(r => r.textContent.includes('Espresso'));
+                const btn = [...row.querySelectorAll('button')].find(b => b.textContent.trim() === 'Delete');
+                btn.click();
+            })()"""
+        )
+        cdp.wait_for(
+            "document.querySelector('[role=\"alertdialog\"][aria-label=\"Confirm transaction deletion\"]')",
+            "delete confirmation alertdialog",
+        )
+        cdp.eval(
+            """(() => {
+                const dlg = document.querySelector('[role="alertdialog"][aria-label="Confirm transaction deletion"]');
+                [...dlg.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel').click();
+            })()"""
+        )
+        cdp.wait_for(
+            "!document.querySelector('[role=\"alertdialog\"][aria-label=\"Confirm transaction deletion\"]')",
+            "delete dialog dismissed on Cancel",
+        )
+        if not cdp.eval("document.body.innerText.includes('Espresso')"):
+            raise AssertionError("canceling delete removed the transaction")
+
+        cdp.eval(
+            """(() => {
+                const row = [...document.querySelectorAll('tr, li')].find(r => r.textContent.includes('Espresso'));
+                const btn = [...row.querySelectorAll('button')].find(b => b.textContent.trim() === 'Delete');
+                btn.click();
+            })()"""
+        )
+        cdp.wait_for(
+            "document.querySelector('[role=\"alertdialog\"][aria-label=\"Confirm transaction deletion\"]')",
+            "delete confirmation alertdialog reopened",
+        )
+        cdp.eval(
+            """(() => {
+                const dlg = document.querySelector('[role="alertdialog"][aria-label="Confirm transaction deletion"]');
+                [...dlg.querySelectorAll('button')].find(b => b.textContent.trim() === 'Confirm delete').click();
+            })()"""
+        )
+        cdp.wait_for(
+            "document.querySelector('p.status-notice[role=\"status\"]')?.textContent?.includes('Transaction deleted')",
+            "transaction deleted status notice",
+        )
+        cdp.wait_for("!document.body.innerText.includes('Espresso')", "deleted transaction removed from list")
+    finally:
+        if cdp is not None:
+            try:
+                cdp.close()
+            except Exception:
+                pass
+        stop_process_tree(process)
+
+
 def main() -> int:
     chrome = find_chrome()
     web_port = free_loopback_port()
@@ -269,6 +570,14 @@ def main() -> int:
             )
             assert_status_notice(expired_dom, "This link is invalid or has expired")
 
+            verify_interactive_workflows(
+                chrome,
+                address,
+                first_email,
+                "Temporary-e2e-password-42",
+                Path(temporary) / "chrome-interactive",
+            )
+
             for endpoint in (f"http://127.0.0.1:{api_port}/healthz", address + "/"):
                 status, _ = request(opener, endpoint)
                 if status != 200:
@@ -278,7 +587,7 @@ def main() -> int:
                 raise AssertionError("server did not log the successful verification event")
             if "email verification rejected: invalid or expired token" not in logs:
                 raise AssertionError("server did not log the rejected verification event")
-            print("PASS: ephemeral loopback ports, offline registration/verification UI, token reuse/expiry, health, and cleanup")
+            print("PASS: ephemeral loopback ports, offline registration/verification UI, token reuse/expiry, interactive login/session/CRUD/delete/a11y workflows, health, and cleanup")
             return 0
         finally:
             stop_process_tree(runner)

@@ -45,7 +45,7 @@ Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown
 Latest web milestone checks:
 
 - `cargo test -p walnut-server --offline` — passed (2026-11-27): 7 unit tests and 21 API integration tests, including `v1_error_code_matrix_covers_auth_validation_conflicts_and_not_found`, `v1_transfers_create_atomic_legs_with_optional_fee_and_reject_one_sided_changes`, and `v1_recurring_create_list_update_materialize_skip_and_validation`.
-- `trunk build --offline` and `python3 scripts/web_e2e.py` — passed (2026-11-27) after adding the app shell navigation, transaction filters, and responsive transaction table.
+- `trunk build --offline` and `python3 scripts/web_e2e.py` — passed (2026-11-27): offline registration/verification UI, token reuse/expiry, login & session restoration across reload, keyboard Enter navigation & accessible label/announcement checks, transaction create validation/recovery/form reset, edit/cancel/save, and delete alertdialog cancel/confirm.
 - `cargo test --manifest-path extras/walnut-web/Cargo.toml --offline`, `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline`, `cargo clippy --manifest-path extras/walnut-web/Cargo.toml --all-targets --offline -- -D warnings`, and `trunk build --offline` — passed (2026-11-27): 16 frontend tests, including recurring schedule payload serialization, paired transfer payload serialization, category hierarchy depth, app shell section navigation, account lookup, transaction filter query encoding, filter composition, and pagination transition bounds.
 - `cargo build --workspace --offline` — passed during the latest runner verification.
 - `cargo test -p walnut-server --test api expired_verification_links_are_rejected --offline` — passed; advancing the controllable test clock beyond 24 hours returns `400 invalid_token` with the expected message.
@@ -167,9 +167,10 @@ This section separates checks that have evidence already from checks still neede
 - [x] F2 — Run `cargo test --offline` in `extras/walnut-web`: 8 browser-client tests passed for payloads, response decoding, 401 handling, and themes.
 - [x] F3 — Run CLI argument test for default and overridden `web` ports.
 - [x] F4 — Run CLI runner URL test for default and overridden browser ports.
-- [ ] F5 — Add browser automation for registration, verification success/error, login, and session restoration.
+- [x] F5 — Add browser automation for registration, verification success/error, login, and session restoration.
 - [ ] F6 — Add browser interaction tests for transaction create/edit/delete, confirmation cancel/confirm, validation recovery, and pagination/filter state.
-- [ ] F7 — Add keyboard/focus/announcement checks for auth and finance forms.
+- Progress on F6 — `scripts/web_e2e.py` now covers create/edit/delete, confirmation cancel/confirm, and validation recovery; browser-level pagination/filter E2E remains open (covered by unit tests).
+- [x] F7 — Add keyboard/focus/announcement checks for auth and finance forms.
 - [x] F8 — Re-run the complete workspace suite after isolating the six known TUI integration failures; both parallel and serial runs passed with assertions preserved.
 
 Useful commands:
@@ -279,7 +280,7 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 - [x] 3.5 — Implement logout and expired-session handling: a `401` from authenticated account/transaction requests returns the active app to the login view.
 - [x] 3.6 — Add TOTP setup, display the secret and `otpauth` URI, confirm enablement, and accept a login code.
 - [x] 3.7 — Parse the server's stable `{ error, message, fields? }` response envelope; cover it with a client test.
-- [ ] 3.8 — Add labels, visible empty/error states, and keyboard focus styles. Still add loading/disabled states and verify navigation in a browser.
+- [x] 3.8 — Add labels, visible empty/error states, and keyboard focus styles. Still add loading/disabled states and verify navigation in a browser.
 - Progress on 3.8 — Added `submitting` loading/disabled button states, `role="alert"`, and `.status-notice` on `LoginForm` and `RegisterForm`; interactive browser navigation verification remains open.
 - [x] 3.9.1 — Add the same 17 built-in theme names and palette colors used by the TUI.
 - [x] 3.9.2 — Initialize the browser theme from the current TUI theme (`kaladin-sylphrena`) and persist the selection per browser.
@@ -315,12 +316,12 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 - [x] 4.4.2 — Add transaction creation with explicit account, optional category, title, note, amount, flow, and date.
 - [x] 4.4.3 — Add transaction editing through the v1 PATCH contract; keep transfer legs out of the normal edit path.
 - [x] 4.4.4 — Add a serialization regression test for transaction PATCH fields and flow.
-- [ ] 4.4.5 — Add browser interaction coverage for create/edit validation and form state reset.
+- [x] 4.4.5 — Add browser interaction coverage for create/edit validation and form state reset.
 - [x] 4.5.1 — Add an explicit deletion confirmation dialog with cancel and confirm actions.
 - [x] 4.5.2 — Show success feedback after create, edit, and delete; show server error feedback on failure.
 - [x] 4.5.3 — Route `401` create/edit/delete responses through session-expiry handling.
-- [ ] 4.5.4 — Add browser interaction coverage for confirmation, deletion, and failure recovery.
-- [ ] 4.5.5 — Verify keyboard interaction and accessible focus/announcement behavior in a browser.
+- [x] 4.5.4 — Add browser interaction coverage for confirmation, deletion, and failure recovery.
+- [x] 4.5.5 — Verify keyboard interaction and accessible focus/announcement behavior in a browser.
 - [x] 4.6 — Design a dedicated atomic transfer endpoint with optional fee and category.
 - [x] 4.7 — Add tests for paired transfer creation and prevent one-sided changes.
 - [x] 4.8 — Add recurring schedule create/edit/list and occurrence materialization controls.

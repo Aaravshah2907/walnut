@@ -1388,7 +1388,7 @@ fn RecurringPanel(
             {move || loading.get().then(|| view! { <p>"Loading recurring schedules..."</p> })}
             {move || (!loading.get() && items.get().is_empty()).then(|| view! { <p>"No recurring schedules yet."</p> })}
             <ul>
-                <For each=move || items.get() key=|tx| tx.id let:tx>
+                <For each=move || items.get() key=|tx| (tx.id, tx.title.clone(), tx.amount.clone(), tx.recurrence.as_ref().map(|r| (r.every, r.unit.clone(), r.end.clone()))) let:tx>
                     {let selected = tx.clone();
                     let rec_summary = tx
                         .recurrence
@@ -1710,6 +1710,9 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
                 Ok(()) => {
                     set_editing_tx.set(None);
                     set_selected_detail.set(None);
+                    set_title.set(String::new());
+                    set_note.set(String::new());
+                    set_amount.set(String::new());
                     set_success.set(Some(if was_edit {
                         "Transaction updated.".into()
                     } else {
@@ -2002,7 +2005,7 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
                             </tr>
                         </thead>
                         <tbody>
-                            <For each=move || txs.get() key=|t| t.id let:t>
+                            <For each=move || txs.get() key=|t| (t.id, t.date.clone(), t.title.clone(), t.amount.clone(), t.status.clone(), t.account_id, t.category_id) let:t>
                                 {let details_id = t.id;
                                 let edit_tx = RwSignal::new(t.clone());
                                 let delete_id = t.id;
@@ -2097,7 +2100,12 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
                     <input id="tx-date" type="date" required prop:value=move || date.get() on:input:target=move |ev| set_date.set(ev.target().value()) />
                     <button type="submit">{move || if editing_tx.get().is_some() { "Save changes" } else { "Create transaction" }}</button>
                     <Show when=move || editing_tx.get().is_some()>
-                        <button type="button" on:click=move |_| set_editing_tx.set(None)>"Cancel edit"</button>
+                        <button type="button" on:click=move |_| {
+                            set_editing_tx.set(None);
+                            set_title.set(String::new());
+                            set_note.set(String::new());
+                            set_amount.set(String::new());
+                        }>"Cancel edit"</button>
                     </Show>
                 </form>
             </section>

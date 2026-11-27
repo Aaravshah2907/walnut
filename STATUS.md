@@ -44,7 +44,7 @@ Build requirement: root `cargo build` now requires Trunk and the `wasm32-unknown
 
 Latest web milestone checks:
 
-- `cargo test --manifest-path extras/walnut-web/Cargo.toml --offline`, `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline`, and `cargo clippy --manifest-path extras/walnut-web/Cargo.toml --all-targets --offline -- -D warnings` — passed (2026-11-27): 12 frontend tests, including transaction filter query encoding, filter composition, and pagination transition bounds.
+- `cargo test --manifest-path extras/walnut-web/Cargo.toml --offline`, `cargo check --manifest-path extras/walnut-web/Cargo.toml --target wasm32-unknown-unknown --offline`, and `cargo clippy --manifest-path extras/walnut-web/Cargo.toml --all-targets --offline -- -D warnings` — passed (2026-11-27): 13 frontend tests, including app shell section navigation, account lookup, transaction filter query encoding, filter composition, and pagination transition bounds.
 - `cargo build --workspace --offline` — passed during the latest runner verification.
 - `cargo test -p walnut-server --test api expired_verification_links_are_rejected --offline` — passed; advancing the controllable test clock beyond 24 hours returns `400 invalid_token` with the expected message.
 - `cargo test --offline` in `extras/walnut-web` — passed: 10 frontend tests, including URL-decoded verification-token extraction and sparse-chart geometry.
@@ -255,8 +255,8 @@ Keep the app visually consistent with Walnut's selected TUI theme while using we
 - [ ] 12.1 — Review the current login, registration, dashboard, transaction, account, and category screens; record concrete layout inconsistencies before changing shared styles.
 - Progress on 12.1 — Chrome device emulation at 375 CSS px reports no horizontal overflow on login/authenticated dashboard. Auth forms stack vertically. A long authenticated email now truncates to one line while preserving its full title and accessible label. Account/category and transaction detail/form states still need review.
 - [x] 12.2 — Define reusable CSS tokens for spacing, typography, border radius, elevation, focus rings, and semantic colors alongside the existing theme palettes.
-- [ ] 12.3 — Build a responsive authenticated app shell with clear navigation between Dashboard, Transactions, Accounts, Categories, and Settings.
-- [ ] 12.4 — Use a readable transaction table on wide screens and a compact card/list layout on narrow screens without hiding date, amount, account, or status.
+- [x] 12.3 — Build a responsive authenticated app shell with clear navigation between Dashboard, Transactions, Accounts, Categories, and Settings.
+- [x] 12.4 — Use a readable transaction table on wide screens and a compact card/list layout on narrow screens without hiding date, amount, account, or status.
 - [x] 12.5 — Group transaction search and filters into a clear desktop toolbar and a usable narrow-screen control panel; preserve filter state while paging.
 - [ ] 12.6 — Standardize form controls, help text, field-level errors, success notices, loading states, and destructive-action confirmation.
 - [ ] 12.7 — Improve dashboard hierarchy so balances, recent activity, and charts are scannable without competing for attention.

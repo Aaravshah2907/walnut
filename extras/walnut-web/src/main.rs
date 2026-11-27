@@ -988,8 +988,46 @@ fn CategoriesPanel() -> impl IntoView {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AppSection {
+    Dashboard,
+    Transactions,
+    Accounts,
+    Categories,
+    Settings,
+}
+
+impl AppSection {
+    const ALL: [Self; 5] = [
+        Self::Dashboard,
+        Self::Transactions,
+        Self::Accounts,
+        Self::Categories,
+        Self::Settings,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Dashboard => "Dashboard",
+            Self::Transactions => "Transactions",
+            Self::Accounts => "Accounts",
+            Self::Categories => "Categories",
+            Self::Settings => "Settings",
+        }
+    }
+}
+
+fn account_name(accounts: &[Account], id: i64) -> String {
+    accounts
+        .iter()
+        .find(|a| a.id == id)
+        .map(|a| a.name.clone())
+        .unwrap_or_else(|| format!("Account #{id}"))
+}
+
 #[component]
 fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
+    let (active_section, set_active_section) = signal(AppSection::Dashboard);
     let (txs, set_txs) = signal(Vec::<Tx>::new());
     let (account_list, set_account_list) = signal(Vec::<Account>::new());
     let (category_list, set_category_list) = signal(Vec::<Category>::new());
@@ -1208,194 +1246,259 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
             <span class="account-email" title=user.email.clone() aria-label=user.email.clone()>{user.email.clone()}</span>
             <button type="button" on:click=sign_out>"Log out"</button>
         </section>
-        <section>
-            <h2>"Transactions"</h2>
-            <form class="filter-toolbar" on:submit=search_submit>
-                <label for="transaction-search">"Search transactions"</label>
-                <input id="transaction-search" type="search" prop:value=move || search.get() on:input:target=move |ev| set_search.set(ev.target().value()) />
-                <div class="filter-grid">
-                    <div>
-                        <label for="filter-account">"Account"</label>
-                        <select id="filter-account" prop:value=move || filter_account.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
-                            set_filter_account.set(ev.target().value().parse::<i64>().ok());
-                        }>
-                            <option value="">"All accounts"</option>
-                            <For each=move || account_list.get() key=|a| a.id let:a>
-                                <option value=a.id>{format!("{} ({})", a.name, a.currency)}</option>
-                            </For>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="filter-category">"Category"</label>
-                        <select id="filter-category" prop:value=move || filter_category.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
-                            set_filter_category.set(ev.target().value().parse::<i64>().ok());
-                        }>
-                            <option value="">"All categories"</option>
-                            <For each=move || category_list.get() key=|c| c.id let:c>
-                                <option value=c.id>{c.name.clone()}</option>
-                            </For>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="filter-flow">"Flow"</label>
-                        <select id="filter-flow" prop:value=move || filter_flow.get() on:change:target=move |ev| set_filter_flow.set(ev.target().value())>
-                            <option value="">"All flows"</option>
-                            <option value="expense">"Expense"</option>
-                            <option value="income">"Income"</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="filter-kind">"Kind"</label>
-                        <select id="filter-kind" prop:value=move || filter_kind.get() on:change:target=move |ev| set_filter_kind.set(ev.target().value())>
-                            <option value="">"All kinds"</option>
-                            <option value="normal">"Normal"</option>
-                            <option value="subscription">"Subscription"</option>
-                            <option value="repeating">"Repeating"</option>
-                            <option value="borrowed">"Borrowed"</option>
-                            <option value="lent">"Lent"</option>
-                            <option value="transfer">"Transfer"</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="filter-status">"Status"</label>
-                        <select id="filter-status" prop:value=move || filter_status.get() on:change:target=move |ev| set_filter_status.set(ev.target().value())>
-                            <option value="">"All statuses"</option>
-                            <option value="paid">"Paid"</option>
-                            <option value="upcoming">"Upcoming"</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label for="filter-from">"From date"</label>
-                        <input id="filter-from" type="date" prop:value=move || filter_from.get() on:input:target=move |ev| set_filter_from.set(ev.target().value()) />
-                    </div>
-                    <div>
-                        <label for="filter-to">"To date"</label>
-                        <input id="filter-to" type="date" prop:value=move || filter_to.get() on:input:target=move |ev| set_filter_to.set(ev.target().value()) />
-                    </div>
-                </div>
-                <div class="filter-actions">
-                    <button type="submit" disabled=move || loading_txs.get()>"Apply filters"</button>
-                    <button type="button" class="button-secondary" disabled=move || loading_txs.get() on:click=clear_filters>"Clear filters"</button>
-                </div>
-            </form>
-            <Show when=move || loading_txs.get()>
-                <p role="status">"Loading transactions..."</p>
-            </Show>
-            <Show when=move || list_error.get().is_some()>
-                <div class="error" role="alert">
-                    <p>{move || list_error.get().unwrap_or_default()}</p>
-                    <button type="button" on:click=move |_| reload(applied_filter.get_untracked(), offset.get_untracked())>"Retry"</button>
-                </div>
-            </Show>
-            {move || (!loading_txs.get() && list_error.get().is_none() && txs.get().is_empty()).then(|| view! { <p>{if applied_filter.get().has_active_filters() { "No matching transactions." } else { "No transactions yet." }}</p> })}
-            {move || (!txs.get().is_empty()).then(|| view! { <Bars txs=txs.get() /> })}
-            <ul>
-                <For each=move || txs.get() key=|t| t.id let:t>
-                    <li>
-                        {let details_id = t.id;
-                        let edit_tx = RwSignal::new(t.clone());
-                        let delete_id = t.id;
-                        let is_transfer = t.kind == "transfer";
-                        view! {
-                        <span>{t.date.clone()} " · " {t.title.clone()}</span>
-                        <span class=if t.amount.starts_with('-') { "neg" } else { "pos" }>{t.amount.clone()} " " {t.currency.clone()}</span>
-                        <span class="row-actions">
-                            <button type="button" on:click=move |_| set_selected_detail.set(Some(details_id))>"Details"</button>
-                            <Show when=move || !is_transfer>
-                                <button type="button" on:click={
-                                    move |_| {
-                                        let tx = edit_tx.get_untracked();
-                                        set_editing_tx.set(Some(tx.id));
-                                        set_account_id.set(tx.account_id);
-                                        set_category_id.set(tx.category_id);
-                                        set_title.set(tx.title);
-                                        set_note.set(tx.note);
-                                        set_amount.set(tx.amount.trim_start_matches('-').to_owned());
-                                        set_flow.set(if tx.amount.starts_with('-') { "expense" } else { "income" }.into());
-                                        set_date.set(tx.date);
-                                    }
-                                }>"Edit"</button>
-                            </Show>
-                            <button type="button" on:click=move |_| set_confirm_delete.set(Some(delete_id))>"Delete"</button>
-                        </span>
-                        }}
-                    </li>
-                </For>
-            </ul>
-            <Show when=move || selected_detail.get().is_some()>
-                {move || {
-                    let selected = txs.get().into_iter().find(|tx| Some(tx.id) == selected_detail.get());
-                    selected.map(|tx| view! { <aside class="details"><h3>{tx.title.clone()}</h3><p>{tx.date.clone()} " · " {tx.amount.clone()} " " {tx.currency.clone()}</p><p>{tx.note.clone()}</p><p>{tx.status.clone()}</p></aside> })
-                }}
-            </Show>
-            <Show when=move || confirm_delete.get().is_some()>
-                {move || confirm_delete.get().map(|id| view! {
-                    <div role="alertdialog" aria-label="Confirm transaction deletion">
-                        <p>"Delete this transaction? This cannot be undone."</p>
-                        <button type="button" on:click=move |_| confirm_remove(id)>"Confirm delete"</button>
-                        <button type="button" on:click=move |_| set_confirm_delete.set(None)>"Cancel"</button>
-                    </div>
-                })}
-            </Show>
-            <div class="toolbar" aria-label="Transaction pagination">
-                <button type="button" disabled=move || loading_txs.get() || offset.get() == 0 on:click=move |_| { let next = next_page_offset(offset.get_untracked(), 20, page_info.get_untracked().has_more, false); set_offset.set(next); reload(applied_filter.get_untracked(), next); } >"Previous"</button>
-                <span>{move || format!("Page {}", offset.get() / 20 + 1)}</span>
-                <button type="button" disabled=move || loading_txs.get() || !page_info.get().has_more on:click=move |_| { let next = next_page_offset(offset.get_untracked(), 20, page_info.get_untracked().has_more, true); set_offset.set(next); reload(applied_filter.get_untracked(), next); } >"Next"</button>
-            </div>
-        </section>
-        <section>
-            <h2>{move || if editing_tx.get().is_some() { "Edit transaction" } else { "Add a transaction" }}</h2>
-            <form on:submit=submit>
-                <label for="tx-account">"Account"</label>
-                <select id="tx-account" required prop:value=move || account_id.get().to_string() on:change:target=move |ev| {
-                    if let Ok(id) = ev.target().value().parse::<i64>() { set_account_id.set(id); }
-                }>
-                    <For each=move || account_list.get() key=|a| a.id let:a>
-                        <option value=a.id>{format!("{} ({})", a.name, a.currency)}</option>
-                    </For>
-                </select>
-                <label for="tx-title">"Title"</label>
-                <input id="tx-title" required prop:value=move || title.get() on:input:target=move |ev| set_title.set(ev.target().value()) />
-                <label for="tx-note">"Note"</label>
-                <input id="tx-note" prop:value=move || note.get() on:input:target=move |ev| set_note.set(ev.target().value()) />
-                <label for="tx-flow">"Flow"</label>
-                <select id="tx-flow" prop:value=move || flow.get() on:change:target=move |ev| set_flow.set(ev.target().value())>
-                    <option value="expense">"Expense"</option><option value="income">"Income"</option>
-                </select>
-                <label for="tx-category">"Category"</label>
-                <select id="tx-category" prop:value=move || category_id.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
-                    set_category_id.set(ev.target().value().parse::<i64>().ok());
-                }>
-                    <option value="">"Uncategorized"</option>
-                    <For each=move || category_list.get() key=|category| category.id let:category>
-                        <option value=category.id>{category.name.clone()}</option>
-                    </For>
-                </select>
-                <label for="tx-amount">"Amount"</label>
-                <input id="tx-amount" required inputmode="decimal" placeholder="12.50" prop:value=move || amount.get() on:input:target=move |ev| set_amount.set(ev.target().value()) />
-                <label for="tx-date">"Date"</label>
-                <input id="tx-date" type="date" required prop:value=move || date.get() on:input:target=move |ev| set_date.set(ev.target().value()) />
-                <button type="submit">{move || if editing_tx.get().is_some() { "Save changes" } else { "Create transaction" }}</button>
-                <Show when=move || editing_tx.get().is_some()>
-                    <button type="button" on:click=move |_| set_editing_tx.set(None)>"Cancel edit"</button>
-                </Show>
-            </form>
-        </section>
-        <Show when=move || !user.totp_enabled>
+        <nav class="app-nav" aria-label="Primary">
+            {AppSection::ALL.into_iter().map(|section| {
+                let is_active = move || active_section.get() == section;
+                view! {
+                    <button
+                        type="button"
+                        class=move || if is_active() { "nav-tab is-active" } else { "nav-tab" }
+                        aria-current=move || if is_active() { Some("page") } else { None }
+                        on:click=move |_| set_active_section.set(section)
+                    >
+                        {section.label()}
+                    </button>
+                }
+            }).collect_view()}
+        </nav>
+        <Show when=move || active_section.get() == AppSection::Dashboard>
             <section>
-                <h2>"Two-factor authentication"</h2>
-                <Show when=move || totp_secret.get().is_none()>
-                    <button type="button" on:click=setup_security>"Set up authenticator"</button>
+                <h2>"Overview"</h2>
+                {move || (!txs.get().is_empty()).then(|| view! { <Bars txs=txs.get() /> })}
+                <ul>
+                    <For each=move || {
+                        let active: Vec<Account> = account_list.get().into_iter().filter(|a| !a.archived).collect();
+                        active
+                    } key=|a| a.id let:a>
+                        <li>
+                            <span>{a.name.clone()} " (" {a.kind.clone()} ")"</span>
+                            <span>{a.balance.clone()} " " {a.currency.clone()}</span>
+                        </li>
+                    </For>
+                </ul>
+                <button type="button" on:click=move |_| set_active_section.set(AppSection::Transactions)>"View transactions"</button>
+            </section>
+        </Show>
+        <Show when=move || active_section.get() == AppSection::Transactions>
+            <section>
+                <h2>"Transactions"</h2>
+                <form class="filter-toolbar" on:submit=search_submit>
+                    <label for="transaction-search">"Search transactions"</label>
+                    <input id="transaction-search" type="search" prop:value=move || search.get() on:input:target=move |ev| set_search.set(ev.target().value()) />
+                    <div class="filter-grid">
+                        <div>
+                            <label for="filter-account">"Account"</label>
+                            <select id="filter-account" prop:value=move || filter_account.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
+                                set_filter_account.set(ev.target().value().parse::<i64>().ok());
+                            }>
+                                <option value="">"All accounts"</option>
+                                <For each=move || account_list.get() key=|a| a.id let:a>
+                                    <option value=a.id>{format!("{} ({})", a.name, a.currency)}</option>
+                                </For>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="filter-category">"Category"</label>
+                            <select id="filter-category" prop:value=move || filter_category.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
+                                set_filter_category.set(ev.target().value().parse::<i64>().ok());
+                            }>
+                                <option value="">"All categories"</option>
+                                <For each=move || category_list.get() key=|c| c.id let:c>
+                                    <option value=c.id>{c.name.clone()}</option>
+                                </For>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="filter-flow">"Flow"</label>
+                            <select id="filter-flow" prop:value=move || filter_flow.get() on:change:target=move |ev| set_filter_flow.set(ev.target().value())>
+                                <option value="">"All flows"</option>
+                                <option value="expense">"Expense"</option>
+                                <option value="income">"Income"</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="filter-kind">"Kind"</label>
+                            <select id="filter-kind" prop:value=move || filter_kind.get() on:change:target=move |ev| set_filter_kind.set(ev.target().value())>
+                                <option value="">"All kinds"</option>
+                                <option value="normal">"Normal"</option>
+                                <option value="subscription">"Subscription"</option>
+                                <option value="repeating">"Repeating"</option>
+                                <option value="borrowed">"Borrowed"</option>
+                                <option value="lent">"Lent"</option>
+                                <option value="transfer">"Transfer"</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="filter-status">"Status"</label>
+                            <select id="filter-status" prop:value=move || filter_status.get() on:change:target=move |ev| set_filter_status.set(ev.target().value())>
+                                <option value="">"All statuses"</option>
+                                <option value="paid">"Paid"</option>
+                                <option value="upcoming">"Upcoming"</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="filter-from">"From date"</label>
+                            <input id="filter-from" type="date" prop:value=move || filter_from.get() on:input:target=move |ev| set_filter_from.set(ev.target().value()) />
+                        </div>
+                        <div>
+                            <label for="filter-to">"To date"</label>
+                            <input id="filter-to" type="date" prop:value=move || filter_to.get() on:input:target=move |ev| set_filter_to.set(ev.target().value()) />
+                        </div>
+                    </div>
+                    <div class="filter-actions">
+                        <button type="submit" disabled=move || loading_txs.get()>"Apply filters"</button>
+                        <button type="button" class="button-secondary" disabled=move || loading_txs.get() on:click=clear_filters>"Clear filters"</button>
+                    </div>
+                </form>
+                <Show when=move || loading_txs.get()>
+                    <p role="status">"Loading transactions..."</p>
                 </Show>
-                <Show when=move || totp_secret.get().is_some()>
-                    <p>"Add this key to your authenticator app:"</p>
-                    <code>{move || totp_secret.get().unwrap_or_default()}</code>
-                    <p><a href=move || totp_uri.get().unwrap_or_default()>"Open authenticator URI"</a></p>
-                    <form on:submit=enable_security>
-                        <label for="totp-code">"Six-digit code"</label>
-                        <input id="totp-code" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="6" required on:input:target=move |ev| set_totp_code.set(ev.target().value()) />
-                        <button type="submit">"Enable two-factor"</button>
-                    </form>
+                <Show when=move || list_error.get().is_some()>
+                    <div class="error" role="alert">
+                        <p>{move || list_error.get().unwrap_or_default()}</p>
+                        <button type="button" on:click=move |_| reload(applied_filter.get_untracked(), offset.get_untracked())>"Retry"</button>
+                    </div>
+                </Show>
+                {move || (!loading_txs.get() && list_error.get().is_none() && txs.get().is_empty()).then(|| view! { <p>{if applied_filter.get().has_active_filters() { "No matching transactions." } else { "No transactions yet." }}</p> })}
+                {move || (!txs.get().is_empty()).then(|| view! { <Bars txs=txs.get() /> })}
+                <Show when=move || !txs.get().is_empty()>
+                    <table class="tx-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">"Date"</th>
+                                <th scope="col">"Title"</th>
+                                <th scope="col">"Account"</th>
+                                <th scope="col">"Status"</th>
+                                <th scope="col">"Amount"</th>
+                                <th scope="col">"Actions"</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <For each=move || txs.get() key=|t| t.id let:t>
+                                {let details_id = t.id;
+                                let edit_tx = RwSignal::new(t.clone());
+                                let delete_id = t.id;
+                                let is_transfer = t.kind == "transfer";
+                                let acct = account_name(&account_list.get(), t.account_id);
+                                view! {
+                                    <tr>
+                                        <td data-label="Date">{t.date.clone()}</td>
+                                        <td data-label="Title">{t.title.clone()}</td>
+                                        <td data-label="Account">{acct}</td>
+                                        <td data-label="Status"><span class="tx-status">{t.status.clone()}</span></td>
+                                        <td data-label="Amount" class=if t.amount.starts_with('-') { "neg" } else { "pos" }>{t.amount.clone()} " " {t.currency.clone()}</td>
+                                        <td data-label="Actions">
+                                            <span class="row-actions">
+                                                <button type="button" on:click=move |_| set_selected_detail.set(Some(details_id))>"Details"</button>
+                                                <Show when=move || !is_transfer>
+                                                    <button type="button" on:click={
+                                                        move |_| {
+                                                            let tx = edit_tx.get_untracked();
+                                                            set_editing_tx.set(Some(tx.id));
+                                                            set_account_id.set(tx.account_id);
+                                                            set_category_id.set(tx.category_id);
+                                                            set_title.set(tx.title);
+                                                            set_note.set(tx.note);
+                                                            set_amount.set(tx.amount.trim_start_matches('-').to_owned());
+                                                            set_flow.set(if tx.amount.starts_with('-') { "expense" } else { "income" }.into());
+                                                            set_date.set(tx.date);
+                                                        }
+                                                    }>"Edit"</button>
+                                                </Show>
+                                                <button type="button" on:click=move |_| set_confirm_delete.set(Some(delete_id))>"Delete"</button>
+                                            </span>
+                                        </td>
+                                    </tr>
+                                }}
+                            </For>
+                        </tbody>
+                    </table>
+                </Show>
+                <Show when=move || selected_detail.get().is_some()>
+                    {move || {
+                        let selected = txs.get().into_iter().find(|tx| Some(tx.id) == selected_detail.get());
+                        selected.map(|tx| view! { <aside class="details"><h3>{tx.title.clone()}</h3><p>{tx.date.clone()} " · " {tx.amount.clone()} " " {tx.currency.clone()}</p><p>{tx.note.clone()}</p><p>{tx.status.clone()}</p></aside> })
+                    }}
+                </Show>
+                <Show when=move || confirm_delete.get().is_some()>
+                    {move || confirm_delete.get().map(|id| view! {
+                        <div role="alertdialog" aria-label="Confirm transaction deletion">
+                            <p>"Delete this transaction? This cannot be undone."</p>
+                            <button type="button" on:click=move |_| confirm_remove(id)>"Confirm delete"</button>
+                            <button type="button" on:click=move |_| set_confirm_delete.set(None)>"Cancel"</button>
+                        </div>
+                    })}
+                </Show>
+                <div class="toolbar" aria-label="Transaction pagination">
+                    <button type="button" disabled=move || loading_txs.get() || offset.get() == 0 on:click=move |_| { let next = next_page_offset(offset.get_untracked(), 20, page_info.get_untracked().has_more, false); set_offset.set(next); reload(applied_filter.get_untracked(), next); } >"Previous"</button>
+                    <span>{move || format!("Page {}", offset.get() / 20 + 1)}</span>
+                    <button type="button" disabled=move || loading_txs.get() || !page_info.get().has_more on:click=move |_| { let next = next_page_offset(offset.get_untracked(), 20, page_info.get_untracked().has_more, true); set_offset.set(next); reload(applied_filter.get_untracked(), next); } >"Next"</button>
+                </div>
+            </section>
+            <section>
+                <h2>{move || if editing_tx.get().is_some() { "Edit transaction" } else { "Add a transaction" }}</h2>
+                <form on:submit=submit>
+                    <label for="tx-account">"Account"</label>
+                    <select id="tx-account" required prop:value=move || account_id.get().to_string() on:change:target=move |ev| {
+                        if let Ok(id) = ev.target().value().parse::<i64>() { set_account_id.set(id); }
+                    }>
+                        <For each=move || account_list.get() key=|a| a.id let:a>
+                            <option value=a.id>{format!("{} ({})", a.name, a.currency)}</option>
+                        </For>
+                    </select>
+                    <label for="tx-title">"Title"</label>
+                    <input id="tx-title" required prop:value=move || title.get() on:input:target=move |ev| set_title.set(ev.target().value()) />
+                    <label for="tx-note">"Note"</label>
+                    <input id="tx-note" prop:value=move || note.get() on:input:target=move |ev| set_note.set(ev.target().value()) />
+                    <label for="tx-flow">"Flow"</label>
+                    <select id="tx-flow" prop:value=move || flow.get() on:change:target=move |ev| set_flow.set(ev.target().value())>
+                        <option value="expense">"Expense"</option><option value="income">"Income"</option>
+                    </select>
+                    <label for="tx-category">"Category"</label>
+                    <select id="tx-category" prop:value=move || category_id.get().map(|id| id.to_string()).unwrap_or_default() on:change:target=move |ev| {
+                        set_category_id.set(ev.target().value().parse::<i64>().ok());
+                    }>
+                        <option value="">"Uncategorized"</option>
+                        <For each=move || category_list.get() key=|category| category.id let:category>
+                            <option value=category.id>{category.name.clone()}</option>
+                        </For>
+                    </select>
+                    <label for="tx-amount">"Amount"</label>
+                    <input id="tx-amount" required inputmode="decimal" placeholder="12.50" prop:value=move || amount.get() on:input:target=move |ev| set_amount.set(ev.target().value()) />
+                    <label for="tx-date">"Date"</label>
+                    <input id="tx-date" type="date" required prop:value=move || date.get() on:input:target=move |ev| set_date.set(ev.target().value()) />
+                    <button type="submit">{move || if editing_tx.get().is_some() { "Save changes" } else { "Create transaction" }}</button>
+                    <Show when=move || editing_tx.get().is_some()>
+                        <button type="button" on:click=move |_| set_editing_tx.set(None)>"Cancel edit"</button>
+                    </Show>
+                </form>
+            </section>
+        </Show>
+        <Show when=move || active_section.get() == AppSection::Accounts>
+            <AccountsPanel on_change=refresh_accounts />
+        </Show>
+        <Show when=move || active_section.get() == AppSection::Categories>
+            <CategoriesPanel />
+        </Show>
+        <Show when=move || active_section.get() == AppSection::Settings>
+            <section>
+                <h2>"Settings & Security"</h2>
+                <p>"Signed in as " <strong>{user.email.clone()}</strong></p>
+                <Show when=move || !user.totp_enabled fallback=move || view! { <p class="status-notice">"Two-factor authentication is enabled."</p> }>
+                    <h3>"Two-factor authentication"</h3>
+                    <Show when=move || totp_secret.get().is_none()>
+                        <button type="button" on:click=setup_security>"Set up authenticator"</button>
+                    </Show>
+                    <Show when=move || totp_secret.get().is_some()>
+                        <p>"Add this key to your authenticator app:"</p>
+                        <code>{move || totp_secret.get().unwrap_or_default()}</code>
+                        <p><a href=move || totp_uri.get().unwrap_or_default()>"Open authenticator URI"</a></p>
+                        <form on:submit=enable_security>
+                            <label for="totp-code">"Six-digit code"</label>
+                            <input id="totp-code" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="6" required on:input:target=move |ev| set_totp_code.set(ev.target().value()) />
+                            <button type="submit">"Enable two-factor"</button>
+                        </form>
+                    </Show>
                 </Show>
             </section>
         </Show>
@@ -1405,8 +1508,6 @@ fn Dashboard(user: Me, on_logout: Callback<()>) -> impl IntoView {
         <Show when=move || success.get().is_some()>
             <p class="status-notice" role="status">{move || success.get().unwrap_or_default()}</p>
         </Show>
-        <AccountsPanel on_change=refresh_accounts />
-        <CategoriesPanel />
     }
 }
 
@@ -1684,5 +1785,25 @@ mod tests {
         assert_eq!(next_page_offset(0, 20, true, true), 20);
         assert_eq!(next_page_offset(40, 20, true, false), 20);
         assert_eq!(next_page_offset(10, 20, false, false), 0);
+    }
+
+    #[test]
+    fn app_shell_sections_and_account_lookup_cover_all_views() {
+        let labels: Vec<&str> = AppSection::ALL.iter().map(|s| s.label()).collect();
+        assert_eq!(
+            labels,
+            vec!["Dashboard", "Transactions", "Accounts", "Categories", "Settings"]
+        );
+        let accts = vec![Account {
+            id: 7,
+            name: "Checking".into(),
+            kind: "checking".into(),
+            currency: "USD".into(),
+            opening_balance: "0.00".into(),
+            balance: "100.00".into(),
+            archived: false,
+        }];
+        assert_eq!(account_name(&accts, 7), "Checking");
+        assert_eq!(account_name(&accts, 99), "Account #99");
     }
 }

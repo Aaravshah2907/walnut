@@ -39,6 +39,13 @@ section { background: var(--panel); border: 1px solid var(--border-subtle); bord
 .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: var(--space-2) var(--space-3); }
 .filter-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .button-secondary { background: transparent; color: var(--text); border: 1px solid var(--muted); }
+.app-nav { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); }
+.nav-tab { margin-top: 0; background: var(--panel); color: var(--text); border: 1px solid var(--border-subtle); }
+.nav-tab.is-active { background: var(--accent); color: #111; border-color: var(--accent); }
+.tx-table { width: 100%; border-collapse: collapse; margin-top: var(--space-3); }
+.tx-table th, .tx-table td { text-align: left; padding: .55rem .5rem; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
+.tx-table th { color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
+.tx-status { display: inline-block; padding: .1rem .45rem; border-radius: 999px; border: 1px solid var(--border-subtle); font-size: var(--text-sm); text-transform: capitalize; }
 .details { margin-top: var(--space-4); padding: var(--space-3); border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent); border-radius: var(--radius-sm); }
 .fields-inline { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
 h1, h2 { margin: 0 0 var(--space-3); }
@@ -56,4 +63,11 @@ li { display: flex; justify-content: space-between; padding: .35rem 0; border-bo
 .neg { color: var(--bad); } .pos { color: var(--good); }
 .transaction-chart { display: block; width: 100%; max-width: 100%; height: auto; }
 svg .bar-neg { fill: var(--bad); } svg .bar-pos { fill: var(--good); } svg text { fill: var(--muted); font-size: 9px; }
-@media (max-width: 36rem) { main { padding: .75rem; } li { gap: .75rem; flex-direction: column; } }
+@media (max-width: 42rem) {
+  .tx-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .tx-table, .tx-table tbody, .tx-table tr, .tx-table td { display: block; width: 100%; box-sizing: border-box; }
+  .tx-table tr { border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: var(--space-3); margin-bottom: var(--space-2); }
+  .tx-table td { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); padding: .25rem 0; border-bottom: 0; }
+  .tx-table td::before { content: attr(data-label); color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
+}
+@media (max-width: 36rem) { main { padding: var(--space-3); } li { gap: var(--space-3); flex-direction: column; } .fields-inline { grid-template-columns: 1fr; } }

@@ -1,6 +1,6 @@
 [package]
 name = "walnut-server"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 description = "Walnut web API: axum, sqlx, sessions, TOTP two-factor and email verification"
 

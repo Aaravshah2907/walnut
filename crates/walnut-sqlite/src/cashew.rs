@@ -515,16 +515,23 @@ fn load(path: &Path) -> RepoResult<CashewData> {
             let start_date = epoch_date(Some(start), "budget start date")?;
             let end_date = epoch_date(Some(end), "budget end date")?;
             let code = recurrence.unwrap_or(3);
-            let period = match code {
-                1 => Period::Daily,
-                2 => Period::Weekly,
-                3 => Period::Monthly,
-                4 => Period::Yearly,
-                _ => {
-                    warnings.push(format!("Budget {name:?}: Cashew recurrence {code} is not a standard period; imported as the supported custom date window."));
-                    Period::Custom {
-                        start: start_date,
-                        end: end_date,
+            let period = if period_length > 1 {
+                Period::Custom {
+                    start: start_date,
+                    end: end_date,
+                }
+            } else {
+                match code {
+                    1 => Period::Daily,
+                    2 => Period::Weekly,
+                    3 => Period::Monthly,
+                    4 => Period::Yearly,
+                    _ => {
+                        warnings.push(format!("Budget {name:?}: Cashew recurrence {code} is not a standard period; imported as the supported custom date window."));
+                        Period::Custom {
+                            start: start_date,
+                            end: end_date,
+                        }
                     }
                 }
             };
@@ -532,10 +539,16 @@ fn load(path: &Path) -> RepoResult<CashewData> {
             if period_length != 1 {
                 dropped.push(format!("period length {period_length}"));
             }
-            if exclude.is_some() {
+            if exclude
+                .as_deref()
+                .is_some_and(|s| s != "[]" && s != "null" && !s.is_empty())
+            {
                 dropped.push("excluded categories".to_string());
             }
-            if filters.as_deref().is_some_and(|s| s != "[]" && s != "null") {
+            if filters
+                .as_deref()
+                .is_some_and(|s| s != "[]" && s != "null" && !s.is_empty())
+            {
                 dropped.push("custom transaction filters".to_string());
             }
             if income {

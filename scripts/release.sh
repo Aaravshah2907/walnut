@@ -137,10 +137,17 @@ git commit -m "Release v$NEW_VERSION"
 git tag "v$NEW_VERSION"
 success "Committed and tagged v$NEW_VERSION"
 
-# ── Step 4: Package & compute SHA256 (GitHub remote vs local-only) ────────────
+# ── Step 4: Package & compute SHA256 (GitHub release assets vs local-only) ─────
 
 ORIGIN_URL="$(git remote get-url origin 2>/dev/null || true)"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+
+ARM64_URL=""
+ARM64_SHA=""
+X64_URL=""
+X64_SHA=""
+LINUX_URL=""
+LINUX_SHA=""
 
 if [[ -n "$ORIGIN_URL" ]]; then
   info "Pushing $BRANCH and tags to origin ..."
@@ -149,52 +156,80 @@ if [[ -n "$ORIGIN_URL" ]]; then
 
   # Normalize git@github.com:owner/repo.git or https://github.com/owner/repo.git
   GH_SLUG=$(printf '%s' "$ORIGIN_URL" | sed -E 's#(git@github\.com:|https://github\.com/)##; s#\.git$##')
-  TARBALL_URL="https://github.com/${GH_SLUG}/archive/refs/tags/v${NEW_VERSION}.tar.gz"
-  TMPTAR="$(mktemp)"
-  trap 'rm -f "$TMPTAR"' EXIT
+  BASE_DL="https://github.com/${GH_SLUG}/releases/download/v${NEW_VERSION}"
+  ARM64_URL="${BASE_DL}/walnut-macos-arm64.tar.gz"
+  X64_URL="${BASE_DL}/walnut-macos-x86_64.tar.gz"
+  LINUX_URL="${BASE_DL}/walnut-linux-x86_64.tar.gz"
 
-  info "Downloading GitHub archive tarball for SHA256 ..."
-  downloaded=false
-  for attempt in $(seq 1 12); do
-    if curl -fsSL -o "$TMPTAR" "$TARBALL_URL" 2>/dev/null; then
-      downloaded=true
+  info "Waiting for GitHub Actions release binaries and checksums ..."
+  ready=false
+  for attempt in $(seq 1 36); do
+    ARM64_SHA=$(curl -fsSL "${ARM64_URL}.sha256" 2>/dev/null | awk '{print $1}' || true)
+    X64_SHA=$(curl -fsSL "${X64_URL}.sha256" 2>/dev/null | awk '{print $1}' || true)
+    LINUX_SHA=$(curl -fsSL "${LINUX_URL}.sha256" 2>/dev/null | awk '{print $1}' || true)
+    if [[ ${#ARM64_SHA} -eq 64 && ${#X64_SHA} -eq 64 && ${#LINUX_SHA} -eq 64 ]]; then
+      ready=true
       break
     fi
-    info "Waiting for GitHub to process tag (attempt $attempt/12) ..."
+    info "Waiting for release assets from GitHub Actions (attempt $attempt/36) ..."
     sleep 10
   done
-  [[ "$downloaded" == "true" ]] || die "Failed to download $TARBALL_URL"
-  SHA256=$(shasum -a 256 "$TMPTAR" | awk '{print $1}')
+  [[ "$ready" == "true" ]] || die "Timed out waiting for GitHub Actions release assets at ${BASE_DL}"
+  success "Fetched SHA256 checksums for all 3 pre-built binaries"
 else
-  info "No git remote 'origin' found — creating local release tarball ..."
+  info "No git remote 'origin' found — packaging local pre-built binary tarball ..."
   mkdir -p .releases
   LOCAL_TAR="${REPO_ROOT}/.releases/walnut-v${NEW_VERSION}.tar.gz"
-  git archive --format=tar.gz --prefix="walnut-${NEW_VERSION}/" "v${NEW_VERSION}" -o "$LOCAL_TAR"
-  TARBALL_URL="file://${LOCAL_TAR}"
-  SHA256=$(shasum -a 256 "$LOCAL_TAR" | awk '{print $1}')
+  TMPDIST="$(mktemp -d)"
+  trap 'rm -rf "$TMPDIST"' EXIT
+  cp target/release/walnut "$TMPDIST/walnut"
+  cp setup.sh "$TMPDIST/setup.sh"
+  tar -czf "$LOCAL_TAR" -C "$TMPDIST" walnut setup.sh
+  LOCAL_URL="file://${LOCAL_TAR}"
+  LOCAL_SHA=$(shasum -a 256 "$LOCAL_TAR" | awk '{print $1}')
+  if [[ "$(uname -s)" == "Darwin" && "$(uname -m)" == "arm64" ]]; then
+    ARM64_URL="$LOCAL_URL"
+    ARM64_SHA="$LOCAL_SHA"
+  elif [[ "$(uname -s)" == "Darwin" ]]; then
+    X64_URL="$LOCAL_URL"
+    X64_SHA="$LOCAL_SHA"
+  else
+    LINUX_URL="$LOCAL_URL"
+    LINUX_SHA="$LOCAL_SHA"
+  fi
+  success "Local binary tarball SHA256: $LOCAL_SHA"
 fi
-
-success "SHA256: $SHA256"
 
 # ── Step 5: Update Formula/walnut.rb ──────────────────────────────────────────
 
 info "Updating Formula/walnut.rb ..."
-python3 - "$TARBALL_URL" "$SHA256" "$NEW_VERSION" <<'PY'
+python3 - "$NEW_VERSION" "$ARM64_URL" "$ARM64_SHA" "$X64_URL" "$X64_SHA" "$LINUX_URL" "$LINUX_SHA" <<'PY'
 import re
 import sys
 from pathlib import Path
 
-tarball_url, sha256, new_v = sys.argv[1], sys.argv[2], sys.argv[3]
+new_v, arm_u, arm_s, x64_u, x64_s, lin_u, lin_s = sys.argv[1:8]
 p = Path("Formula/walnut.rb")
 text = p.read_text(encoding="utf-8")
-text = re.sub(r'url ".*"', f'url "{tarball_url}"', text, count=1)
-text = re.sub(r'sha256 "[a-f0-9]{64}"', f'sha256 "{sha256}"', text, count=1)
-text = re.sub(
-    r'assert_match ".*", shell_output\("#\{bin\}/walnut --version"\)',
-    f'assert_match "{new_v}", shell_output("#{{bin}}/walnut --version")',
-    text,
-    count=1,
-)
+text = re.sub(r'version ".*"', f'version "{new_v}"', text, count=1)
+
+def replace_block(src: str, marker: str, url: str, sha: str) -> str:
+    if not url or not sha:
+        return src
+    pattern = rf'({re.escape(marker)}\s*\n\s*url ")[^"]*("\s*\n\s*sha256 ")[a-f0-9]{{64}}(")'
+    return re.sub(pattern, rf'\g<1>{url}\g<2>{sha}\g<3>', src, count=1)
+
+text = replace_block(text, "on_arm do", arm_u, arm_s)
+text = replace_block(text, "on_intel do", x64_u, x64_s)
+# Update the second on_intel block (inside on_linux) explicitly
+if lin_u and lin_s:
+    text = re.sub(
+        r'(on_linux do\s*\n\s*on_intel do\s*\n\s*url ")[^"]*("\s*\n\s*sha256 ")[a-f0-9]{64}(")',
+        rf'\g<1>{lin_u}\g<2>{lin_s}\g<3>',
+        text,
+        count=1,
+    )
+
 p.write_text(text, encoding="utf-8")
 PY
 

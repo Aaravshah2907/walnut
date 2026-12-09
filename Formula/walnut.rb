@@ -1,20 +1,35 @@
 class Walnut < Formula
   desc "Multi-currency expense tracker with a terminal UI, built in Rust"
   homepage "https://github.com/Aaravshah2907/walnut"
-  url "https://github.com/Aaravshah2907/walnut/archive/refs/tags/v0.1.4.tar.gz"
-  sha256 "e2e706bf9fd2166307829e32d0d56268f1852c49b9d554996c726f70bd37ea90"
+  version "0.1.4"
   license "MIT"
 
-  depends_on "rust" => :build
+  on_macos do
+    on_arm do
+      url "https://github.com/Aaravshah2907/walnut/releases/download/v0.1.4/walnut-macos-arm64.tar.gz"
+      sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+    end
+    on_intel do
+      url "https://github.com/Aaravshah2907/walnut/releases/download/v0.1.4/walnut-macos-x86_64.tar.gz"
+      sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+    end
+  end
+
+  on_linux do
+    on_intel do
+      url "https://github.com/Aaravshah2907/walnut/releases/download/v0.1.4/walnut-linux-x86_64.tar.gz"
+      sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+    end
+  end
 
   def install
-    system "cargo", "install", *std_cargo_args(path: "crates/walnut-tui")
+    bin.install "walnut"
     pkgshare.install "setup.sh"
     generate_completions_from_executable(bin/"walnut", "completions")
   end
 
   test do
-    assert_match "0.1.4", shell_output("#{bin}/walnut --version")
+    assert_match version.to_s, shell_output("#{bin}/walnut --version")
     assert_match "Walnut", shell_output("#{bin}/walnut --help")
     assert_path_exists pkgshare/"setup.sh"
   end

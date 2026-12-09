@@ -317,7 +317,22 @@ fn load(path: &Path) -> RepoResult<CashewData> {
     }
     let mut raw_txs = Vec::new();
     {
-        let mut stmt = conn.prepare("SELECT transaction_pk, wallet_fk, sub_category_fk, category_fk, name, note, amount, original_date_due, income, reoccurrence, period_length, end_date, paid, type, objective_fk, objective_loan_fk, paired_transaction_fk, budget_fks_exclude FROM transactions ORDER BY original_date_due, transaction_pk").map_err(|e|invalid(format!("Cashew transaction schema is unsupported: {e}")))?;
+        let has_date_created: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('transactions') WHERE name='date_created')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        let date_expr = if has_date_created {
+            "CASE WHEN paid = 0 AND original_date_due IS NOT NULL THEN original_date_due ELSE COALESCE(date_created, original_date_due) END"
+        } else {
+            "original_date_due"
+        };
+        let query = format!(
+            "SELECT transaction_pk, wallet_fk, sub_category_fk, category_fk, name, note, amount, {date_expr} AS effective_date, income, reoccurrence, period_length, end_date, paid, type, objective_fk, objective_loan_fk, paired_transaction_fk, budget_fks_exclude FROM transactions ORDER BY effective_date, transaction_pk"
+        );
+        let mut stmt = conn.prepare(&query).map_err(|e|invalid(format!("Cashew transaction schema is unsupported: {e}")))?;
         let rows = stmt
             .query_map([], |r| {
                 Ok((
@@ -995,5 +1010,31 @@ mod tests {
 
         drop(source);
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn paid_transactions_prefer_date_created_over_stale_original_date_due() {
+        let source_path = unique_temp_path("walnut-cashew-dates", ".sqlite");
+        let c = Connection::open(&source_path).unwrap();
+        c.execute_batch("CREATE TABLE wallets(wallet_pk TEXT PRIMARY KEY,name TEXT,currency TEXT,archived INTEGER,\"order\" INTEGER);CREATE TABLE categories(category_pk TEXT PRIMARY KEY,name TEXT,main_category_pk TEXT,income INTEGER,archived INTEGER,emoji_icon_name TEXT,colour TEXT,\"order\" INTEGER);CREATE TABLE objectives(objective_pk TEXT PRIMARY KEY,name TEXT,type INTEGER,amount REAL,end_date INTEGER,archived INTEGER,wallet_fk TEXT,\"order\" INTEGER);CREATE TABLE transactions(transaction_pk TEXT PRIMARY KEY,wallet_fk TEXT,sub_category_fk TEXT,category_fk TEXT,name TEXT,note TEXT,amount REAL,date_created INTEGER,original_date_due INTEGER,income INTEGER,reoccurrence INTEGER,period_length INTEGER,end_date INTEGER,paid INTEGER,type INTEGER,objective_fk TEXT,objective_loan_fk TEXT,paired_transaction_fk TEXT,budget_fks_exclude TEXT);CREATE TABLE budgets(budget_pk TEXT PRIMARY KEY,name TEXT,amount REAL,start_date INTEGER,end_date INTEGER,category_fks TEXT,income INTEGER,added_transactions_only INTEGER,period_length INTEGER,reoccurrence INTEGER,category_fks_exclude TEXT,budget_transaction_filters TEXT,archived INTEGER,wallet_fk TEXT,\"order\" INTEGER);").unwrap();
+        let created = NaiveDate::from_ymd_opt(2025, 6, 23).unwrap().and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp();
+        let stale_due = NaiveDate::from_ymd_opt(2025, 1, 29).unwrap().and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp();
+        c.execute("INSERT INTO wallets VALUES('w1','Checking','INR',0,0)", []).unwrap();
+        c.execute("INSERT INTO categories VALUES('c1','Food',NULL,0,0,'','',0)", []).unwrap();
+        c.execute(
+            "INSERT INTO transactions VALUES('t1','w1',NULL,'c1','Lunch','',-100.0,?1,?2,0,NULL,NULL,NULL,1,NULL,NULL,NULL,NULL,NULL)",
+            [created, stale_due],
+        )
+        .unwrap();
+        drop(c);
+
+        let target_path = unique_temp_path("walnut-cashew-dates-target", ".sqlite");
+        let mut target = SqliteRepo::open(&target_path).unwrap();
+        import_cashew_atomic(&mut target, &source_path).unwrap();
+        let txs = target.transactions(&Default::default()).unwrap();
+        assert_eq!(txs.len(), 1);
+        assert_eq!(txs[0].date, NaiveDate::from_ymd_opt(2025, 6, 23).unwrap());
+        let _ = std::fs::remove_file(source_path);
+        let _ = std::fs::remove_file(target_path);
     }
 }

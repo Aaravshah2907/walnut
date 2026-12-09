@@ -214,6 +214,8 @@ if [[ -n "$BREW_REPO" ]]; then
 fi
 
 if [[ -n "$TAP_DIR" && -d "$TAP_DIR" ]]; then
+  info "Checking formula style ..."
+  brew style Formula/walnut.rb >/dev/null 2>&1 || warn "brew style reported warnings on Formula/walnut.rb"
   info "Syncing homebrew tap at $TAP_DIR ..."
   mkdir -p "$TAP_DIR/Formula"
   cp Formula/walnut.rb "$TAP_DIR/Formula/walnut.rb"

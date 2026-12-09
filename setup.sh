@@ -200,10 +200,38 @@ case "$MODE_CHOICE" in
             exit 1
         fi
         DB_FILE="walnut.db"
-        RUN_CMD="cargo run -p walnut-tui --"
-        cargo run -p walnut-tui --quiet -- --db "$DB_FILE" import "$CASHEW_FILE"
+        if [[ -f "Cargo.toml" ]]; then
+            RUN_CMD="cargo run -p walnut-tui --"
+            WALNUT_IMPORT_CMD=(cargo run -p walnut-tui --quiet --)
+        else
+            RUN_CMD="walnut"
+            WALNUT_IMPORT_CMD=(walnut)
+        fi
+        echo ""
+        echo "Cashew Import Mode:"
+        echo "  1) Brand new setup with Cashew data only (resets $DB_FILE; no starter accounts or dummy transactions)"
+        echo "  2) Incremental merge into existing $DB_FILE (entry-by-entry check: adds new wallets, goals, categories, budgets & transactions; skips already imported)"
+        read -rp "Select Cashew import mode [1/2, default: 2]: " CASHEW_MODE
+        CASHEW_MODE="${CASHEW_MODE:-2}"
+        case "$CASHEW_MODE" in
+            1)
+                if [ -f "$DB_FILE" ]; then
+                    read -rp "Existing '$DB_FILE' will be replaced with Cashew-only data. Continue? [y/N]: " CONFIRM_RESET
+                    if [[ ! "$CONFIRM_RESET" =~ ^[Yy]$ ]]; then
+                        echo -e "${RED}Aborted Cashew reset.${RESET}"
+                        exit 1
+                    fi
+                    rm -f "$DB_FILE" "$DB_FILE-wal" "$DB_FILE-shm"
+                fi
+                "${WALNUT_IMPORT_CMD[@]}" --db "$DB_FILE" import "$CASHEW_FILE"
+                echo -e "${GREEN}Created brand-new Cashew-only database: $DB_FILE (no starter wallets or extra transactions).${RESET}"
+                ;;
+            2|*)
+                "${WALNUT_IMPORT_CMD[@]}" --db "$DB_FILE" import "$CASHEW_FILE"
+                echo -e "${GREEN}Merged new Cashew entries into $DB_FILE (existing entries preserved; already-imported wallets, goals, categories, budgets & transactions skipped).${RESET}"
+                ;;
+        esac
         LAUNCH_ARGS="--db $DB_FILE"
-        echo -e "${GREEN}Imported Cashew data into $DB_FILE. Existing data was preserved and matching wallets/categories reused.${RESET}"
         ;;
     *)
         echo -e "${RED}Invalid option selected. Defaulting to clean database.${RESET}"

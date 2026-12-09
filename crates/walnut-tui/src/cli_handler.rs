@@ -567,18 +567,26 @@ fn handle_config(
 }
 
 fn handle_setup() -> Result<()> {
+    let exe = std::env::current_exe().ok();
+    let canonical_exe = exe.as_ref().and_then(|p| p.canonicalize().ok());
     let script_candidates = [
         std::path::PathBuf::from("./setup.sh"),
-        std::env::current_exe()
-            .ok()
+        exe.as_ref()
             .and_then(|p| p.parent().map(|d| d.join("../../setup.sh")))
+            .unwrap_or_default(),
+        canonical_exe
+            .as_ref()
+            .and_then(|p| p.parent().map(|d| d.join("../share/walnut/setup.sh")))
+            .unwrap_or_default(),
+        exe.as_ref()
+            .and_then(|p| p.parent().map(|d| d.join("../share/walnut/setup.sh")))
             .unwrap_or_default(),
     ];
 
     let script = script_candidates
         .iter()
         .find(|p| p.exists())
-        .ok_or_else(|| color_eyre::eyre::eyre!("Could not locate setup.sh. Run from the repository root."))?;
+        .ok_or_else(|| color_eyre::eyre::eyre!("Could not locate setup.sh. Run from the repository root or reinstall via Homebrew."))?;
 
     let status = std::process::Command::new("bash")
         .arg(script)

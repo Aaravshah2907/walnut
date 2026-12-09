@@ -9,11 +9,13 @@ class Walnut < Formula
 
   def install
     system "cargo", "install", *std_cargo_args(path: "crates/walnut-tui")
+    pkgshare.install "setup.sh"
     generate_completions_from_executable(bin/"walnut", "completions")
   end
 
   test do
     assert_match "0.1.1", shell_output("#{bin}/walnut --version")
     assert_match "Walnut", shell_output("#{bin}/walnut --help")
+    assert_predicate pkgshare/"setup.sh", :exist?
   end
 end

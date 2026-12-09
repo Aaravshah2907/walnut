@@ -13,6 +13,7 @@ echo -e "${BOLD}${CYAN}=== Walnut Onboarding & Setup ===${RESET}"
 echo "A multi-currency expense tracker built in Rust."
 echo ""
 
+if [[ -f "Cargo.toml" ]]; then
 # 1. Check prerequisites
 echo -e "${BOLD}[1/6] Checking prerequisites...${RESET}"
 if ! command -v cargo &> /dev/null; then
@@ -73,6 +74,9 @@ echo -e "${BOLD}[2/6] Building native and browser apps, then running the workspa
 cargo build --workspace
 cargo test --workspace --quiet
 echo -e "${GREEN}✓ Workspace build and test commands completed successfully.${RESET}"
+else
+echo -e "${CYAN}▸ Skipping source build and workspace tests (no Cargo.toml in current directory).${RESET}"
+fi
 
 # 3. Preferences Configuration
 echo ""

@@ -611,7 +611,7 @@ fn cli_can_skip_and_postpone_recurring_occurrences() {
         let account = repo.add_account(walnut_core::repo::testing::sample_account("Checking", walnut_core::Currency::USD)).unwrap();
         repo.add_transaction(NewTransaction {
             account: account.id, category: None, title: "Monthly rent".into(), note: String::new(),
-            amount: walnut_core::Money::from_minor(-100_00, walnut_core::Currency::USD), date: start,
+            amount: walnut_core::Money::from_minor(-10_000, walnut_core::Currency::USD), date: start,
             kind: TxKind::Repeating, status: TxStatus::Paid, rate_to_base: None,
             recurrence: Some(Recurrence::monthly(start)), tags: vec![], goal: None,
         }).unwrap();

@@ -152,17 +152,6 @@ fn local_web_base_url(port: u16) -> String {
     format!("http://127.0.0.1:{port}")
 }
 
-#[cfg(test)]
-mod web_runner_tests {
-    use super::local_web_base_url;
-
-    #[test]
-    fn verification_urls_use_the_browser_port() {
-        assert_eq!(local_web_base_url(8087), "http://127.0.0.1:8087");
-        assert_eq!(local_web_base_url(9090), "http://127.0.0.1:9090");
-    }
-}
-
 fn handle_add(repo: &mut dyn Repository, mut args: AddArgs) -> Result<()> {
     let accounts = repo.accounts()?;
     if accounts.is_empty() {
@@ -1950,5 +1939,16 @@ fn handle_recurring_occurrence(repo: &mut dyn Repository, id_or_title: String, d
                 println!("✓ Occurrence on {scheduled} postponed to {new_date}.");
             } else { println!("✓ Occurrence on {scheduled} skipped; the recurrence schedule is unchanged."); }
     Ok(())
+}
+
+#[cfg(test)]
+mod web_runner_tests {
+    use super::local_web_base_url;
+
+    #[test]
+    fn verification_urls_use_the_browser_port() {
+        assert_eq!(local_web_base_url(8087), "http://127.0.0.1:8087");
+        assert_eq!(local_web_base_url(9090), "http://127.0.0.1:9090");
+    }
 }
 

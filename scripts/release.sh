@@ -230,6 +230,18 @@ else
   warn "No local homebrew-walnut tap found."
 fi
 
+# ── Step 7: Clean up older release builds ─────────────────────────────────────
+
+if [[ -d ".releases" ]]; then
+  info "Removing older local release tarballs ..."
+  find .releases -maxdepth 1 -type f -name 'walnut-v*.tar.gz' ! -name "walnut-v${NEW_VERSION}.tar.gz" -delete
+fi
+
+if command -v brew >/dev/null 2>&1 && brew list walnut >/dev/null 2>&1; then
+  info "Pruning older Homebrew versions of walnut ..."
+  brew cleanup walnut >/dev/null 2>&1 || true
+fi
+
 # ── Done ──────────────────────────────────────────────────────────────────────
 
 printf "\n${GREEN}${BOLD}🎉 Release v$NEW_VERSION complete!${NC}\n\n"

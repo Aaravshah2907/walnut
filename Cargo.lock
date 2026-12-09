@@ -3145,7 +3145,7 @@ dependencies = [
 
 [[package]]
 name = "walnut-core"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "chrono",
  "rust_decimal",
@@ -3158,7 +3158,7 @@ dependencies = [
 
 [[package]]
 name = "walnut-diesel"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "chrono",
  "diesel",
@@ -3171,7 +3171,7 @@ dependencies = [
 
 [[package]]
 name = "walnut-server"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "argon2",
  "axum",
@@ -3199,7 +3199,7 @@ dependencies = [
 
 [[package]]
 name = "walnut-sqlite"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -3211,7 +3211,7 @@ dependencies = [
 
 [[package]]
 name = "walnut-tui"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "chrono",
  "clap",

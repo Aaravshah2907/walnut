@@ -513,6 +513,22 @@ pub fn category_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::for
                     cursor = Some((slot.x + 1 + col as u16, y));
                 }
             }
+            crate::form::CategoryField::NerdIcon => {
+                let (shown, col) = form.nerd_icon.view(4);
+                let bg = if focused { theme.selection_bg } else { theme.bg };
+                let preset_name = form.nerd_preset_label().unwrap_or("Custom");
+                let label_span = Span::styled(format!("  ◀ {preset_name} ▶"), theme.muted());
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![
+                        Span::styled(format!(" {shown} "), Style::new().bg(bg)),
+                        label_span,
+                    ])),
+                    slot,
+                );
+                if focused {
+                    cursor = Some((slot.x + 1 + col as u16, y));
+                }
+            }
             crate::form::CategoryField::Color => {
                 let (shown, col) = form.color.view(value_w.saturating_sub(8) as usize);
                 let bg = if focused { theme.selection_bg } else { theme.bg };
@@ -551,6 +567,7 @@ pub fn category_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::for
                 crate::form::CategoryField::Name => "Category name (e.g. Groceries)",
                 crate::form::CategoryField::Flow => "← → or Space to cycle Flow (Expense, Income, Investment, Transfer)",
                 crate::form::CategoryField::Icon => "Emoji icon character (e.g. 🛒)",
+                crate::form::CategoryField::NerdIcon => "← → or Space to cycle Nerd Font presets, or paste any glyph",
                 crate::form::CategoryField::Color => "Hex code (e.g. #3b82f6)",
                 crate::form::CategoryField::Parent => "← → to cycle parent category",
             };

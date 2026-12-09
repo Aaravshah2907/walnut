@@ -640,6 +640,7 @@ pub enum CategoryField {
     Name,
     Flow,
     Icon,
+    NerdIcon,
     Color,
     Parent,
 }
@@ -650,6 +651,7 @@ impl CategoryField {
             CategoryField::Name => "Name",
             CategoryField::Flow => "Flow",
             CategoryField::Icon => "Emoji Icon",
+            CategoryField::NerdIcon => "Nerd Icon",
             CategoryField::Color => "Hex Color",
             CategoryField::Parent => "Parent Category",
         }
@@ -662,12 +664,35 @@ pub struct CategoryForm {
     pub name: InputState,
     pub flow: walnut_core::model::Flow,
     pub icon: InputState,
+    pub nerd_icon: InputState,
+    pub nerd_preset_idx: usize,
     pub color: InputState,
     pub parent_idx: usize, // 0 is (None), 1.. are data.categories
     pub error: Option<String>,
 }
 
 impl CategoryForm {
+    pub const NERD_PRESETS: &'static [(&'static str, char)] = &[
+        ("Tag", '\u{f02b}'),
+        ("Groceries", '\u{f07a}'),
+        ("Food", '\u{f2e7}'),
+        ("Coffee", '\u{f0f4}'),
+        ("Home", '\u{f015}'),
+        ("Transport", '\u{f1b9}'),
+        ("Travel", '\u{f072}'),
+        ("Shopping", '\u{f290}'),
+        ("Bills", '\u{f0e7}'),
+        ("Health", '\u{f21e}'),
+        ("Entertainment", '\u{f001}'),
+        ("Tech", '\u{f109}'),
+        ("Education", '\u{f02d}'),
+        ("Salary", '\u{f0d6}'),
+        ("Bank", '\u{f19c}'),
+        ("Investment", '\u{f201}'),
+        ("Gift", '\u{f06b}'),
+        ("Transfer", '\u{f0ec}'),
+    ];
+
     pub const FLOWS: [walnut_core::model::Flow; 4] = [
         walnut_core::model::Flow::Expense,
         walnut_core::model::Flow::Income,
@@ -682,6 +707,8 @@ impl CategoryForm {
             name: InputState::new(""),
             flow: walnut_core::model::Flow::Expense,
             icon: InputState::new("🏷️"),
+            nerd_icon: InputState::new(&Self::NERD_PRESETS[0].1.to_string()),
+            nerd_preset_idx: 0,
             color: InputState::new("#64748b"),
             parent_idx: 0,
             error: None,
@@ -693,12 +720,18 @@ impl CategoryForm {
             Some(p) => data.categories.iter().position(|c| c.id == p).map(|i| i + 1).unwrap_or(0),
             None => 0,
         };
+        let nerd_preset_idx = Self::NERD_PRESETS
+            .iter()
+            .position(|(_, ch)| *ch == category.icon.nerd)
+            .unwrap_or(0);
         CategoryForm {
             editing: Some(category.clone()),
             field: CategoryField::Name,
             name: InputState::new(&category.name),
             flow: category.flow,
             icon: InputState::new(&category.icon.emoji),
+            nerd_icon: InputState::new(&category.icon.nerd.to_string()),
+            nerd_preset_idx,
             color: InputState::new(&category.color.to_hex()),
             parent_idx,
             error: None,
@@ -706,7 +739,28 @@ impl CategoryForm {
     }
 
     pub fn fields(&self) -> Vec<CategoryField> {
-        vec![CategoryField::Name, CategoryField::Flow, CategoryField::Icon, CategoryField::Color, CategoryField::Parent]
+        vec![
+            CategoryField::Name,
+            CategoryField::Flow,
+            CategoryField::Icon,
+            CategoryField::NerdIcon,
+            CategoryField::Color,
+            CategoryField::Parent,
+        ]
+    }
+
+    pub fn cycle_nerd_preset(&mut self, delta: i32) {
+        let n = Self::NERD_PRESETS.len() as i32;
+        self.nerd_preset_idx = (self.nerd_preset_idx as i32 + delta).rem_euclid(n) as usize;
+        self.nerd_icon = InputState::new(&Self::NERD_PRESETS[self.nerd_preset_idx].1.to_string());
+    }
+
+    pub fn nerd_preset_label(&self) -> Option<&'static str> {
+        let ch = self.nerd_icon.value().trim().chars().next()?;
+        Self::NERD_PRESETS
+            .iter()
+            .find(|(_, preset)| *preset == ch)
+            .map(|(label, _)| *label)
     }
 
     pub fn move_focus(&mut self, delta: i32) {

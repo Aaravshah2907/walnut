@@ -1590,7 +1590,8 @@ impl App {
                 };
                 let icon_str = form.icon.value().trim();
                 let icon_char = icon_str.chars().next().unwrap_or('•');
-                let icon = Icon::new(if icon_str.is_empty() { "🏷️" } else { icon_str }, icon_char, icon_char);
+                let nerd_char = form.nerd_icon.value().trim().chars().next().unwrap_or(icon_char);
+                let icon = Icon::new(if icon_str.is_empty() { "🏷️" } else { icon_str }, nerd_char, icon_char);
                 let parent = form.selected_parent(&self.data);
 
                 match &form.editing {
@@ -1652,6 +1653,7 @@ impl App {
                     crate::form::CategoryField::Icon => {
                         if delta < 0 { form.icon.left(); } else { form.icon.right(); }
                     }
+                    crate::form::CategoryField::NerdIcon => form.cycle_nerd_preset(delta),
                     crate::form::CategoryField::Color => {
                         if delta < 0 { form.color.left(); } else { form.color.right(); }
                     }
@@ -1660,10 +1662,14 @@ impl App {
             KeyCode::Char(' ') if field == crate::form::CategoryField::Flow => {
                 form.cycle_flow(1);
             }
+            KeyCode::Char(' ') if field == crate::form::CategoryField::NerdIcon => {
+                form.cycle_nerd_preset(1);
+            }
             KeyCode::Backspace => {
                 match field {
                     crate::form::CategoryField::Name => form.name.backspace(),
                     crate::form::CategoryField::Icon => form.icon.backspace(),
+                    crate::form::CategoryField::NerdIcon => form.nerd_icon.backspace(),
                     crate::form::CategoryField::Color => form.color.backspace(),
                     _ => {}
                 }
@@ -1672,6 +1678,7 @@ impl App {
                 match field {
                     crate::form::CategoryField::Name => form.name.insert(c),
                     crate::form::CategoryField::Icon => form.icon.insert(c),
+                    crate::form::CategoryField::NerdIcon => form.nerd_icon.insert(c),
                     crate::form::CategoryField::Color => form.color.insert(c),
                     _ => {}
                 }

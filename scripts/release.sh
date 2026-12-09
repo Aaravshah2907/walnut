@@ -112,7 +112,7 @@ success "Binary smoke tests passed"
 
 if [[ "$DRY_RUN" == "true" ]]; then
   info "Reverting local version bumps for dry-run ..."
-  git checkout -- Cargo.toml crates/walnut-server/Cargo.toml 2>/dev/null || true
+  git checkout -- Cargo.toml Cargo.lock crates/walnut-server/Cargo.toml 2>/dev/null || true
   printf "\n${GREEN}${BOLD}✔ Dry run complete! All verification checks passed for v$NEW_VERSION.${NC}\n"
   printf "  No commits, tags, or Homebrew formula updates were created.\n\n"
   exit 0

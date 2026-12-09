@@ -72,6 +72,17 @@ if ! git diff --quiet HEAD; then
   [[ "$confirm" =~ ^[Yy]$ ]] || die "Aborted."
 fi
 
+cleanup_dry_run() {
+  if [[ "$DRY_RUN" == "true" ]]; then
+    info "Reverting local version bumps for dry-run ..."
+    git checkout -- Cargo.toml Cargo.lock crates/walnut-server/Cargo.toml 2>/dev/null || true
+  fi
+}
+
+if [[ "$DRY_RUN" == "true" ]]; then
+  trap cleanup_dry_run EXIT
+fi
+
 # ── Step 1: Bump version ──────────────────────────────────────────────────────
 
 info "Bumping version $OLD_VERSION → $NEW_VERSION ..."
@@ -111,8 +122,8 @@ info "Smoke-testing release binary ..."
 success "Binary smoke tests passed"
 
 if [[ "$DRY_RUN" == "true" ]]; then
-  info "Reverting local version bumps for dry-run ..."
-  git checkout -- Cargo.toml Cargo.lock crates/walnut-server/Cargo.toml 2>/dev/null || true
+  cleanup_dry_run
+  trap - EXIT
   printf "\n${GREEN}${BOLD}✔ Dry run complete! All verification checks passed for v$NEW_VERSION.${NC}\n"
   printf "  No commits, tags, or Homebrew formula updates were created.\n\n"
   exit 0

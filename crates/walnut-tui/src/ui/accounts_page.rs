@@ -32,12 +32,27 @@ fn kind_icon(kind: AccountKind) -> &'static str {
     }
 }
 
-fn draw_accounts_list(frame: &mut Frame, area: Rect, app: &App) {
-    let (theme, data) = (&app.theme, &app.data);
-    let conv = data.converter();
+fn draw_accounts_list(frame: &mut Frame, area: Rect, app: &mut App) {
     let show_archived = app.config.ui.show_archived_accounts;
     let is_private = app.config.ui.privacy_mode;
+    let visible_ids: Vec<_> = app.visible_accounts().into_iter().map(|a| a.id).collect();
+    let max_visible = {
+        let block = panel(&app.theme, "");
+        ((block.inner(area).height as usize) + 1) / 4
+    };
+    if max_visible > 0 && !visible_ids.is_empty() {
+        let sel = app.account_sel.min(visible_ids.len() - 1);
+        if sel < app.account_scroll {
+            app.account_scroll = sel;
+        } else if sel >= app.account_scroll + max_visible {
+            app.account_scroll = sel + 1 - max_visible;
+        }
+    } else {
+        app.account_scroll = 0;
+    }
 
+    let (theme, data) = (&app.theme, &app.data);
+    let conv = data.converter();
     let title = format!(
         "Accounts · Sort: {} · Archived: {}",
         app.account_sort.label(),
@@ -47,7 +62,7 @@ fn draw_accounts_list(frame: &mut Frame, area: Rect, app: &App) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    if data.accounts.is_empty() {
+    if visible_ids.is_empty() {
         let empty = vec![
             Line::styled("No accounts found.", theme.muted()),
             Line::raw(""),
@@ -57,35 +72,22 @@ fn draw_accounts_list(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    let mut visible: Vec<&walnut_core::model::Account> = data
-        .accounts
+    for (row_idx, (i, acct_id)) in visible_ids
         .iter()
-        .filter(|a| show_archived || !a.archived)
-        .collect();
-
-    match app.account_sort {
-        crate::app::AccountSort::Default => {}
-        crate::app::AccountSort::BalanceDesc => {
-            visible.sort_by_key(|a| {
-                let bal = walnut_core::report::account_balance(a, &data.transactions);
-                -conv.convert(bal).map(|m| m.minor()).unwrap_or(bal.minor())
-            });
-        }
-        crate::app::AccountSort::Kind => {
-            visible.sort_by_key(|a| format!("{:?}", a.kind));
-        }
-        crate::app::AccountSort::Name => {
-            visible.sort_by_key(|a| a.name.to_lowercase());
-        }
-    }
-
-    for (i, account) in visible.iter().enumerate() {
-        let y = inner.y + i as u16 * 4;
+        .enumerate()
+        .skip(app.account_scroll)
+        .take(max_visible)
+        .enumerate()
+    {
+        let Some(account) = data.accounts.iter().find(|a| a.id == *acct_id) else {
+            continue;
+        };
+        let y = inner.y + row_idx as u16 * 4;
         if y + 3 > inner.bottom() {
             break;
         }
         let item = Rect::new(inner.x, y, inner.width, 3);
-        let selected = app.account_sel == i || data.accounts.get(app.account_sel).is_some_and(|a| a.id == account.id);
+        let selected = app.account_sel == i;
         if selected {
             frame.render_widget(Block::new().style(theme.selected()), item);
         }
@@ -124,12 +126,12 @@ fn draw_accounts_list(frame: &mut Frame, area: Rect, app: &App) {
     }
 }
 
-fn draw_account_detail(frame: &mut Frame, area: Rect, app: &App) {
-    let (theme, data) = (&app.theme, &app.data);
-    let Some(account) = data.accounts.get(app.account_sel) else {
-        frame.render_widget(panel(theme, "Account Details"), area);
+fn draw_account_detail(frame: &mut Frame, area: Rect, app: &mut App) {
+    let Some(account) = app.selected_account().cloned() else {
+        frame.render_widget(panel(&app.theme, "Account Details"), area);
         return;
     };
+    let (theme, data) = (&app.theme, &app.data);
 
     let title = format!("{} Details ({})", account.name, account.currency.code());
     let block = panel(theme, &title);
@@ -157,7 +159,7 @@ fn draw_account_detail(frame: &mut Frame, area: Rect, app: &App) {
     frame.render_widget(Paragraph::new(head_line), head);
 
     // Compute metrics
-    let balance = walnut_core::report::account_balance(account, &data.transactions);
+    let balance = walnut_core::report::account_balance(&account, &data.transactions);
     let mut inflow_minor = 0_i64;
     let mut outflow_minor = 0_i64;
     let mut linked_txs = Vec::new();
@@ -202,7 +204,14 @@ fn draw_account_detail(frame: &mut Frame, area: Rect, app: &App) {
     }
 
     // Transactions list for this account
-    let tx_block = panel(theme, "Transactions in this Account");
+    let tx_title = if app.accounts_focus_tx {
+        format!("Transactions in this Account ({}) · ← Accounts", linked_txs.len())
+    } else if linked_txs.is_empty() {
+        "Transactions in this Account".into()
+    } else {
+        format!("Transactions in this Account ({}) · → Scroll", linked_txs.len())
+    };
+    let tx_block = panel(theme, &tx_title);
     let tx_inner = tx_block.inner(tx_area);
     frame.render_widget(tx_block, tx_area);
 
@@ -214,19 +223,123 @@ fn draw_account_detail(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    let mut lines = Vec::new();
+    let max_rows = tx_inner.height as usize;
+    if max_rows > 0 {
+        let sel = app.account_tx_sel.min(linked_txs.len() - 1);
+        if sel < app.account_tx_scroll {
+            app.account_tx_scroll = sel;
+        } else if sel >= app.account_tx_scroll + max_rows {
+            app.account_tx_scroll = sel + 1 - max_rows;
+        }
+    } else {
+        app.account_tx_scroll = 0;
+    }
+
     let date_fmt = &app.config.formatting.date_format;
-    for t in linked_txs.iter().take(tx_inner.height as usize) {
+    for (row_idx, (i, t)) in linked_txs
+        .iter()
+        .enumerate()
+        .skip(app.account_tx_scroll)
+        .take(max_rows)
+        .enumerate()
+    {
+        let row_area = Rect::new(tx_inner.x, tx_inner.y + row_idx as u16, tx_inner.width, 1);
+        if app.accounts_focus_tx && i == app.account_tx_sel {
+            frame.render_widget(Block::new().style(theme.selected()), row_area);
+        }
         let date_str = format!("{}  ", format_date(t.date, date_fmt));
         let mut left = vec![Span::styled(date_str, theme.muted())];
         left.extend(category_spans(theme, data.category(t.category), data.settings.icon_style));
         left.push(Span::raw(format!("  {}", ellipsize(&t.title, 22))));
         let amt_str = if is_private { "••••••".into() } else { t.amount.to_string() };
-        lines.push(split_line(
-            left,
-            vec![Span::styled(amt_str, theme.amount(t.amount.minor()))],
-            tx_inner.width as usize,
-        ));
+        frame.render_widget(
+            Paragraph::new(split_line(
+                left,
+                vec![Span::styled(amt_str, theme.amount(t.amount.minor()))],
+                tx_inner.width as usize,
+            )),
+            row_area,
+        );
     }
-    frame.render_widget(Paragraph::new(lines), tx_inner);
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::NaiveDate;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use walnut_core::model::{AccountKind, NewAccount, NewTransaction, TxKind, TxStatus};
+    use walnut_core::repo::{MemoryRepo, Repository};
+    use walnut_core::{Currency, Money};
+
+    use crate::app::{App, Tab};
+    use crate::config::AppConfig;
+    use crate::keymap::Keymap;
+
+    #[test]
+    fn accounts_list_and_transactions_pane_scroll_when_navigating() {
+        let mut repo = MemoryRepo::new();
+        let today = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        let mut first_id = None;
+        for i in 0..8 {
+            let acct = repo
+                .add_account(NewAccount {
+                    name: format!("Account {i}"),
+                    kind: AccountKind::Checking,
+                    currency: Currency::USD,
+                    opening_balance: Money::from_minor(0, Currency::USD),
+                    archived: false,
+                })
+                .unwrap();
+            if i == 0 {
+                first_id = Some(acct.id);
+            }
+        }
+        let acct_id = first_id.unwrap();
+        for i in 0..15 {
+            repo.add_transaction(NewTransaction {
+                account: acct_id,
+                category: None,
+                title: format!("Tx {i}"),
+                note: String::new(),
+                amount: Money::from_minor(-1000, Currency::USD),
+                date: today,
+                kind: TxKind::Normal,
+                status: TxStatus::Paid,
+                rate_to_base: None,
+                recurrence: None,
+                tags: vec![],
+                goal: None,
+            })
+            .unwrap();
+        }
+
+        let mut app = App::new_with_config(Box::new(repo), today, Keymap::default(), AppConfig::default()).unwrap();
+        app.tab = Tab::Accounts;
+        let mut terminal = Terminal::new(TestBackend::new(100, 18)).unwrap();
+
+        // Scroll accounts list past visible area (~3 items fit in height 18)
+        for _ in 0..5 {
+            app.move_selection(1);
+        }
+        terminal.draw(|f| super::draw(f, f.area(), &mut app)).unwrap();
+        assert_eq!(app.account_sel, 5);
+        assert!(app.account_scroll > 0, "expected account_scroll > 0, got {}", app.account_scroll);
+
+        // Return to Account 0 (which has 15 transactions), focus transactions pane, and scroll
+        app.account_sel = 0;
+        app.account_scroll = 0;
+        app.change_value(1);
+        assert!(app.accounts_focus_tx);
+        for _ in 0..10 {
+            app.move_selection(1);
+        }
+        terminal.draw(|f| super::draw(f, f.area(), &mut app)).unwrap();
+        assert_eq!(app.account_tx_sel, 10);
+        assert!(app.account_tx_scroll > 0, "expected account_tx_scroll > 0, got {}", app.account_tx_scroll);
+
+        // Left returns focus to accounts list
+        app.change_value(-1);
+        assert!(!app.accounts_focus_tx);
+    }
 }

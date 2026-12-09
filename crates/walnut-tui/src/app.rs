@@ -277,6 +277,10 @@ pub struct App {
     pub tab: Tab,
     pub tx: TxView,
     pub account_sel: usize,
+    pub account_scroll: usize,
+    pub accounts_focus_tx: bool,
+    pub account_tx_sel: usize,
+    pub account_tx_scroll: usize,
     pub account_sort: AccountSort,
     pub category_sel: usize,
     pub collapsed_categories: HashSet<CategoryId>,
@@ -326,6 +330,10 @@ impl App {
                 marked: HashSet::new(),
             },
             account_sel: 0,
+            account_scroll: 0,
+            accounts_focus_tx: false,
+            account_tx_sel: 0,
+            account_tx_scroll: 0,
             account_sort: AccountSort::Default,
             category_sel: 0,
             collapsed_categories: HashSet::new(),
@@ -371,11 +379,62 @@ impl App {
         let len = self.visible_txs().len();
         let sel = self.tx.table.selected().unwrap_or(0).min(len.saturating_sub(1));
         self.tx.table.select(if len == 0 { None } else { Some(sel) });
-        self.account_sel = self.account_sel.min(self.data.accounts.len().saturating_sub(1));
+        self.account_sel = self.account_sel.min(self.visible_accounts().len().saturating_sub(1));
+        let acc_tx_len = self.selected_account_txs().len();
+        self.account_tx_sel = self.account_tx_sel.min(acc_tx_len.saturating_sub(1));
+        if acc_tx_len == 0 {
+            self.accounts_focus_tx = false;
+            self.account_tx_scroll = 0;
+        }
         self.category_sel = self.category_sel.min(self.visible_categories().len().saturating_sub(1));
         self.budget_sel = self.budget_sel.min(self.data.budgets.len().saturating_sub(1));
         self.goal_sel = self.goal_sel.min(self.data.goals.len().saturating_sub(1));
         self.rebuild_rules();
+    }
+
+    /// Visible accounts list respecting archive visibility and active sort order.
+    pub fn visible_accounts(&self) -> Vec<&walnut_core::model::Account> {
+        let conv = self.data.converter();
+        let show_archived = self.config.ui.show_archived_accounts;
+        let mut visible: Vec<&walnut_core::model::Account> = self
+            .data
+            .accounts
+            .iter()
+            .filter(|a| show_archived || !a.archived)
+            .collect();
+
+        match self.account_sort {
+            AccountSort::Default => {}
+            AccountSort::BalanceDesc => {
+                visible.sort_by_key(|a| {
+                    let bal = walnut_core::report::account_balance(a, &self.data.transactions);
+                    -conv.convert(bal).map(|m| m.minor()).unwrap_or(bal.minor())
+                });
+            }
+            AccountSort::Kind => {
+                visible.sort_by_key(|a| format!("{:?}", a.kind));
+            }
+            AccountSort::Name => {
+                visible.sort_by_key(|a| a.name.to_lowercase());
+            }
+        }
+        visible
+    }
+
+    pub fn selected_account(&self) -> Option<&walnut_core::model::Account> {
+        self.visible_accounts().get(self.account_sel).copied()
+    }
+
+    /// Paid transactions belonging to the currently selected account.
+    pub fn selected_account_txs(&self) -> Vec<&walnut_core::model::Transaction> {
+        let Some(account) = self.selected_account() else {
+            return Vec::new();
+        };
+        self.data
+            .transactions
+            .iter()
+            .filter(|t| t.account == account.id && t.status == walnut_core::model::TxStatus::Paid)
+            .collect()
     }
 
     /// Visible categories hierarchy respecting collapsed nodes
@@ -631,7 +690,7 @@ impl App {
         self.tab = Tab::ALL[i.min(Tab::ALL.len() - 1)];
     }
 
-    fn move_selection(&mut self, delta: i64) {
+    pub fn move_selection(&mut self, delta: i64) {
         let step = |current: usize, len: usize| -> usize {
             (current as i64).saturating_add(delta).clamp(0, len.saturating_sub(1) as i64) as usize
         };
@@ -643,7 +702,24 @@ impl App {
                     self.tx.table.select(Some(step(now, len)));
                 }
             }
-            Tab::Accounts => self.account_sel = step(self.account_sel, self.data.accounts.len()),
+            Tab::Accounts => {
+                if self.accounts_focus_tx {
+                    let len = self.selected_account_txs().len();
+                    if len > 0 {
+                        self.account_tx_sel = step(self.account_tx_sel, len);
+                    }
+                } else {
+                    let len = self.visible_accounts().len();
+                    if len > 0 {
+                        let next = step(self.account_sel, len);
+                        if next != self.account_sel {
+                            self.account_sel = next;
+                            self.account_tx_sel = 0;
+                            self.account_tx_scroll = 0;
+                        }
+                    }
+                }
+            }
             Tab::Categories => self.category_sel = step(self.category_sel, self.visible_categories().len()),
             Tab::Budgets => self.budget_sel = step(self.budget_sel, self.data.budgets.len()),
             Tab::Goals => self.goal_sel = step(self.goal_sel, self.data.goals.len()),
@@ -659,8 +735,15 @@ impl App {
     }
 
     /// ←/→ change the value of the focused setting, or the report range.
-    fn change_value(&mut self, delta: i32) {
+    pub fn change_value(&mut self, delta: i32) {
         match self.tab {
+            Tab::Accounts => {
+                if delta > 0 && !self.selected_account_txs().is_empty() {
+                    self.accounts_focus_tx = true;
+                } else if delta < 0 {
+                    self.accounts_focus_tx = false;
+                }
+            }
             Tab::Dashboard => {
                 let count = self.data.accounts.iter().filter(|a| !a.archived).count();
                 if count > 0 {
@@ -702,7 +785,11 @@ impl App {
                 }
             }
             Tab::Accounts => {
-                if let Some(acct) = self.data.accounts.get(self.account_sel).cloned() {
+                if self.accounts_focus_tx {
+                    if let Some(tx) = self.selected_account_txs().get(self.account_tx_sel).copied().cloned() {
+                        self.overlay = Overlay::Form(Box::new(Form::from_tx(&tx, &self.data)));
+                    }
+                } else if let Some(acct) = self.selected_account().cloned() {
                     let form = crate::form::AccountForm::new_edit(acct);
                     self.overlay = Overlay::AccountForm(Box::new(form));
                 }
@@ -883,7 +970,12 @@ impl App {
                 }
             }
             Tab::Accounts => {
-                if let Some(acct) = self.data.accounts.get(self.account_sel) {
+                if self.accounts_focus_tx {
+                    if let Some(tx) = self.selected_account_txs().get(self.account_tx_sel).copied() {
+                        let message = format!("Delete '{}'?", tx.title);
+                        self.overlay = Overlay::Confirm(Confirm::txs(message, vec![tx.id]));
+                    }
+                } else if let Some(acct) = self.selected_account() {
                     let message = format!("Delete account '{}' and all its transactions?", acct.name);
                     self.overlay = Overlay::Confirm(Confirm::account(message, acct.id));
                 }

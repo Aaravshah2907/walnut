@@ -800,12 +800,19 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
     use walnut_core::repo::MemoryRepo;
 
-    fn source() -> (std::path::PathBuf, Connection) {
-        let id = SystemTime::now()
+    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    fn unique_temp_path(prefix: &str, ext: &str) -> std::path::PathBuf {
+        let seq = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!("walnut-cashew-{id}.sqlite"));
+        std::env::temp_dir().join(format!("{prefix}-{}-{nanos}-{seq}{ext}", std::process::id()))
+    }
+
+    fn source() -> (std::path::PathBuf, Connection) {
+        let path = unique_temp_path("walnut-cashew", ".sqlite");
         let c = Connection::open(&path).unwrap();
         c.execute_batch("CREATE TABLE wallets(wallet_pk TEXT PRIMARY KEY,name TEXT,currency TEXT,archived INTEGER,\"order\" INTEGER);CREATE TABLE categories(category_pk TEXT PRIMARY KEY,name TEXT,main_category_pk TEXT,income INTEGER,archived INTEGER,emoji_icon_name TEXT,colour TEXT,\"order\" INTEGER);CREATE TABLE objectives(objective_pk TEXT PRIMARY KEY,name TEXT,type INTEGER,amount REAL,end_date INTEGER,archived INTEGER,wallet_fk TEXT,\"order\" INTEGER);CREATE TABLE transactions(transaction_pk TEXT PRIMARY KEY,wallet_fk TEXT,sub_category_fk TEXT,category_fk TEXT,name TEXT,note TEXT,amount REAL,original_date_due INTEGER,income INTEGER,reoccurrence INTEGER,period_length INTEGER,end_date INTEGER,paid INTEGER,type INTEGER,objective_fk TEXT,objective_loan_fk TEXT,paired_transaction_fk TEXT,budget_fks_exclude TEXT);CREATE TABLE budgets(budget_pk TEXT PRIMARY KEY,name TEXT,amount REAL,start_date INTEGER,end_date INTEGER,category_fks TEXT,income INTEGER,added_transactions_only INTEGER,period_length INTEGER,reoccurrence INTEGER,category_fks_exclude TEXT,budget_transaction_filters TEXT,archived INTEGER,wallet_fk TEXT,\"order\" INTEGER);") .unwrap();
         (path, c)
@@ -872,13 +879,7 @@ mod tests {
     fn rejects_non_cashew_sqlite_before_target_mutation() {
         let (path, c) = source();
         drop(c);
-        let other = std::env::temp_dir().join(format!(
-            "walnut-not-cashew-{}",
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let other = unique_temp_path("walnut-not-cashew", "");
         let db = Connection::open(&other).unwrap();
         db.execute_batch("CREATE TABLE unrelated(id INTEGER)")
             .unwrap();
@@ -938,13 +939,7 @@ mod tests {
         source.execute("INSERT INTO budgets VALUES('b1','Food',100.0,?1,?2,'[\"c1\"]',0,0,1,3,NULL,NULL,0,'w1',0)", [epoch, epoch]).unwrap();
         drop(source);
 
-        let target_path = std::env::temp_dir().join(format!(
-            "walnut-cashew-rollback-{}.sqlite",
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let target_path = unique_temp_path("walnut-cashew-rollback", ".sqlite");
         let mut target = SqliteRepo::open(&target_path).unwrap();
         let trigger_conn = Connection::open(&target_path).unwrap();
         trigger_conn.execute_batch("CREATE TRIGGER fail_cashew_budget BEFORE INSERT ON budgets BEGIN SELECT RAISE(ABORT, 'forced budget failure'); END;").unwrap();

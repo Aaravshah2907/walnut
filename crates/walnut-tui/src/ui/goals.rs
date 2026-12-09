@@ -30,10 +30,13 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
             frame.render_widget(Block::new().style(theme.selected()), item);
         }
         let p = goal.progress(&data.transactions, &conv, data.today);
-        let (icon, colour) = match goal.kind {
-            GoalKind::Saving => ("◆", theme.good),
-            GoalKind::Spending => ("▼", theme.warn),
-            GoalKind::Loan => ("⇄", theme.accent),
+        let (icon, colour) = match (goal.kind, data.settings.icon_style) {
+            (GoalKind::Saving, walnut_core::model::IconStyle::Nerd) => ("\u{f19c}", theme.good),
+            (GoalKind::Spending, walnut_core::model::IconStyle::Nerd) => ("\u{f0e7}", theme.warn),
+            (GoalKind::Loan, walnut_core::model::IconStyle::Nerd) => ("\u{f0ec}", theme.accent),
+            (GoalKind::Saving, _) => ("◆", theme.good),
+            (GoalKind::Spending, _) => ("▼", theme.warn),
+            (GoalKind::Loan, _) => ("⇄", theme.accent),
         };
         let left = vec![Span::styled(format!("{icon} "), Style::new().fg(colour)), Span::styled(goal.name.clone(), Style::new().add_modifier(Modifier::BOLD))];
         let right = vec![Span::styled(format!("{:.0}%", (p.fraction * 100.0).min(999.0)), Style::new().fg(colour))];

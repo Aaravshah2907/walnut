@@ -74,7 +74,7 @@ fn draw_categories_list(frame: &mut Frame, area: Rect, app: &App) {
 
         let left = vec![
             Span::styled(format!("{indent}{fold}"), theme.muted()),
-            Span::raw(format!("{} ", cat.icon.emoji)),
+            Span::raw(format!("{} ", cat.icon.glyph(data.settings.icon_style))),
             Span::styled(cat.name.clone(), Style::new().add_modifier(Modifier::BOLD)),
         ];
 
@@ -136,7 +136,7 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
     };
 
     let head_line = Line::from(vec![
-        Span::raw(format!("{} ", cat.icon.emoji)),
+        Span::raw(format!("{} ", cat.icon.glyph(data.settings.icon_style))),
         Span::styled(format!("{}   ", cat.name), Style::new().add_modifier(Modifier::BOLD)),
         Span::styled("Flow: ", theme.muted()),
         Span::styled(format!("{badge_text:?}   "), badge_style.add_modifier(Modifier::BOLD)),

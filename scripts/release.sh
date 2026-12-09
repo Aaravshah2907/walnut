@@ -242,6 +242,16 @@ if command -v brew >/dev/null 2>&1 && brew list walnut >/dev/null 2>&1; then
   brew cleanup walnut >/dev/null 2>&1 || true
 fi
 
+# ── Step 8: Schedule background Homebrew upgrade (2-minute delay) ─────────────
+
+if [[ -n "$ORIGIN_URL" ]] && command -v brew >/dev/null 2>&1; then
+  UPGRADE_LOG="/tmp/walnut-brew-upgrade.log"
+  nohup bash -c "sleep 120 && brew update && brew upgrade walnut" >"$UPGRADE_LOG" 2>&1 &
+  UPGRADE_PID=$!
+  disown "$UPGRADE_PID" 2>/dev/null || true
+  info "Scheduled background 'brew upgrade walnut' in 2 minutes (PID $UPGRADE_PID, log: $UPGRADE_LOG)"
+fi
+
 # ── Done ──────────────────────────────────────────────────────────────────────
 
 printf "\n${GREEN}${BOLD}🎉 Release v$NEW_VERSION complete!${NC}\n\n"

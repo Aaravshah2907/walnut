@@ -566,26 +566,26 @@ fn handle_config(
     Ok(())
 }
 
-fn handle_setup() -> Result<()> {
-    let exe = std::env::current_exe().ok();
-    let canonical_exe = exe.as_ref().and_then(|p| p.canonicalize().ok());
+fn find_setup_script(cwd: &std::path::Path, exe: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    let canonical_exe = exe.and_then(|p| p.canonicalize().ok());
     let script_candidates = [
-        std::path::PathBuf::from("./setup.sh"),
-        exe.as_ref()
-            .and_then(|p| p.parent().map(|d| d.join("../../setup.sh")))
+        cwd.join("setup.sh"),
+        exe.and_then(|p| p.parent().map(|d| d.join("../../setup.sh")))
             .unwrap_or_default(),
         canonical_exe
             .as_ref()
             .and_then(|p| p.parent().map(|d| d.join("../share/walnut/setup.sh")))
             .unwrap_or_default(),
-        exe.as_ref()
-            .and_then(|p| p.parent().map(|d| d.join("../share/walnut/setup.sh")))
+        exe.and_then(|p| p.parent().map(|d| d.join("../share/walnut/setup.sh")))
             .unwrap_or_default(),
     ];
+    script_candidates.into_iter().find(|p| p.exists())
+}
 
-    let script = script_candidates
-        .iter()
-        .find(|p| p.exists())
+fn handle_setup() -> Result<()> {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let exe = std::env::current_exe().ok();
+    let script = find_setup_script(&cwd, exe.as_deref())
         .ok_or_else(|| color_eyre::eyre::eyre!("Could not locate setup.sh. Run from the repository root or reinstall via Homebrew."))?;
 
     let status = std::process::Command::new("bash")
@@ -1957,6 +1957,38 @@ mod web_runner_tests {
     fn verification_urls_use_the_browser_port() {
         assert_eq!(local_web_base_url(8087), "http://127.0.0.1:8087");
         assert_eq!(local_web_base_url(9090), "http://127.0.0.1:9090");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn setup_script_resolves_from_symlinked_homebrew_pkgshare() {
+        let root = std::env::temp_dir().join(format!(
+            "walnut-brew-setup-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let cellar_bin = root.join("Cellar/walnut/0.1.2/bin");
+        let cellar_share = root.join("Cellar/walnut/0.1.2/share/walnut");
+        let prefix_bin = root.join("bin");
+        let empty_cwd = root.join("empty_cwd");
+        std::fs::create_dir_all(&cellar_bin).unwrap();
+        std::fs::create_dir_all(&cellar_share).unwrap();
+        std::fs::create_dir_all(&prefix_bin).unwrap();
+        std::fs::create_dir_all(&empty_cwd).unwrap();
+
+        let real_bin = cellar_bin.join("walnut");
+        let linked_bin = prefix_bin.join("walnut");
+        let setup_sh = cellar_share.join("setup.sh");
+        std::fs::write(&real_bin, "").unwrap();
+        std::fs::write(&setup_sh, "#!/usr/bin/env bash\n").unwrap();
+        std::os::unix::fs::symlink(&real_bin, &linked_bin).unwrap();
+
+        let found = super::find_setup_script(&empty_cwd, Some(&linked_bin));
+        assert_eq!(found.unwrap().canonicalize().unwrap(), setup_sh.canonicalize().unwrap());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 

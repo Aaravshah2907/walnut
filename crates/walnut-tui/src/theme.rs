@@ -502,5 +502,24 @@ selection_bg = "#BBDDFF"
         assert_eq!(mono.name, "mono");
         assert!(!mono.colour);
     }
+
+    #[test]
+    fn all_workspace_theme_tomls_are_embedded() {
+        let themes_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes");
+        if !themes_dir.exists() {
+            return;
+        }
+        for entry in std::fs::read_dir(&themes_dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) == Some("toml") {
+                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap();
+                assert!(
+                    DEFAULT_THEME_FILES.iter().any(|(name, _)| *name == stem),
+                    "Theme '{}' in themes/ is not embedded in DEFAULT_THEME_FILES",
+                    stem
+                );
+            }
+        }
+    }
 }
 

@@ -242,13 +242,6 @@ esac
 # 5. CLI Installation, PATH & Autocompletions Setup
 echo ""
 echo -e "${BOLD}[5/6] CLI Integration & Autocompletions:${RESET}"
-echo "How would you like to install the 'walnut' CLI?"
-echo "  1) Add alias to ~/.config/shell/aliases.sh (Recommended for this machine)"
-echo "  2) Add alias to ~/.zshrc or ~/.bashrc"
-echo "  3) cargo install --path crates/walnut-tui (Copies to ~/.cargo/bin)"
-echo "  4) Skip / Keep manual (run via 'cargo run -p walnut-tui')"
-read -rp "Select installation option [1-4, default: 1]: " INSTALL_CHOICE
-INSTALL_CHOICE="${INSTALL_CHOICE:-1}"
 
 CARGO_RELEASE_BIN="$(pwd)/target/release/walnut"
 CARGO_TARGET_BIN="$(pwd)/target/debug/walnut"
@@ -256,6 +249,19 @@ BIN_TO_USE="$CARGO_TARGET_BIN"
 if [ -f "$CARGO_RELEASE_BIN" ]; then
     BIN_TO_USE="$CARGO_RELEASE_BIN"
 fi
+
+if command -v brew >/dev/null 2>&1 && brew list walnut >/dev/null 2>&1; then
+    echo -e "${GREEN}✓ 'walnut' is installed via Homebrew — skipping shell alias setup.${RESET}"
+    RUN_CMD="walnut"
+    BIN_TO_USE="$(command -v walnut || echo "$BIN_TO_USE")"
+else
+echo "How would you like to install the 'walnut' CLI?"
+echo "  1) Add alias to ~/.config/shell/aliases.sh (Recommended for this machine)"
+echo "  2) Add alias to ~/.zshrc or ~/.bashrc"
+echo "  3) cargo install --path crates/walnut-tui (Copies to ~/.cargo/bin)"
+echo "  4) Skip / Keep manual (run via 'cargo run -p walnut-tui')"
+read -rp "Select installation option [1-4, default: 1]: " INSTALL_CHOICE
+INSTALL_CHOICE="${INSTALL_CHOICE:-1}"
 
 case "$INSTALL_CHOICE" in
     1)
@@ -304,6 +310,7 @@ case "$INSTALL_CHOICE" in
         echo -e "${CYAN}Skipping CLI alias modification.${RESET}"
         ;;
 esac
+fi
 
 # Generate autocompletions into ~/.config/shell/completions
 echo ""

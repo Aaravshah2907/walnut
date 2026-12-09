@@ -60,24 +60,71 @@ brew reinstall --formula ./Formula/walnut.rb
 
 ---
 
-## Migrating to GitHub + a Public Homebrew Tap Later
+## Step-by-Step: Publishing Walnut to Homebrew
 
-When you are ready to host `walnut` on GitHub:
+The fastest way to let anyone install `walnut` with `brew install` is via your own **Homebrew Tap** (a GitHub repo named `homebrew-walnut`).
 
-1. **Add your GitHub remote**:
+### Step 1: Push `walnut` to GitHub
+
+1. Create a new repository named `walnut` on GitHub.
+2. Update `homepage` in `Formula/walnut.rb` to match your GitHub repo URL (`https://github.com/<your-username>/walnut`).
+3. Add the remote and push:
    ```bash
+   git add Formula/walnut.rb
+   git commit -m "chore: set Formula homepage"
    git remote add origin https://github.com/<your-username>/walnut.git
-   git push -u origin main --tags
+   git push -u origin main
    ```
-   From this point on, `./scripts/release.sh <version>` will **automatically** detect `origin`, push tags to GitHub, download `https://github.com/<your-username>/walnut/archive/refs/tags/v<version>.tar.gz`, compute its SHA256, and update `Formula/walnut.rb`.
 
-2. **Create a Homebrew Tap (Optional, for `brew install <user>/walnut/walnut`)**:
-   - Create an empty GitHub repository named `homebrew-walnut`.
-   - Tap it locally:
-     ```bash
-     brew tap <your-username>/walnut https://github.com/<your-username>/homebrew-walnut
-     ```
-   - `scripts/release.sh` will automatically find `$(brew --repository)/Library/Taps/*/homebrew-walnut`, copy `Formula/walnut.rb` into it, commit, and push.
+### Step 2: Create Your Homebrew Tap (`homebrew-walnut`)
 
-3. **Update `homepage` in `Formula/walnut.rb`**:
-   Update the `homepage` line in `Formula/walnut.rb` to match your actual GitHub repository URL.
+Homebrew automatically maps `brew tap <user>/walnut` to `github.com/<user>/homebrew-walnut`.
+
+1. Create a public GitHub repository named **`homebrew-walnut`** (initialize it with a README or leave it empty).
+2. Tap it on your Mac:
+   ```bash
+   brew tap <your-username>/walnut https://github.com/<your-username>/homebrew-walnut
+   ```
+   This clones the tap into `$(brew --repository)/Library/Taps/<your-username>/homebrew-walnut`.
+
+### Step 3: Cut and Publish a Release
+
+1. Run a dry run first to verify tests, clippy, and the release build:
+   ```bash
+   ./scripts/release.sh --dry-run 0.1.1
+   ```
+2. Run the actual release:
+   ```bash
+   ./scripts/release.sh 0.1.1
+   ```
+   Because `origin` and your local tap both exist, `release.sh` will automatically:
+   - Bump `Cargo.toml` and `crates/walnut-server/Cargo.toml`
+   - Run `cargo test --workspace`, `cargo clippy`, `cargo build --release -p walnut-tui`, and binary smoke tests
+   - Commit, tag `v0.1.1`, and push to `origin`
+   - Download the GitHub tag tarball and compute its SHA256
+   - Update `Formula/walnut.rb`, commit, and push
+   - Copy `Formula/walnut.rb` into your `homebrew-walnut` tap, commit, and push it to GitHub
+
+### Step 4: Verify the Published Homebrew Install
+
+Test it the exact way a new user will install it:
+
+```bash
+brew update
+brew install <your-username>/walnut/walnut
+walnut --version
+brew test <your-username>/walnut/walnut
+brew audit --strict <your-username>/walnut/walnut
+```
+
+Anyone can now install `walnut` with:
+```bash
+brew tap <your-username>/walnut
+brew install walnut
+# or in one command:
+brew install <your-username>/walnut/walnut
+```
+
+### Optional: Publishing to Official `homebrew-core` (`brew install walnut` without a tap)
+
+Once `walnut` has a public GitHub release and meets Homebrew's notability threshold (typically >= 75 GitHub stars, >= 30 forks, or >= 30 watchers, plus a stable tagged release), you can submit it to `Homebrew/homebrew-core` using `brew create https://github.com/<your-username>/walnut/archive/refs/tags/v0.1.1.tar.gz` and opening a PR against `Homebrew/homebrew-core`. Until then, your personal tap gives you instant, zero-gate publishing.

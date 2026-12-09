@@ -64,7 +64,13 @@ pub fn calculate_runway(
     // 1. Isolate liquid operational accounts (Cash, Checking)
     let liquid_accounts: Vec<&Account> = accounts
         .iter()
-        .filter(|a| !a.archived && matches!(a.kind, AccountKind::Cash | AccountKind::Checking))
+        .filter(|a| {
+            !a.archived
+                && matches!(
+                    a.kind,
+                    AccountKind::Cash | AccountKind::Checking | AccountKind::Current | AccountKind::Salaried
+                )
+        })
         .collect();
 
     let total_liquid_minor: i64 = liquid_accounts

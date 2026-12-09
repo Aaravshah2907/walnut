@@ -11,7 +11,7 @@ use walnut_core::model::IconStyle;
 use walnut_core::rates::{ATTRIBUTION_TEXT, ATTRIBUTION_URL};
 use walnut_core::{Currency, Rounding};
 
-use super::panel;
+use super::{panel, scroll_window};
 use crate::app::App;
 use crate::fmt::category_spans;
 
@@ -62,11 +62,22 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
         ("Archived accounts (v)", arch_mode.to_string(), true),
         ("Fiscal year start", fiscal_month.to_string(), true),
     ];
-    for (i, (label, value, cyclic)) in rows.iter().enumerate() {
-        let y = inner.y + i as u16 * 2;
+    let max_rows = (inner.height as usize) / 2;
+    scroll_window(app.settings_sel, rows.len(), &mut app.settings_scroll, max_rows);
+
+    let mut rendered_rows = 0_u16;
+    for (row_idx, (i, (label, value, cyclic))) in rows
+        .iter()
+        .enumerate()
+        .skip(app.settings_scroll)
+        .take(max_rows)
+        .enumerate()
+    {
+        let y = inner.y + row_idx as u16 * 2;
         if y + 1 >= inner.bottom() {
             break;
         }
+        rendered_rows += 1;
         let item = Rect::new(inner.x, y, inner.width, 2);
         if i == app.settings_sel {
             frame.render_widget(Block::new().style(theme.selected()), item);
@@ -80,19 +91,21 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
         frame.render_widget(Paragraph::new(Line::from(spans)), Rect::new(item.x + 1, y + 1, item.width, 1));
     }
     // live icon preview
-    let py = inner.y + rows.len() as u16 * 2 + 1;
-    frame.render_widget(Paragraph::new(Line::styled("Icon preview", theme.muted())), Rect::new(inner.x + 1, py, inner.width, 1));
-    let mut preview: Vec<Span> = Vec::new();
-    for (cat, _) in data.category_tree().into_iter().filter(|(c, d)| *d == 0 && c.parent.is_none()).take(5) {
-        preview.extend(category_spans(theme, Some(cat), data.settings.icon_style));
-        preview.push(Span::raw("   "));
-    }
-    frame.render_widget(Paragraph::new(Line::from(preview)), Rect::new(inner.x + 1, py + 1, inner.width, 1));
-    if data.settings.icon_style == IconStyle::Nerd {
-        frame.render_widget(
-            Paragraph::new(Line::styled("Nerd Font icons need a patched font in your terminal.", theme.muted())),
-            Rect::new(inner.x + 1, py + 2, inner.width, 1),
-        );
+    let py = inner.y + rendered_rows * 2 + 1;
+    if py + 1 < inner.bottom() {
+        frame.render_widget(Paragraph::new(Line::styled("Icon preview", theme.muted())), Rect::new(inner.x + 1, py, inner.width, 1));
+        let mut preview: Vec<Span> = Vec::new();
+        for (cat, _) in data.category_tree().into_iter().filter(|(c, d)| *d == 0 && c.parent.is_none()).take(5) {
+            preview.extend(category_spans(theme, Some(cat), data.settings.icon_style));
+            preview.push(Span::raw("   "));
+        }
+        frame.render_widget(Paragraph::new(Line::from(preview)), Rect::new(inner.x + 1, py + 1, inner.width, 1));
+        if data.settings.icon_style == IconStyle::Nerd && py + 2 < inner.bottom() {
+            frame.render_widget(
+                Paragraph::new(Line::styled("Nerd Font icons need a patched font in your terminal.", theme.muted())),
+                Rect::new(inner.x + 1, py + 2, inner.width, 1),
+            );
+        }
     }
 
     // Terminal Mascot Graphic (24-bit half-block pixel display)

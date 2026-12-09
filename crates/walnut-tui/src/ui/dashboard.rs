@@ -61,7 +61,8 @@ fn accounts(frame: &mut Frame, area: Rect, app: &App) {
             second,
             Line::styled(format!("{:?} · {count} items", account.kind), theme.muted()),
         ];
-        let mut blk = panel(theme, &account.name);
+        let title = format!("{} {}", crate::fmt::account_kind_icon(account.kind, data.settings.icon_style), account.name);
+        let mut blk = panel(theme, &title);
         if i == app.account_sel {
             blk = blk.border_style(Style::new().fg(theme.accent).add_modifier(Modifier::BOLD));
         }

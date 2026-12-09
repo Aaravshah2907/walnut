@@ -362,10 +362,11 @@ pub fn account_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form
             }
             crate::form::AccountField::Kind => {
                 let kind = form.selected_kind();
+                let icon = crate::fmt::account_kind_icon(kind, app.data.settings.icon_style);
                 frame.render_widget(
                     Paragraph::new(Line::from(vec![
                         Span::styled("◀ ", theme.muted()),
-                        Span::styled(format!("{kind:?}"), Style::new().add_modifier(Modifier::BOLD)),
+                        Span::styled(format!("{icon} {kind:?}"), Style::new().add_modifier(Modifier::BOLD)),
                         Span::styled(" ▶", theme.muted()),
                     ])),
                     slot,

@@ -7,21 +7,31 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 use walnut_core::model::GoalKind;
 
-use super::{panel, split_line};
+use super::{panel, scroll_window, split_line};
 use crate::app::App;
 use crate::fmt::{category_spans, ellipsize};
 use crate::widgets::budget_bar::BudgetBar;
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
-    let (theme, data) = (&app.theme, &app.data);
-    let conv = data.converter();
     let [list, side] = Layout::horizontal([Constraint::Percentage(58), Constraint::Percentage(42)]).areas(area);
 
-    let block = panel(theme, "Goals");
+    let block = panel(&app.theme, "Goals");
     let inner = block.inner(list);
+    let max_visible = ((inner.height as usize) + 1) / 5;
+    scroll_window(app.goal_sel, app.data.goals.len(), &mut app.goal_scroll, max_visible);
+
+    let (theme, data) = (&app.theme, &app.data);
+    let conv = data.converter();
     frame.render_widget(block, list);
-    for (i, goal) in data.goals.iter().enumerate() {
-        let y = inner.y + i as u16 * 5;
+    for (row_idx, (i, goal)) in data
+        .goals
+        .iter()
+        .enumerate()
+        .skip(app.goal_scroll)
+        .take(max_visible)
+        .enumerate()
+    {
+        let y = inner.y + row_idx as u16 * 5;
         if y + 4 > inner.bottom() {
             break;
         }

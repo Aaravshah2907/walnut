@@ -22,6 +22,20 @@ pub mod transactions;
 
 // ANCHOR: panel
 /// A rounded, titled box: the building block of every screen.
+/// Adjust `scroll` so `selected` stays within `[scroll, scroll + max_visible)`.
+pub fn scroll_window(selected: usize, len: usize, scroll: &mut usize, max_visible: usize) {
+    if max_visible == 0 || len == 0 {
+        *scroll = 0;
+        return;
+    }
+    let sel = selected.min(len - 1);
+    if sel < *scroll {
+        *scroll = sel;
+    } else if sel >= *scroll + max_visible {
+        *scroll = sel + 1 - max_visible;
+    }
+}
+
 pub fn panel<'a>(theme: &Theme, title: &str) -> Block<'a> {
     panel_with(theme, Line::from(vec![Span::raw(" "), Span::styled(title.to_string(), theme.title()), Span::raw(" ")]))
 }
@@ -157,7 +171,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
     let tab_specific: &[(&str, &str)] = match app.tab {
         Tab::Transactions => &[("j/k", "move"), ("e", "edit"), ("d", "delete"), ("space", "mark"), ("f", "filter"), ("p", "pay")],
         Tab::Accounts => &[("j/k", "select"), ("←/→", "pane"), ("a", "add account"), ("e", "edit"), ("d", "delete"), ("s", "sort"), ("v", "archived")],
-        Tab::Categories => &[("j/k", "select"), ("space", "expand/collapse"), ("a", "add category"), ("e", "edit"), ("d", "delete")],
+        Tab::Categories => &[("j/k", "select"), ("←/→", "pane"), ("space", "expand/collapse"), ("a", "add category"), ("e", "edit"), ("d", "delete")],
         Tab::Budgets => &[("j/k", "select"), ("a", "add budget"), ("e", "edit"), ("d", "delete")],
         Tab::Goals => &[("j/k", "select"), ("a", "add goal"), ("e", "edit"), ("d", "delete")],
         Tab::Reports => &[("←/→", "range"), ("f", "forecast")],

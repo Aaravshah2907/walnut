@@ -283,10 +283,17 @@ pub struct App {
     pub account_tx_scroll: usize,
     pub account_sort: AccountSort,
     pub category_sel: usize,
+    pub category_scroll: usize,
+    pub categories_focus_tx: bool,
+    pub category_tx_sel: usize,
+    pub category_tx_scroll: usize,
     pub collapsed_categories: HashSet<CategoryId>,
     pub budget_sel: usize,
+    pub budget_scroll: usize,
     pub goal_sel: usize,
+    pub goal_scroll: usize,
     pub settings_sel: usize,
+    pub settings_scroll: usize,
     pub report_days: i64,
     pub forecast_mode: bool,
     pub overlay: Overlay,
@@ -336,10 +343,17 @@ impl App {
             account_tx_scroll: 0,
             account_sort: AccountSort::Default,
             category_sel: 0,
+            category_scroll: 0,
+            categories_focus_tx: false,
+            category_tx_sel: 0,
+            category_tx_scroll: 0,
             collapsed_categories: HashSet::new(),
             budget_sel: 0,
+            budget_scroll: 0,
             goal_sel: 0,
+            goal_scroll: 0,
             settings_sel: 0,
+            settings_scroll: 0,
             report_days: 90,
             forecast_mode: false,
             overlay: Overlay::None,
@@ -387,6 +401,12 @@ impl App {
             self.account_tx_scroll = 0;
         }
         self.category_sel = self.category_sel.min(self.visible_categories().len().saturating_sub(1));
+        let cat_tx_len = self.selected_category_txs().len();
+        self.category_tx_sel = self.category_tx_sel.min(cat_tx_len.saturating_sub(1));
+        if cat_tx_len == 0 {
+            self.categories_focus_tx = false;
+            self.category_tx_scroll = 0;
+        }
         self.budget_sel = self.budget_sel.min(self.data.budgets.len().saturating_sub(1));
         self.goal_sel = self.goal_sel.min(self.data.goals.len().saturating_sub(1));
         self.rebuild_rules();
@@ -434,6 +454,31 @@ impl App {
             .transactions
             .iter()
             .filter(|t| t.account == account.id && t.status == walnut_core::model::TxStatus::Paid)
+            .collect()
+    }
+
+    /// Paid transactions belonging to the selected category (including collapsed subcategories).
+    pub fn selected_category_txs(&self) -> Vec<&walnut_core::model::Transaction> {
+        let Some(cat) = self.selected_category() else {
+            return Vec::new();
+        };
+        let mut ids = HashSet::new();
+        ids.insert(cat.id);
+        if self.collapsed_categories.contains(&cat.id) {
+            let mut changed = true;
+            while changed {
+                changed = false;
+                for c in &self.data.categories {
+                    if c.parent.is_some_and(|p| ids.contains(&p)) && ids.insert(c.id) {
+                        changed = true;
+                    }
+                }
+            }
+        }
+        self.data
+            .transactions
+            .iter()
+            .filter(|t| t.category.is_some_and(|cid| ids.contains(&cid)) && t.status == walnut_core::model::TxStatus::Paid)
             .collect()
     }
 
@@ -720,7 +765,24 @@ impl App {
                     }
                 }
             }
-            Tab::Categories => self.category_sel = step(self.category_sel, self.visible_categories().len()),
+            Tab::Categories => {
+                if self.categories_focus_tx {
+                    let len = self.selected_category_txs().len();
+                    if len > 0 {
+                        self.category_tx_sel = step(self.category_tx_sel, len);
+                    }
+                } else {
+                    let len = self.visible_categories().len();
+                    if len > 0 {
+                        let next = step(self.category_sel, len);
+                        if next != self.category_sel {
+                            self.category_sel = next;
+                            self.category_tx_sel = 0;
+                            self.category_tx_scroll = 0;
+                        }
+                    }
+                }
+            }
             Tab::Budgets => self.budget_sel = step(self.budget_sel, self.data.budgets.len()),
             Tab::Goals => self.goal_sel = step(self.goal_sel, self.data.goals.len()),
             Tab::Settings => self.settings_sel = step(self.settings_sel, 11),
@@ -757,17 +819,24 @@ impl App {
                 self.report_days = ranges[(at + delta).rem_euclid(4) as usize];
             }
             Tab::Categories => {
-                if let Some(cat) = self.selected_category() {
+                if self.categories_focus_tx {
+                    if delta < 0 {
+                        self.categories_focus_tx = false;
+                    }
+                } else if let Some(cat) = self.selected_category() {
                     let cat_id = cat.id;
                     let has_children = self.data.categories.iter().any(|c| c.parent == Some(cat_id));
-                    if has_children {
-                        if delta < 0 {
-                            self.collapsed_categories.insert(cat_id);
-                        } else {
-                            self.collapsed_categories.remove(&cat_id);
-                        }
+                    let is_collapsed = self.collapsed_categories.contains(&cat_id);
+                    if delta < 0 && has_children && !is_collapsed {
+                        self.collapsed_categories.insert(cat_id);
                         let len = self.visible_categories().len();
                         self.category_sel = self.category_sel.min(len.saturating_sub(1));
+                    } else if delta > 0 && has_children && is_collapsed {
+                        self.collapsed_categories.remove(&cat_id);
+                        let len = self.visible_categories().len();
+                        self.category_sel = self.category_sel.min(len.saturating_sub(1));
+                    } else if delta > 0 && !self.selected_category_txs().is_empty() {
+                        self.categories_focus_tx = true;
                     }
                 }
             }
@@ -795,7 +864,11 @@ impl App {
                 }
             }
             Tab::Categories => {
-                if let Some(cat) = self.selected_category().cloned() {
+                if self.categories_focus_tx {
+                    if let Some(tx) = self.selected_category_txs().get(self.category_tx_sel).copied().cloned() {
+                        self.overlay = Overlay::Form(Box::new(Form::from_tx(&tx, &self.data)));
+                    }
+                } else if let Some(cat) = self.selected_category().cloned() {
                     let form = crate::form::CategoryForm::new_edit(cat, &self.data);
                     self.overlay = Overlay::CategoryForm(Box::new(form));
                 }
@@ -981,7 +1054,12 @@ impl App {
                 }
             }
             Tab::Categories => {
-                if let Some(cat) = self.selected_category() {
+                if self.categories_focus_tx {
+                    if let Some(tx) = self.selected_category_txs().get(self.category_tx_sel).copied() {
+                        let message = format!("Delete '{}'?", tx.title);
+                        self.overlay = Overlay::Confirm(Confirm::txs(message, vec![tx.id]));
+                    }
+                } else if let Some(cat) = self.selected_category() {
                     let message = format!("Delete category '{}'?", cat.name);
                     self.overlay = Overlay::Confirm(Confirm::category(message, cat.id));
                 }

@@ -402,6 +402,9 @@ pub struct AccountAddArgs {
 pub enum CliAccountKind {
     Cash,
     Checking,
+    Current,
+    Salaried,
+    Expense,
     Savings,
     CreditCard,
     Investment,
@@ -415,6 +418,9 @@ impl From<CliAccountKind> for walnut_core::model::AccountKind {
         match k {
             CliAccountKind::Cash => walnut_core::model::AccountKind::Cash,
             CliAccountKind::Checking => walnut_core::model::AccountKind::Checking,
+            CliAccountKind::Current => walnut_core::model::AccountKind::Current,
+            CliAccountKind::Salaried => walnut_core::model::AccountKind::Salaried,
+            CliAccountKind::Expense => walnut_core::model::AccountKind::Expense,
             CliAccountKind::Savings => walnut_core::model::AccountKind::Savings,
             CliAccountKind::CreditCard => walnut_core::model::AccountKind::CreditCard,
             CliAccountKind::Investment => walnut_core::model::AccountKind::Investment,

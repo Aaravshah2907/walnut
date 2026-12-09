@@ -115,6 +115,9 @@ impl Icon {
 pub enum AccountKind {
     Cash,
     Checking,
+    Current,
+    Salaried,
+    Expense,
     Savings,
     CreditCard,
     Investment,

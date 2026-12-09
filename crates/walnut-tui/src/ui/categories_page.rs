@@ -6,10 +6,10 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
-use walnut_core::model::{Flow, TxStatus};
+use walnut_core::model::Flow;
 use walnut_core::Money;
 
-use super::{panel, split_line};
+use super::{panel, scroll_window, split_line};
 use crate::app::App;
 use crate::fmt::{ellipsize, format_date};
 
@@ -28,13 +28,20 @@ fn flow_badge(flow: Flow, theme: &crate::theme::Theme) -> (&'static str, Style) 
     }
 }
 
-fn draw_categories_list(frame: &mut Frame, area: Rect, app: &App) {
+fn draw_categories_list(frame: &mut Frame, area: Rect, app: &mut App) {
+    let visible_ids: Vec<_> = app.visible_categories().into_iter().map(|(c, d)| (c.id, d)).collect();
+    let max_visible = {
+        let block = panel(&app.theme, "");
+        (block.inner(area).height as usize).div_ceil(2)
+    };
+    scroll_window(app.category_sel, visible_ids.len(), &mut app.category_scroll, max_visible);
+
     let (theme, data) = (&app.theme, &app.data);
     let block = panel(theme, "Categories");
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    if data.categories.is_empty() {
+    if visible_ids.is_empty() {
         let empty = vec![
             Line::styled("No categories found.", theme.muted()),
             Line::raw(""),
@@ -44,9 +51,17 @@ fn draw_categories_list(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    let visible = app.visible_categories();
-    for (i, (cat, depth)) in visible.iter().enumerate() {
-        let y = inner.y + i as u16 * 2;
+    for (row_idx, (i, (cat_id, depth))) in visible_ids
+        .iter()
+        .enumerate()
+        .skip(app.category_scroll)
+        .take(max_visible)
+        .enumerate()
+    {
+        let Some(cat) = data.category(Some(*cat_id)) else {
+            continue;
+        };
+        let y = inner.y + row_idx as u16 * 2;
         if y + 1 > inner.bottom() {
             break;
         }
@@ -93,13 +108,14 @@ fn draw_categories_list(frame: &mut Frame, area: Rect, app: &App) {
     }
 }
 
-fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
-    let (theme, data) = (&app.theme, &app.data);
-    let conv = data.converter();
-    let Some(cat) = app.selected_category() else {
-        frame.render_widget(panel(theme, "Category Details"), area);
+fn draw_category_detail(frame: &mut Frame, area: Rect, app: &mut App) {
+    let Some(cat) = app.selected_category().cloned() else {
+        frame.render_widget(panel(&app.theme, "Category Details"), area);
         return;
     };
+    let cat_tx_ids: Vec<_> = app.selected_category_txs().into_iter().map(|t| t.id).collect();
+    let (theme, data) = (&app.theme, &app.data);
+    let conv = data.converter();
 
     let title = format!("{} Details", cat.name);
     let block = panel(theme, &title);
@@ -161,20 +177,20 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
         frame.render_widget(bar_widget, Rect::new(gauge_area.x + 1, gauge_area.y, gauge_area.width.saturating_sub(2), 1));
     }
 
-    // Compute activity metrics
+    // Compute activity metrics (includes collapsed subcategories when collapsed)
     let mut total_minor = 0_i64;
     let mut this_month_minor = 0_i64;
-    let mut cat_txs = Vec::new();
+    let cat_txs: Vec<_> = cat_tx_ids
+        .iter()
+        .filter_map(|id| data.transactions.iter().find(|t| t.id == *id))
+        .collect();
 
     let this_month = data.today.format("%Y-%m").to_string();
-    for t in &data.transactions {
-        if t.category == Some(cat.id) && t.status == TxStatus::Paid {
-            let base_minor = conv.to_base(t).map(|m| m.minor().abs()).unwrap_or(0);
-            total_minor += base_minor;
-            if t.date.format("%Y-%m").to_string() == this_month {
-                this_month_minor += base_minor;
-            }
-            cat_txs.push(t);
+    for t in &cat_txs {
+        let base_minor = conv.to_base(t).map(|m| m.minor().abs()).unwrap_or(0);
+        total_minor += base_minor;
+        if t.date.format("%Y-%m").to_string() == this_month {
+            this_month_minor += base_minor;
         }
     }
 
@@ -204,7 +220,14 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
     }
 
     // Recent transactions in this category
-    let tx_block = panel(theme, "Recent Transactions in this Category");
+    let tx_title = if app.categories_focus_tx {
+        format!("Recent Transactions in this Category ({}) · ← Categories", cat_txs.len())
+    } else if cat_txs.is_empty() {
+        "Recent Transactions in this Category".into()
+    } else {
+        format!("Recent Transactions in this Category ({}) · → Scroll", cat_txs.len())
+    };
+    let tx_block = panel(theme, &tx_title);
     let tx_inner = tx_block.inner(tx_area);
     frame.render_widget(tx_block, tx_area);
 
@@ -216,9 +239,21 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    let mut lines = Vec::new();
+    let max_rows = tx_inner.height as usize;
+    scroll_window(app.category_tx_sel, cat_txs.len(), &mut app.category_tx_scroll, max_rows);
+
     let date_fmt = &app.config.formatting.date_format;
-    for t in cat_txs.iter().take(tx_inner.height as usize) {
+    for (row_idx, (i, t)) in cat_txs
+        .iter()
+        .enumerate()
+        .skip(app.category_tx_scroll)
+        .take(max_rows)
+        .enumerate()
+    {
+        let row_area = Rect::new(tx_inner.x, tx_inner.y + row_idx as u16, tx_inner.width, 1);
+        if app.categories_focus_tx && i == app.category_tx_sel {
+            frame.render_widget(Block::new().style(theme.selected()), row_area);
+        }
         let acc_name = data.account(t.account).map(|a| a.name.as_str()).unwrap_or("unknown");
         let date_str = format!("{}  ", format_date(t.date, date_fmt));
         let left = vec![
@@ -227,11 +262,130 @@ fn draw_category_detail(frame: &mut Frame, area: Rect, app: &App) {
             Span::raw(ellipsize(&t.title, 24)),
         ];
         let amt_str = if is_private { "••••••".into() } else { t.amount.to_string() };
-        lines.push(split_line(
-            left,
-            vec![Span::styled(amt_str, theme.amount(t.amount.minor()))],
-            tx_inner.width as usize,
-        ));
+        frame.render_widget(
+            Paragraph::new(split_line(
+                left,
+                vec![Span::styled(amt_str, theme.amount(t.amount.minor()))],
+                tx_inner.width as usize,
+            )),
+            row_area,
+        );
     }
-    frame.render_widget(Paragraph::new(lines), tx_inner);
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::NaiveDate;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use walnut_core::model::{AccountKind, Flow, Icon, NewAccount, NewCategory, NewTransaction, Rgb, TxKind, TxStatus};
+    use walnut_core::repo::{MemoryRepo, Repository};
+    use walnut_core::{Currency, Money};
+
+    use crate::app::{App, Tab};
+    use crate::config::AppConfig;
+    use crate::keymap::Keymap;
+
+    #[test]
+    fn categories_list_and_transactions_pane_scroll_in_collapsed_and_uncollapsed_views() {
+        let mut repo = MemoryRepo::new();
+        let today = NaiveDate::from_ymd_opt(2026, 6, 1).unwrap();
+        let acct = repo
+            .add_account(NewAccount {
+                name: "Checking".into(),
+                kind: AccountKind::Checking,
+                currency: Currency::USD,
+                opening_balance: Money::from_minor(0, Currency::USD),
+                archived: false,
+            })
+            .unwrap();
+        let parent = repo
+            .add_category(NewCategory {
+                name: "Parent".into(),
+                parent: None,
+                flow: Flow::Expense,
+                icon: Icon::new("📁", '\u{f07b}', 'F'),
+                color: Rgb(100, 150, 200),
+            })
+            .unwrap();
+        let child = repo
+            .add_category(NewCategory {
+                name: "Child".into(),
+                parent: Some(parent.id),
+                flow: Flow::Expense,
+                icon: Icon::new("🏷️", '\u{f02b}', 'C'),
+                color: Rgb(120, 160, 210),
+            })
+            .unwrap();
+        for i in 0..8 {
+            repo.add_category(NewCategory {
+                name: format!("Extra {i}"),
+                parent: None,
+                flow: Flow::Expense,
+                icon: Icon::new("🏷️", '\u{f02b}', 'E'),
+                color: Rgb(100, 100, 100),
+            })
+            .unwrap();
+        }
+        for i in 0..15 {
+            repo.add_transaction(NewTransaction {
+                account: acct.id,
+                category: Some(child.id),
+                title: format!("Child Tx {i}"),
+                note: String::new(),
+                amount: Money::from_minor(-500, Currency::USD),
+                date: today,
+                kind: TxKind::Normal,
+                status: TxStatus::Paid,
+                rate_to_base: None,
+                recurrence: None,
+                tags: vec![],
+                goal: None,
+            })
+            .unwrap();
+        }
+
+        let mut app = App::new_with_config(Box::new(repo), today, Keymap::default(), AppConfig::default()).unwrap();
+        app.tab = Tab::Categories;
+        let mut terminal = Terminal::new(TestBackend::new(100, 14)).unwrap();
+
+        // Scroll category list past visible area
+        for _ in 0..7 {
+            app.move_selection(1);
+        }
+        terminal.draw(|f| super::draw(f, f.area(), &mut app)).unwrap();
+        assert_eq!(app.category_sel, 7);
+        assert!(app.category_scroll > 0);
+
+        // Uncollapsed: select Child (index 1 under Parent) and scroll its transactions via Right/Down
+        app.category_sel = 1;
+        app.category_scroll = 0;
+        app.change_value(1);
+        assert!(app.categories_focus_tx);
+        for _ in 0..10 {
+            app.move_selection(1);
+        }
+        terminal.draw(|f| super::draw(f, f.area(), &mut app)).unwrap();
+        assert_eq!(app.category_tx_sel, 10);
+        assert!(app.category_tx_scroll > 0);
+        app.change_value(-1);
+        assert!(!app.categories_focus_tx);
+
+        // Collapsed: collapse Parent, verify aggregated child txs are shown & scrollable
+        app.category_sel = 0;
+        app.category_tx_sel = 0;
+        app.category_tx_scroll = 0;
+        app.change_value(-1);
+        assert!(app.collapsed_categories.contains(&parent.id));
+        assert_eq!(app.selected_category_txs().len(), 15);
+        app.categories_focus_tx = true;
+        for _ in 0..10 {
+            app.move_selection(1);
+        }
+        terminal.draw(|f| super::draw(f, f.area(), &mut app)).unwrap();
+        assert_eq!(app.category_tx_sel, 10);
+        assert!(app.category_tx_scroll > 0);
+        app.change_value(-1);
+        assert!(!app.categories_focus_tx);
+    }
 }

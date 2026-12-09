@@ -2,7 +2,7 @@
 
 use ratatui::style::Style;
 use ratatui::text::Span;
-use walnut_core::model::{Category, IconStyle};
+use walnut_core::model::{AccountKind, Category, IconStyle};
 use walnut_core::money::Money;
 
 use crate::theme::Theme;
@@ -23,6 +23,51 @@ pub fn compact(m: Money) -> String {
 
 pub fn month_abbr(month: u32) -> &'static str {
     ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][(month as usize + 11) % 12]
+}
+
+/// Icon glyph for an account kind in the active icon style.
+pub fn account_kind_icon(kind: AccountKind, style: IconStyle) -> &'static str {
+    match style {
+        IconStyle::Emoji => match kind {
+            AccountKind::Cash => "💵",
+            AccountKind::Checking => "💳",
+            AccountKind::Current => "🏛️",
+            AccountKind::Salaried => "💼",
+            AccountKind::Expense => "🧾",
+            AccountKind::Savings => "🏦",
+            AccountKind::CreditCard => "💳",
+            AccountKind::Investment => "📈",
+            AccountKind::Loan => "📑",
+            AccountKind::Mortgage => "🏠",
+            AccountKind::Other => "🏷️",
+        },
+        IconStyle::Nerd => match kind {
+            AccountKind::Cash => "\u{f0d6}",
+            AccountKind::Checking => "\u{f09d}",
+            AccountKind::Current => "\u{f19c}",
+            AccountKind::Salaried => "\u{f0b1}",
+            AccountKind::Expense => "\u{f15b}",
+            AccountKind::Savings => "\u{f19c}",
+            AccountKind::CreditCard => "\u{f09d}",
+            AccountKind::Investment => "\u{f201}",
+            AccountKind::Loan => "\u{f15c}",
+            AccountKind::Mortgage => "\u{f015}",
+            AccountKind::Other => "\u{f02b}",
+        },
+        IconStyle::Symbol => match kind {
+            AccountKind::Cash => "$",
+            AccountKind::Checking => "▪",
+            AccountKind::Current => "◈",
+            AccountKind::Salaried => "◉",
+            AccountKind::Expense => "▾",
+            AccountKind::Savings => "◆",
+            AccountKind::CreditCard => "▫",
+            AccountKind::Investment => "▲",
+            AccountKind::Loan => "⇄",
+            AccountKind::Mortgage => "⌂",
+            AccountKind::Other => "•",
+        },
+    }
 }
 
 /// `🍕 Food` coloured with the category's own colour.

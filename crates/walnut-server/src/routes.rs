@@ -577,6 +577,9 @@ fn account_kind_name(kind: walnut_core::model::AccountKind) -> &'static str {
     match kind {
         Cash => "cash",
         Checking => "checking",
+        Current => "current",
+        Salaried => "salaried",
+        Expense => "expense",
         Savings => "savings",
         CreditCard => "credit_card",
         Investment => "investment",
@@ -616,6 +619,9 @@ fn parse_account_kind(kind: &str) -> Result<walnut_core::model::AccountKind, Api
     match kind {
         "cash" => Ok(Cash),
         "checking" => Ok(Checking),
+        "current" => Ok(Current),
+        "salaried" => Ok(Salaried),
+        "expense" => Ok(Expense),
         "savings" => Ok(Savings),
         "credit_card" => Ok(CreditCard),
         "investment" => Ok(Investment),

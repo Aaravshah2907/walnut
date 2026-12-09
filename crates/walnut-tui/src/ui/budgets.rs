@@ -14,7 +14,7 @@ use walnut_core::Money;
 use walnut_core::budget::{BudgetProgress, BudgetStatus};
 use walnut_core::model::BudgetScope;
 
-use super::{panel, split_line};
+use super::{panel, scroll_window, split_line};
 use crate::app::App;
 use crate::fmt::{category_spans, compact, ellipsize};
 use crate::widgets::budget_bar::BudgetBar;
@@ -33,14 +33,27 @@ fn status_word(s: BudgetStatus) -> &'static str {
     }
 }
 
-fn draw_list(frame: &mut Frame, area: Rect, app: &App) {
+fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
+    let max_visible = {
+        let block = panel(&app.theme, "Budgets");
+        ((block.inner(area).height as usize) + 1) / 4
+    };
+    scroll_window(app.budget_sel, app.data.budgets.len(), &mut app.budget_scroll, max_visible);
+
     let (theme, data) = (&app.theme, &app.data);
     let conv = data.converter();
     let block = panel(theme, "Budgets");
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    for (i, budget) in data.budgets.iter().enumerate() {
-        let y = inner.y + i as u16 * 4;
+    for (row_idx, (i, budget)) in data
+        .budgets
+        .iter()
+        .enumerate()
+        .skip(app.budget_scroll)
+        .take(max_visible)
+        .enumerate()
+    {
+        let y = inner.y + row_idx as u16 * 4;
         if y + 3 > inner.bottom() {
             break;
         }

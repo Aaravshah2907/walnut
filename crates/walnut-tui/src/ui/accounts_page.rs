@@ -6,52 +6,17 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
-use walnut_core::model::{AccountKind, IconStyle, TxStatus};
+use walnut_core::model::TxStatus;
 use walnut_core::Money;
 
-use super::{panel, split_line};
+use super::{panel, scroll_window, split_line};
 use crate::app::App;
-use crate::fmt::{category_spans, ellipsize, format_date};
+use crate::fmt::{account_kind_icon, category_spans, ellipsize, format_date};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let [list, detail] = Layout::horizontal([Constraint::Length(40), Constraint::Min(44)]).areas(area);
     draw_accounts_list(frame, list, app);
     draw_account_detail(frame, detail, app);
-}
-
-fn kind_icon(kind: AccountKind, style: IconStyle) -> &'static str {
-    match style {
-        IconStyle::Emoji => match kind {
-            AccountKind::Cash => "💵",
-            AccountKind::Checking => "💳",
-            AccountKind::Savings => "🏦",
-            AccountKind::CreditCard => "💳",
-            AccountKind::Investment => "📈",
-            AccountKind::Loan => "📑",
-            AccountKind::Mortgage => "🏠",
-            AccountKind::Other => "🏷️",
-        },
-        IconStyle::Nerd => match kind {
-            AccountKind::Cash => "\u{f0d6}",
-            AccountKind::Checking => "\u{f09d}",
-            AccountKind::Savings => "\u{f19c}",
-            AccountKind::CreditCard => "\u{f09d}",
-            AccountKind::Investment => "\u{f201}",
-            AccountKind::Loan => "\u{f15c}",
-            AccountKind::Mortgage => "\u{f015}",
-            AccountKind::Other => "\u{f02b}",
-        },
-        IconStyle::Symbol => match kind {
-            AccountKind::Cash => "$",
-            AccountKind::Checking => "▪",
-            AccountKind::Savings => "◆",
-            AccountKind::CreditCard => "▫",
-            AccountKind::Investment => "▲",
-            AccountKind::Loan => "⇄",
-            AccountKind::Mortgage => "⌂",
-            AccountKind::Other => "•",
-        },
-    }
 }
 
 fn draw_accounts_list(frame: &mut Frame, area: Rect, app: &mut App) {
@@ -62,16 +27,7 @@ fn draw_accounts_list(frame: &mut Frame, area: Rect, app: &mut App) {
         let block = panel(&app.theme, "");
         ((block.inner(area).height as usize) + 1) / 4
     };
-    if max_visible > 0 && !visible_ids.is_empty() {
-        let sel = app.account_sel.min(visible_ids.len() - 1);
-        if sel < app.account_scroll {
-            app.account_scroll = sel;
-        } else if sel >= app.account_scroll + max_visible {
-            app.account_scroll = sel + 1 - max_visible;
-        }
-    } else {
-        app.account_scroll = 0;
-    }
+    scroll_window(app.account_sel, visible_ids.len(), &mut app.account_scroll, max_visible);
 
     let (theme, data) = (&app.theme, &app.data);
     let conv = data.converter();
@@ -115,7 +71,7 @@ fn draw_accounts_list(frame: &mut Frame, area: Rect, app: &mut App) {
         }
 
         let balance = walnut_core::report::account_balance(account, &data.transactions);
-        let icon = kind_icon(account.kind, data.settings.icon_style);
+        let icon = account_kind_icon(account.kind, data.settings.icon_style);
         let name_span = Span::styled(format!("{icon} {}", account.name), Style::new().add_modifier(Modifier::BOLD));
         let bal_span = if is_private {
             Span::styled("••••••", theme.muted())
@@ -168,7 +124,7 @@ fn draw_account_detail(frame: &mut Frame, area: Rect, app: &mut App) {
     .areas(inner);
 
     // Header line
-    let icon = kind_icon(account.kind, data.settings.icon_style);
+    let icon = account_kind_icon(account.kind, data.settings.icon_style);
     let status = if account.archived { "Archived" } else { "Active" };
     let head_line = Line::from(vec![
         Span::styled(format!("{icon} Type: "), theme.muted()),

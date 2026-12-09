@@ -684,16 +684,19 @@ fn handle_account(repo: &mut dyn Repository, args: AccountArgs) -> Result<()> {
             let kind: AccountKind = if let Some(k) = args.kind {
                 k.into()
             } else {
-                println!("Account Kind options: 1) Checking  2) Savings  3) Cash  4) CreditCard  5) Investment");
+                println!("Account Kind options: 1) Checking  2) Current  3) Salaried  4) Expense  5) Savings  6) Cash  7) CreditCard  8) Investment");
                 print!("Choose kind [default: 1]: ");
                 io::Write::flush(&mut io::stdout())?;
                 let mut line = String::new();
                 io::stdin().read_line(&mut line)?;
                 match line.trim() {
-                    "2" => AccountKind::Savings,
-                    "3" => AccountKind::Cash,
-                    "4" => AccountKind::CreditCard,
-                    "5" => AccountKind::Investment,
+                    "2" => AccountKind::Current,
+                    "3" => AccountKind::Salaried,
+                    "4" => AccountKind::Expense,
+                    "5" => AccountKind::Savings,
+                    "6" => AccountKind::Cash,
+                    "7" => AccountKind::CreditCard,
+                    "8" => AccountKind::Investment,
                     _ => AccountKind::Checking,
                 }
             };

@@ -1019,6 +1019,36 @@ fn kind_is_locked_from_left_right_and_autofills_from_category() {
     assert_eq!(form.category, Some(coffee.id));
     assert_eq!(form.selected_parent_category(&app.data).map(|c| c.id), Some(food.id));
     assert_eq!(form.selected_subcategory(&app.data).map(|c| c.id), Some(coffee.id));
+
+    // Close and verify editing an existing transaction with a subcategory preserves parent/sub/kind
+    app.on_msg(press(KeyCode::Esc));
+    let acct = app.data.accounts.first().unwrap().id;
+    let tx = app.repo.add_transaction(walnut_core::model::NewTransaction {
+        account: acct,
+        category: Some(coffee.id),
+        title: "Morning latte".into(),
+        amount: walnut_core::money::Money::from_minor(-450, app.data.settings.base_currency),
+        date: app.data.today,
+        note: String::new(),
+        recurrence: None,
+        goal: None,
+        tags: vec![],
+        kind: walnut_core::model::TxKind::Normal,
+        status: walnut_core::model::TxStatus::Paid,
+        rate_to_base: None,
+    }).unwrap();
+    app.data = walnut_tui::data::Dataset::load(app.repo.as_ref(), app.data.today).unwrap();
+
+    // Filter Transactions to "Morning latte" and edit it ('e')
+    app.on_msg(press(KeyCode::Char('/')));
+    type_text(&mut app, "Morning latte");
+    app.on_msg(press(KeyCode::Enter));
+    app.on_msg(press(KeyCode::Char('e')));
+    let Overlay::Form(edit_form) = &app.overlay else { panic!("expected edit form") };
+    assert_eq!(edit_form.editing.as_ref().map(|t| t.id), Some(tx.id));
+    assert_eq!(edit_form.selected_parent_category(&app.data).map(|c| c.id), Some(food.id));
+    assert_eq!(edit_form.selected_subcategory(&app.data).map(|c| c.id), Some(coffee.id));
+    assert_eq!(edit_form.kind, walnut_tui::form::FormKind::Expense);
 }
 
 #[test]

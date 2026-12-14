@@ -1223,6 +1223,52 @@ mod tests {
         form.cycle_subcategory(&data, 1);
         assert_eq!(form.selected_parent_category(&data).map(|c| c.id), Some(parent.id));
         assert!(form.selected_subcategory(&data).is_some());
+
+        // Cycle subcategory backward -> returns to parent-only (no subcategory)
+        form.cycle_subcategory(&data, -1);
+        assert_eq!(form.category, Some(parent.id));
+        assert_eq!(form.selected_subcategory(&data), None);
+
+        // Selecting a category without subcategories makes cycle_subcategory a no-op
+        for _ in 0..data.categories.len() + 2 {
+            form.cycle_category(&data, 1);
+            if form.category.is_some() && form.available_subcategories(&data).is_empty() {
+                break;
+            }
+        }
+        let leaf_id = form.category;
+        form.cycle_subcategory(&data, 1);
+        assert_eq!(form.category, leaf_id);
+        assert_eq!(form.selected_subcategory(&data), None);
+    }
+
+    #[test]
+    fn from_tx_preserves_subcategory_and_kind_on_edit() {
+        let data = sample_dataset();
+        let sub = data.categories.iter().find(|c| c.parent.is_some()).expect("sample subcategory");
+        let parent = data.category(sub.parent).expect("parent category");
+        let tx = data
+            .transactions
+            .iter()
+            .find(|t| t.category == Some(sub.id))
+            .cloned()
+            .unwrap_or_else(|| {
+                let mut base = data.transactions.first().expect("sample tx").clone();
+                base.category = Some(sub.id);
+                base
+            });
+
+        let form = Form::from_tx(&tx, &data);
+        assert_eq!(form.selected_parent_category(&data).map(|c| c.id), Some(parent.id));
+        assert_eq!(form.selected_subcategory(&data).map(|c| c.id), Some(sub.id));
+        assert_eq!(
+            form.kind,
+            match sub.flow {
+                walnut_core::model::Flow::Income => FormKind::Income,
+                walnut_core::model::Flow::Transfer => FormKind::Transfer,
+                _ => FormKind::Expense,
+            }
+        );
     }
 
     #[test]

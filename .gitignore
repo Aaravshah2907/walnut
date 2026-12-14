@@ -10,3 +10,5 @@ ANALYTICS_PLAN.md
 .codex-codebase-notes.md
 .releases/
 cashew-*.sql
+backups/
+*.bak

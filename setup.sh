@@ -312,19 +312,53 @@ case "$INSTALL_CHOICE" in
 esac
 fi
 
-# Generate autocompletions into ~/.config/shell/completions
+# Generate autocompletions into ~/.config/shell/completions (idempotent / non-repetitive)
 echo ""
 echo -e "${CYAN}Setting up shell autocompletions in ~/.config/shell/completions...${RESET}"
 COMP_DIR="$HOME/.config/shell/completions"
 mkdir -p "$COMP_DIR"
-if [ -f "$BIN_TO_USE" ]; then
+if [ -x "$BIN_TO_USE" ] || command -v "$BIN_TO_USE" >/dev/null 2>&1; then
     "$BIN_TO_USE" completions zsh > "$COMP_DIR/_walnut" 2>/dev/null || true
     "$BIN_TO_USE" completions bash > "$COMP_DIR/walnut.bash" 2>/dev/null || true
     "$BIN_TO_USE" completions fish > "$COMP_DIR/walnut.fish" 2>/dev/null || true
-    echo -e "${GREEN}✓ Generated completion scripts in $COMP_DIR${RESET}"
-    echo "  To enable in zsh, add to ~/.zshrc:  fpath=(~/.config/shell/completions \$fpath) && autoload -Uz compinit && compinit"
-    echo "  To enable in bash, add to ~/.bashrc: [ -f ~/.config/shell/completions/walnut.bash ] && source ~/.config/shell/completions/walnut.bash"
-    echo "  To enable in fish: fish will autoload from ~/.config/fish/completions/ or source $COMP_DIR/walnut.fish"
+    echo -e "${GREEN}✓ Updated completion scripts in $COMP_DIR${RESET}"
+
+    if [ -n "$SHELL_RC" ] && [ -f "$SHELL_RC" ]; then
+        case "$SHELL_NAME" in
+            zsh)
+                COMP_SNIPPET='fpath=(~/.config/shell/completions $fpath) && autoload -Uz compinit && compinit'
+                if ! grep -qF ".config/shell/completions" "$SHELL_RC" 2>/dev/null; then
+                    {
+                        echo ""
+                        echo "# Walnut shell completions"
+                        echo "$COMP_SNIPPET"
+                    } >> "$SHELL_RC"
+                    echo -e "${GREEN}✓ Added zsh completion setup to $SHELL_RC${RESET}"
+                else
+                    echo -e "${GREEN}✓ Zsh completion setup already present in $SHELL_RC (skipped)${RESET}"
+                fi
+                ;;
+            bash)
+                COMP_SNIPPET='[ -f ~/.config/shell/completions/walnut.bash ] && source ~/.config/shell/completions/walnut.bash'
+                if ! grep -qF "walnut.bash" "$SHELL_RC" 2>/dev/null; then
+                    {
+                        echo ""
+                        echo "# Walnut shell completions"
+                        echo "$COMP_SNIPPET"
+                    } >> "$SHELL_RC"
+                    echo -e "${GREEN}✓ Added bash completion setup to $SHELL_RC${RESET}"
+                else
+                    echo -e "${GREEN}✓ Bash completion setup already present in $SHELL_RC (skipped)${RESET}"
+                fi
+                ;;
+        esac
+    fi
+    if [ "$SHELL_NAME" = "fish" ]; then
+        FISH_COMP_DIR="$HOME/.config/fish/completions"
+        mkdir -p "$FISH_COMP_DIR"
+        cp "$COMP_DIR/walnut.fish" "$FISH_COMP_DIR/walnut.fish" 2>/dev/null || true
+        echo -e "${GREEN}✓ Installed fish completion in $FISH_COMP_DIR/walnut.fish${RESET}"
+    fi
 fi
 
 # 6. Keymap Cheatsheet & Launch

@@ -7,7 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
 
 use super::{centered, panel, split_line};
-use crate::app::{App, CategoryPicker, Confirm, PaletteState};
+use crate::app::{App, CategoryPicker, Confirm, PaletteState, ThemePickerState};
 use crate::fmt::category_spans;
 use crate::form::{Field, Form};
 use crate::keymap::Action;
@@ -37,9 +37,14 @@ pub fn help(frame: &mut Frame, area: Rect, app: &App) {
 pub fn palette(frame: &mut Frame, area: Rect, app: &App, p: &PaletteState) {
     let theme = &app.theme;
     let matches = app.palette_matches(p.query.value());
-    let rect = centered(area, 58, 16.min(area.height));
+    let rect = centered(area, 62.min(area.width), 16.min(area.height));
     frame.render_widget(Clear, rect);
-    let block = panel(theme, "Command palette");
+    let title = if matches.is_empty() {
+        "Command palette".to_string()
+    } else {
+        format!("Command palette ({}/{})", p.selected + 1, matches.len())
+    };
+    let block = panel(theme, &title);
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let [input, list] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(inner);
@@ -49,16 +54,53 @@ pub fn palette(frame: &mut Frame, area: Rect, app: &App, p: &PaletteState) {
         input,
     );
     frame.set_cursor_position((input.x + 3 + cursor as u16, input.y));
-    for (i, (name, _)) in matches.iter().take(list.height as usize).enumerate() {
-        let row = Rect::new(list.x, list.y + i as u16, list.width, 1);
+    let visible = list.height as usize;
+    let start = if p.selected >= visible && visible > 0 {
+        p.selected + 1 - visible
+    } else {
+        0
+    };
+    let max_text = list.width.saturating_sub(3) as usize;
+    for (row_idx, (i, (name, _))) in matches.iter().enumerate().skip(start).take(visible).enumerate() {
+        let row = Rect::new(list.x, list.y + row_idx as u16, list.width, 1);
         let style = if i == p.selected { theme.selected() } else { Style::new() };
-        frame.render_widget(Paragraph::new(format!("  {name}")).style(style), row);
+        let label = crate::fmt::ellipsize(name, max_text);
+        frame.render_widget(Paragraph::new(format!("  {label}")).style(style), row);
     }
     if matches.is_empty() {
         frame.render_widget(Paragraph::new(Line::styled("  no matching command", theme.muted())), list);
     }
 }
 // ANCHOR_END: palette
+
+pub fn theme_picker(frame: &mut Frame, area: Rect, app: &App, tp: &ThemePickerState) {
+    let theme = &app.theme;
+    let rect = centered(area, 48.min(area.width), 16.min(area.height));
+    frame.render_widget(Clear, rect);
+    let title = format!("Theme ({}/{})", tp.selected + 1, tp.themes.len().max(1));
+    let block = panel(theme, &title);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let [list, help] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
+    let visible = list.height as usize;
+    let start = if tp.selected >= visible && visible > 0 {
+        tp.selected + 1 - visible
+    } else {
+        0
+    };
+    let max_text = list.width.saturating_sub(4) as usize;
+    for (row_idx, (i, name)) in tp.themes.iter().enumerate().skip(start).take(visible).enumerate() {
+        let row = Rect::new(list.x, list.y + row_idx as u16, list.width, 1);
+        let style = if i == tp.selected { theme.selected() } else { Style::new() };
+        let marker = if name.eq_ignore_ascii_case(&tp.original_name) { "●" } else { " " };
+        let label = crate::fmt::ellipsize(name, max_text);
+        frame.render_widget(Paragraph::new(format!(" {marker} {label}")).style(style), row);
+    }
+    frame.render_widget(
+        Paragraph::new(Line::styled(" ↑↓ preview · Enter save · Esc cancel", theme.muted())),
+        help,
+    );
+}
 
 pub fn quick_add(frame: &mut Frame, area: Rect, app: &App, input: &crate::widgets::input::InputState) {
     let theme = &app.theme;

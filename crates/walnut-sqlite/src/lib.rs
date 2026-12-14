@@ -247,6 +247,14 @@ fn opt_i64<T>(id: Option<T>, get: impl Fn(T) -> i64) -> Option<i64> {
 // ---- the Repository implementation -----------------------------------------------------------
 
 impl Repository for SqliteRepo {
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        Some(self)
+    }
+
     fn accounts(&self) -> RepoResult<Vec<Account>> {
         let mut stmt = self
             .conn

@@ -52,6 +52,14 @@ impl TxFilter {
 
 // ANCHOR: trait
 pub trait Repository {
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
+
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        None
+    }
+
     fn accounts(&self) -> RepoResult<Vec<Account>>;
     fn add_account(&mut self, new: NewAccount) -> RepoResult<Account>;
     fn update_account(&mut self, account: &Account) -> RepoResult<()>;

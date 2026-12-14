@@ -27,14 +27,14 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 ## 3. TUI Command Palette & Theme UX
 
-- [ ] Expand `Command` and `palette_matches` in `crates/walnut-tui/src/app.rs` (and `keymap.rs` where needed) with additional actions:
-  - [ ] **Export** (CSV / JSON)
-  - [ ] **Import** (CSV / JSON via file picker)
-  - [ ] **Update** (refresh exchange rates / check for updates)
-  - [ ] **Backup / Restore Backup / DB integrity** & other common maintenance/navigation shortcuts
-- [ ] Add **Live Theme Preview** in the Command Palette / Settings theme picker (previewing colors while navigating, reverting on `Esc`, saving on `Enter`).
-- [ ] Ensure palette actions give clear status/toast feedback and handle errors gracefully.
-- [ ] Add tests for fuzzy matching and executing the new palette commands.
+- [x] Expand `Command` and `palette_matches` in `crates/walnut-tui/src/app.rs` (and `keymap.rs` where needed) with additional actions:
+  - [x] **Export** (CSV / JSON)
+  - [x] **Import** (CSV / JSON / Cashew `.db` via file picker)
+  - [x] **Update** (refresh exchange rates / check for updates)
+  - [x] **Backup / Restore Backup / DB integrity** & other common maintenance/navigation/view shortcuts (privacy, archived, sort, mark paid, yank, editor, clear filters)
+- [x] Add **Live Theme Preview** in the Command Palette / Settings theme picker (previewing colors while navigating, reverting on `Esc`, saving on `Enter`).
+- [x] Ensure palette & theme picker overlays are scrollable, overflow-safe, give clear status/toast feedback, and handle errors gracefully.
+- [x] Add tests for fuzzy matching, scrolling, live theme preview, and executing the new palette commands.
 
 ## 4. Archive Support & Data Safety (`walnut-core`, `walnut-sqlite`, `walnut-tui`)
 

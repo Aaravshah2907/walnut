@@ -64,18 +64,22 @@ fn main() -> Result<()> {
 
     // Resolve storage backend
     let mut sqlite_storage: Option<SqliteRepo> = None;
+    let mut resolved_db_path: Option<PathBuf> = None;
     let mut repo: Box<dyn Repository> = if let Some(diesel_opt) = cli.diesel {
         let db_path = diesel_opt.unwrap_or_else(|| PathBuf::from("walnut.db"));
+        resolved_db_path = Some(db_path.clone());
         let mut diesel_repo = DieselRepo::open(&db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
         if initialize { initialize_repo(&mut diesel_repo, is_clean, base_cur)?; }
         Box::new(diesel_repo)
     } else if let Some(ref db_path) = cli.db {
+        resolved_db_path = Some(db_path.clone());
         let mut sqlite_repo = SqliteRepo::open(db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
         if initialize { initialize_repo(&mut sqlite_repo, is_clean, base_cur)?; }
         sqlite_storage = Some(SqliteRepo::open(db_path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?);
         Box::new(sqlite_repo)
     } else if let Some(ref db_path) = cfg.general.database_path {
         let path = Path::new(db_path);
+        resolved_db_path = Some(path.to_path_buf());
         let mut sqlite_repo = SqliteRepo::open(path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
         if initialize { initialize_repo(&mut sqlite_repo, is_clean, base_cur)?; }
         sqlite_storage = Some(SqliteRepo::open(path).map_err(|e| color_eyre::eyre::eyre!("{e}"))?);
@@ -84,6 +88,7 @@ fn main() -> Result<()> {
         // If walnut.db exists in current directory or user is running CLI maintenance, use walnut.db
         let default_db = PathBuf::from("walnut.db");
         if default_db.exists() || matches!(cli.command, Some(Commands::Doctor(_)) | Some(Commands::Vacuum)) {
+            resolved_db_path = Some(default_db.clone());
             let mut sqlite_repo = SqliteRepo::open(&default_db).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
             if initialize { initialize_repo(&mut sqlite_repo, is_clean, base_cur)?; }
             sqlite_storage = Some(SqliteRepo::open(&default_db).map_err(|e| color_eyre::eyre::eyre!("{e}"))?);
@@ -112,6 +117,7 @@ fn main() -> Result<()> {
     let mut app = App::new(repo, demo_today(), keymap).map_err(|e| color_eyre::eyre::eyre!("{e}"))?;
     app.theme = cfg.resolve_theme();
     app.config = cfg.clone();
+    app.db_path = resolved_db_path;
 
     run_app(app)
 }

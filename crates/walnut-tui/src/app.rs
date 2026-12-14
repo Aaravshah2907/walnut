@@ -156,6 +156,15 @@ pub enum Overlay {
     CategoryPicker(CategoryPicker),
     FilePicker(crate::widgets::file_picker::FilePickerState, FilePickerAction),
     QuickAdd(InputState),
+    ThemePicker(ThemePickerState),
+}
+
+pub struct ThemePickerState {
+    pub themes: Vec<String>,
+    pub selected: usize,
+    pub original_theme: Theme,
+    pub original_name: String,
+    pub original_config_theme: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,6 +173,8 @@ pub enum FilePickerAction {
     ImportJson,
     ExportCsv,
     ExportJson,
+    ImportCashew,
+    RestoreBackup,
 }
 
 pub struct PaletteState {
@@ -212,6 +223,12 @@ pub enum Command {
     BrowseImportJson,
     BrowseExportCsv,
     BrowseExportJson,
+    BrowseImportCashew,
+    BrowseRestoreBackup,
+    BackupDb,
+    CheckIntegrity,
+    CheckUpdates,
+    SwitchTheme,
     AddAccount,
     EditAccount(AccountId),
     AddCategory,
@@ -270,6 +287,7 @@ impl AccountSort {
 
 pub struct App {
     pub repo: Box<dyn Repository>,
+    pub db_path: Option<std::path::PathBuf>,
     pub data: Dataset,
     pub config: crate::config::AppConfig,
     pub rules: TitleRules,
@@ -326,6 +344,7 @@ impl App {
         let theme = Theme::from_env_or(&data.settings.theme);
         let mut app = App {
             repo,
+            db_path: None,
             rules: TitleRules::default(),
             theme,
             keymap,
@@ -613,6 +632,7 @@ impl App {
             Overlay::CategoryPicker(_) => return self.picker_key(key),
             Overlay::FilePicker(..) => return self.file_picker_key(key),
             Overlay::QuickAdd(_) => return self.quick_add_key(key),
+            Overlay::ThemePicker(_) => return self.theme_picker_key(key),
             Overlay::Help => {
                 self.overlay = Overlay::None;
                 return;
@@ -2058,13 +2078,26 @@ impl App {
         for g in &self.data.goals {
             all.push((format!("Edit goal: {}", g.name), Command::EditGoal(g.id)));
         }
-        let rest: [(&str, Command); 10] = [
+        let rest: [(&str, Command); 23] = [
             ("Import CSV (browse files...)", Command::BrowseImportCsv),
             ("Import JSON (browse files...)", Command::BrowseImportJson),
+            ("Import Cashew backup (.db)...", Command::BrowseImportCashew),
             ("Export CSV (browse folder...)", Command::BrowseExportCsv),
             ("Export JSON (browse folder...)", Command::BrowseExportJson),
+            ("Backup database now", Command::BackupDb),
+            ("Restore database from backup...", Command::BrowseRestoreBackup),
+            ("Check database integrity", Command::CheckIntegrity),
+            ("Check for updates", Command::CheckUpdates),
+            ("Switch theme (live preview)", Command::SwitchTheme),
             ("Cycle theme", Command::Do(Action::CycleTheme)),
             ("Cycle icon style", Command::Do(Action::ToggleIcons)),
+            ("Toggle privacy mode (mask amounts)", Command::Do(Action::TogglePrivacy)),
+            ("Toggle archived items", Command::Do(Action::ToggleArchived)),
+            ("Cycle sort order", Command::Do(Action::CycleSort)),
+            ("Mark upcoming item as paid", Command::Do(Action::MarkPaid)),
+            ("Copy / yank transaction details", Command::Do(Action::Yank)),
+            ("Open external $EDITOR for note", Command::Do(Action::OpenEditor)),
+            ("Clear filters & marks", Command::Do(Action::ClearMarks)),
             ("Refresh exchange rates", Command::Do(Action::RefreshRates)),
             ("Undo last change", Command::Do(Action::Undo)),
             ("Show help", Command::Do(Action::Help)),
@@ -2156,6 +2189,26 @@ impl App {
                             );
                             self.overlay = Overlay::FilePicker(fp, FilePickerAction::ExportJson);
                         }
+                        Command::BrowseImportCashew => {
+                            let fp = crate::widgets::file_picker::FilePickerState::new(
+                                None,
+                                vec!["db".into(), "sqlite".into(), "sqlite3".into()],
+                                crate::widgets::file_picker::FilePickerMode::Open,
+                            );
+                            self.overlay = Overlay::FilePicker(fp, FilePickerAction::ImportCashew);
+                        }
+                        Command::BrowseRestoreBackup => {
+                            let fp = crate::widgets::file_picker::FilePickerState::new(
+                                None,
+                                vec!["db".into(), "sqlite".into(), "bak".into()],
+                                crate::widgets::file_picker::FilePickerMode::Open,
+                            );
+                            self.overlay = Overlay::FilePicker(fp, FilePickerAction::RestoreBackup);
+                        }
+                        Command::BackupDb => self.backup_database(),
+                        Command::CheckIntegrity => self.check_db_integrity(),
+                        Command::CheckUpdates => self.check_for_updates(),
+                        Command::SwitchTheme => self.open_theme_picker(),
                         Command::AddAccount => {
                             let form = crate::form::AccountForm::new_create(self.data.settings.base_currency);
                             self.overlay = Overlay::AccountForm(Box::new(form));
@@ -2210,6 +2263,8 @@ impl App {
             }
             KeyCode::Down | KeyCode::Tab => p.selected = (p.selected + 1).min(matches.len().saturating_sub(1)),
             KeyCode::Up | KeyCode::BackTab => p.selected = p.selected.saturating_sub(1),
+            KeyCode::PageDown => p.selected = (p.selected + 10).min(matches.len().saturating_sub(1)),
+            KeyCode::PageUp => p.selected = p.selected.saturating_sub(10),
             KeyCode::Backspace => {
                 p.query.backspace();
                 p.selected = 0;
@@ -2339,6 +2394,170 @@ impl App {
                     Err(e) => self.error(format!("Export error: {e}")),
                 }
             }
+            FilePickerAction::ImportCashew => {
+                let Some(sqlite) = self
+                    .repo
+                    .as_any_mut()
+                    .and_then(|a| a.downcast_mut::<walnut_sqlite::SqliteRepo>())
+                else {
+                    return self.error("Cashew import requires a SQLite-backed database");
+                };
+                match walnut_sqlite::cashew::import_cashew_atomic(sqlite, &path) {
+                    Ok(s) => {
+                        self.reload();
+                        self.toast(format!(
+                            "Cashew imported: {} acct(s), {} cat(s), {} tx(s)",
+                            s.accounts_added, s.categories_added, s.transactions_added
+                        ));
+                    }
+                    Err(e) => self.error(format!("Cashew import error: {e}")),
+                }
+            }
+            FilePickerAction::RestoreBackup => {
+                let Some(dest) = self.db_path.clone() else {
+                    return self.error("Restore requires a file-backed SQLite database");
+                };
+                let safety_bak = dest.with_extension("db.pre-restore.bak");
+                if dest.exists()
+                    && let Err(e) = std::fs::copy(&dest, &safety_bak)
+                {
+                    return self.error(format!("Could not create safety backup: {e}"));
+                }
+                if let Err(e) = std::fs::copy(&path, &dest) {
+                    return self.error(format!("Restore copy failed: {e}"));
+                }
+                match walnut_sqlite::SqliteRepo::open(&dest) {
+                    Ok(new_repo) => {
+                        self.repo = Box::new(new_repo);
+                        self.reload();
+                        self.toast(format!("Restored database from {}", path.display()));
+                    }
+                    Err(e) => self.error(format!("Re-open restored DB failed: {e}")),
+                }
+            }
+        }
+    }
+
+    pub fn open_theme_picker(&mut self) {
+        let themes = Theme::all_theme_names();
+        let current = self.theme.name.clone();
+        let selected = themes
+            .iter()
+            .position(|t| t.eq_ignore_ascii_case(&current))
+            .unwrap_or(0);
+        self.overlay = Overlay::ThemePicker(ThemePickerState {
+            themes,
+            selected,
+            original_theme: self.theme.clone(),
+            original_name: current,
+            original_config_theme: self.config.general.theme.clone(),
+        });
+    }
+
+    fn theme_picker_key(&mut self, key: KeyEvent) {
+        let Overlay::ThemePicker(mut tp) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
+        let len = tp.themes.len();
+        match key.code {
+            KeyCode::Esc => {
+                self.theme = tp.original_theme;
+                self.config.general.theme = tp.original_config_theme;
+                return;
+            }
+            KeyCode::Enter => {
+                if let Some(name) = tp.themes.get(tp.selected).cloned() {
+                    self.theme = Theme::load(&name);
+                    self.config.general.theme = Some(name.clone());
+                    let _ = self.config.save(None);
+                    self.toast(format!("Theme: {name}"));
+                }
+                return;
+            }
+            KeyCode::Down | KeyCode::Char('j') if len > 0 => {
+                tp.selected = (tp.selected + 1) % len;
+                self.theme = Theme::load(&tp.themes[tp.selected]);
+            }
+            KeyCode::Up | KeyCode::Char('k') if len > 0 => {
+                tp.selected = (tp.selected + len - 1) % len;
+                self.theme = Theme::load(&tp.themes[tp.selected]);
+            }
+            KeyCode::PageDown if len > 0 => {
+                tp.selected = (tp.selected + 8).min(len - 1);
+                self.theme = Theme::load(&tp.themes[tp.selected]);
+            }
+            KeyCode::PageUp if len > 0 => {
+                tp.selected = tp.selected.saturating_sub(8);
+                self.theme = Theme::load(&tp.themes[tp.selected]);
+            }
+            _ => {}
+        }
+        self.overlay = Overlay::ThemePicker(tp);
+    }
+
+    fn backup_database(&mut self) {
+        let Some(sqlite) = self
+            .repo
+            .as_any()
+            .and_then(|a| a.downcast_ref::<walnut_sqlite::SqliteRepo>())
+        else {
+            return self.error("Backup requires a SQLite-backed database");
+        };
+        let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
+        let dir = self
+            .db_path
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map(|p| p.join("backups"))
+            .unwrap_or_else(|| std::path::PathBuf::from("backups"));
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return self.error(format!("Backup dir error: {e}"));
+        }
+        let dest = dir.join(format!("walnut-{stamp}.db"));
+        match sqlite.backup_to(&dest) {
+            Ok(()) => self.toast(format!("Backup saved: {}", dest.display())),
+            Err(e) => self.error(format!("Backup failed: {e}")),
+        }
+    }
+
+    fn check_db_integrity(&mut self) {
+        let Some(sqlite) = self
+            .repo
+            .as_any()
+            .and_then(|a| a.downcast_ref::<walnut_sqlite::SqliteRepo>())
+        else {
+            return self.error("Integrity check requires a SQLite-backed database");
+        };
+        match sqlite.integrity_ok() {
+            Ok(true) => self.toast("Database integrity OK"),
+            Ok(false) => self.error("Database integrity check reported issues"),
+            Err(e) => self.error(format!("Integrity check failed: {e}")),
+        }
+    }
+
+    fn check_for_updates(&mut self) {
+        let current = env!("CARGO_PKG_VERSION");
+        let out = std::process::Command::new("curl")
+            .args([
+                "-fsSL",
+                "--max-time",
+                "3",
+                "https://api.github.com/repos/Aaravshah2907/walnut/releases/latest",
+            ])
+            .output();
+        match out {
+            Ok(res) if res.status.success() => {
+                let body = String::from_utf8_lossy(&res.stdout);
+                let latest = body
+                    .split("\"tag_name\"")
+                    .nth(1)
+                    .and_then(|s| s.split('"').nth(1))
+                    .map(|t| t.trim_start_matches('v'));
+                match latest {
+                    Some(tag) if tag == current => self.toast(format!("Walnut is up to date (v{current})")),
+                    Some(tag) => self.toast(format!("Update available: v{tag} (current v{current}) — run: brew upgrade walnut")),
+                    None => self.toast(format!("Walnut v{current} (could not parse latest release)")),
+                }
+            }
+            _ => self.toast(format!("Walnut v{current} (offline or GitHub unreachable)")),
         }
     }
 

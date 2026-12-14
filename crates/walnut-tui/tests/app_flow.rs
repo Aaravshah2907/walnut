@@ -1521,6 +1521,82 @@ fn category_form_auto_suggests_and_filters_nerd_icons_live() {
     assert_eq!(saved.icon.nerd, '\u{f1b9}');
 }
 
+#[test]
+fn palette_scrolls_and_live_theme_picker_previews_and_reverts() {
+    let mut app = app();
+    let original_name = app.theme.name.clone();
+
+    // Open palette and scroll down past the 12-row window
+    app.on_msg(press(KeyCode::Char(':')));
+    for _ in 0..18 {
+        app.on_msg(press(KeyCode::Down));
+    }
+    let Overlay::Palette(p) = &app.overlay else { panic!("expected Palette") };
+    assert_eq!(p.selected, 18);
+    let matches = app.palette_matches("");
+    let rendered = screen(&mut app);
+    assert!(rendered.contains(&format!("(19/{})", matches.len())));
+
+    // Filter to Switch theme (live preview) and open it
+    type_text(&mut app, "switch theme");
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::ThemePicker(_)));
+
+    // Move down -> theme changes live; Esc -> reverts to original
+    app.on_msg(press(KeyCode::Down));
+    let Overlay::ThemePicker(tp) = &app.overlay else { panic!("expected ThemePicker") };
+    let previewed = tp.themes[tp.selected].clone();
+    assert_ne!(app.theme.name, original_name);
+    let _ = screen(&mut app);
+
+    app.on_msg(press(KeyCode::Esc));
+    assert!(matches!(app.overlay, Overlay::None));
+    assert_eq!(app.theme.name, original_name);
+
+    // Reopen, move down, and Enter -> saves selection
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, "switch theme");
+    app.on_msg(press(KeyCode::Enter));
+    app.on_msg(press(KeyCode::Down));
+    app.on_msg(press(KeyCode::Enter));
+    assert_eq!(app.config.general.theme.as_deref(), Some(previewed.as_str()));
+}
+
+#[test]
+fn palette_backup_and_integrity_work_with_sqlite_repo() {
+    let dir = std::env::temp_dir().join(format!("walnut-palette-sqlite-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let db_path = dir.join("test.db");
+    let _ = std::fs::remove_file(&db_path);
+    let mut sqlite = walnut_sqlite::SqliteRepo::open(&db_path).unwrap();
+    populate(&mut sqlite, demo_today(), 7).unwrap();
+    let mut app = App::new_with_config(
+        Box::new(sqlite),
+        demo_today(),
+        Keymap::default(),
+        walnut_tui::config::AppConfig::default(),
+    )
+    .unwrap();
+    app.db_path = Some(db_path.clone());
+
+    // Check database integrity via palette
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, "check database integrity");
+    app.on_msg(press(KeyCode::Enter));
+    assert_eq!(app.toast.as_ref().map(|t| t.text.as_str()), Some("Database integrity OK"));
+
+    // Backup database via palette
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, "backup database");
+    app.on_msg(press(KeyCode::Enter));
+    let toast = app.toast.as_ref().map(|t| t.text.as_str()).unwrap_or("");
+    assert!(toast.starts_with("Backup saved:"), "unexpected toast: {toast}");
+    let backup_dir = dir.join("backups");
+    assert!(backup_dir.exists());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 
 
 

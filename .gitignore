@@ -3,12 +3,19 @@
 *.db
 *.db-wal
 *.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
 .DS_Store
-ANALYTICS_PLAN.md
 ANALYTICS_PLAN.md
 
 .codex-codebase-notes.md
 .releases/
-cashew-*.sql
 backups/
 *.bak
+*.backup
+cashew-*.sql
+*.tar.gz
+*.zip

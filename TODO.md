@@ -5,12 +5,14 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 ---
 
-## 1. TUI Transaction Form: Category, Subcategory & Kind Auto-Fill
+## 1. TUI Transaction Form: Category, Subcategory, Kind Auto-Fill & Quick-Add
 
 - [ ] Add **Subcategory** selection alongside **Category** in the transaction add/edit form (`crates/walnut-tui/src/form.rs`, `app.rs`, `ui/overlays.rs`).
 - [ ] Auto-fill the transaction **Kind** (Expense / Income / etc.) from the chosen category/subcategory instead of cycling it manually with Left/Right.
 - [ ] Disable or guard Left/Right cycling on the auto-filled Kind field so users don't accidentally overwrite the category-derived kind.
-- [ ] Add/update `walnut-tui` form tests covering category → subcategory selection and kind auto-fill on both create and edit.
+- [ ] Remember the last-used account per category (or overall) as a smart default when opening the New Transaction form.
+- [ ] Add an optional 1-line **Quick-Add** bar (e.g., `250 coffee @Cash #Food`) that pre-fills amount, note, account, and category.
+- [ ] Add/update `walnut-tui` form tests covering category → subcategory selection, kind auto-fill, smart defaults, and quick-add parsing on create and edit.
 
 ## 2. TUI Category & Account Forms: Live Nerd Font Icon Search / Auto-Suggest
 
@@ -19,29 +21,37 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 - [ ] Display matching glyph suggestions inline or in a compact popup, and auto-suggest a matching preset when typing the category name.
 - [ ] Add unit/app-flow tests for live filtering, selection, and fallback to manual icon entry.
 
-## 3. TUI Command Palette Expansion
+## 3. TUI Command Palette & Theme UX
 
 - [ ] Expand `Command` and `palette_matches` in `crates/walnut-tui/src/app.rs` (and `keymap.rs` where needed) with additional actions:
   - [ ] **Export** (CSV / JSON)
   - [ ] **Import** (CSV / JSON via file picker)
   - [ ] **Update** (refresh exchange rates / check for updates)
-  - [ ] **Backup / DB integrity** & other common maintenance/navigation shortcuts
+  - [ ] **Backup / Restore Backup / DB integrity** & other common maintenance/navigation shortcuts
+- [ ] Add **Live Theme Preview** in the Command Palette / Settings theme picker (previewing colors while navigating, reverting on `Esc`, saving on `Enter`).
 - [ ] Ensure palette actions give clear status/toast feedback and handle errors gracefully.
 - [ ] Add tests for fuzzy matching and executing the new palette commands.
 
-## 4. Archive Support for Goals, Budgets, Categories & Subcategories
+## 4. Archive Support & Data Safety (`walnut-core`, `walnut-sqlite`, `walnut-tui`)
 
-*(Follows the existing `Account::archived` pattern in `crates/walnut-core/src/model.rs`.)*
+*(Archiving follows the existing `Account::archived` pattern in `crates/walnut-core/src/model.rs`.)*
 
 - [ ] **Core (`crates/walnut-core`)**: Add `archived: bool` to `Goal`, `Budget`, and `Category` (covering both top-level categories and subcategories), plus repository methods/filters for archiving, unarchiving, and querying active vs. archived items.
 - [ ] **Storage (`crates/walnut-sqlite` / Diesel)**: Add schema migration(s) for `archived` columns and update queries/mappers.
+- [ ] **Auto-Backup**: Automatically copy `walnut.db` to a timestamped backup before running schema migrations or CSV/JSON imports.
 - [ ] **TUI (`crates/walnut-tui`)**: Add archive/unarchive actions and a toggle/filter to show or hide archived Goals, Budgets, Categories, and Subcategories.
 - [ ] **Safety & Pickers**: Hide archived items from new-transaction/budget/goal pickers by default while preserving historical names/icons on existing transactions and reports.
-- [ ] **Tests**: Cover migration, repository round-trips, picker exclusion, and TUI archive/unarchive flows.
+- [ ] **Tests**: Cover migration, auto-backup, repository round-trips, picker exclusion, and TUI archive/unarchive flows.
+
+## 5. TUI Power-User Workflows & Polish
+
+- [ ] **Bulk Selection & Batch Actions**: Support multi-select rows in Transactions (e.g., `Space` to toggle) to bulk-assign category/subcategory, bulk-mark cleared/reconciled, or bulk-delete with a single confirmation.
+- [ ] **Dashboard & Status Alerts**: Surface due/overdue recurring items and budgets ≥80% spent directly on the Dashboard or status line, with a one-key shortcut to materialize or inspect.
+- [ ] **Saved Filter Presets**: Add quick filter chips/keys in Transactions (`Uncategorized`, `This Month`, `Transfers`, `Pending/Scheduled`) alongside the existing FTS5 search.
 
 ---
 
-## 5. Local Web Runner & Build Verification (from [`STATUS.md`](STATUS.md))
+## 6. Local Web Runner & Build Verification (from [`STATUS.md`](STATUS.md))
 
 ### CLI Runner Lifecycle
 - [ ] A8 — Test API port already occupied: report the startup failure clearly and do not silently attach to the unrelated service.
@@ -70,7 +80,7 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 ---
 
-## 6. Browser Visual, Accessibility & Existing Workflow QA
+## 7. Browser Visual, Accessibility & Existing Workflow QA
 
 ### Existing Browser E2E & Cross-Browser Checks
 - [ ] F6 — Add browser interaction tests for transaction create/edit/delete, confirmation cancel/confirm, validation recovery, and pagination/filter state.
@@ -92,7 +102,7 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 ---
 
-## 7. Opt-In Local TUI Database Mode (Web)
+## 8. Opt-In Local TUI Database Mode (Web)
 
 ### Design & Implementation (`10`)
 - [ ] 10.1 — Define explicit mode selection: authenticated web mode remains the default; local-file mode requires a CLI flag or command option.
@@ -131,7 +141,7 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 ---
 
-## 8. Web Feature Parity & Acceptance Matrix
+## 9. Web Feature Parity & Acceptance Matrix
 
 ### Core Feature Endpoints & Pages (`5`)
 - [ ] 5.1 — Add budget API list/create/update/delete and progress summaries.
@@ -194,7 +204,7 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 ---
 
-## 9. Production Operations, Security & Hardening
+## 10. Production Operations, Security & Hardening
 
 ### Implementation (`6`)
 - [ ] 6.1 — Replace `LogMailer` for deployed environments with a real mail adapter; retain it only for local development.
@@ -216,7 +226,7 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 ---
 
-## 10. Optional Project Materials & Deferred TUI Snapshots
+## 11. Optional Project Materials & Deferred TUI Snapshots
 
 - [ ] 7.1 — Add the Rust notes and builder independently from runtime crates.
 - [ ] 7.2 — Keep the Leptos and SQLx examples in separate workspaces where native/WASM dependencies require it.

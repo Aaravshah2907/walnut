@@ -43,6 +43,7 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 - [ ] **Core (`crates/walnut-core`)**: Add `archived: bool` to `Goal`, `Budget`, and `Category` (covering both top-level categories and subcategories), plus repository methods/filters for archiving, unarchiving, and querying active vs. archived items.
 - [ ] **Storage (`crates/walnut-sqlite` / Diesel)**: Add auto-migrating schema migration(s) for `archived` columns on `walnut.db` and update queries/mappers.
 - [ ] **Cashew Import (`crates/walnut-sqlite/src/cashew.rs`)**: Update Cashew SQLite import to map archived/closed flags (and any new fields) consistently using `cashew-*.sql` as reference.
+- [ ] **CLI DB Update via Cashew (`crates/walnut-tui/src/cli.rs`, `cli_handler.rs`, `cashew.rs`)**: Add a CLI entry to update/sync an existing `walnut.db` from a Cashew SQLite backup (with `--dry-run` preview and auto-backup).
 - [ ] **Auto-Backup**: Automatically copy `walnut.db` to a timestamped backup before running schema migrations or CSV/JSON imports.
 - [ ] **TUI (`crates/walnut-tui`)**: Add archive/unarchive actions and a toggle/filter to show or hide archived Goals, Budgets, Categories, and Subcategories.
 - [ ] **Safety & Pickers**: Hide archived items from new-transaction/budget/goal pickers by default while preserving historical names/icons on existing transactions and reports.
@@ -57,11 +58,12 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 ## 6. Release & Homebrew Distribution
 
 - [x] **Pre-built Binary Formula (`Formula/walnut.rb`, `scripts/release.sh`)**: Distribute pre-built release tarballs (`bin.install "walnut"`) instead of building from source with `cargo` during `brew install`.
+- [ ] **Improve Install Command (`setup.sh`, `README.md`, `Formula/walnut.rb`)**: Streamline the install command/UX for fresh environments (pre-built binary install vs. source setup, clearer prompts, and cross-platform detection).
 - [ ] **Release Pipeline Verification**: Ensure every `scripts/release.sh` push syncs multi-arch pre-built binary URLs/SHA256s to the Homebrew tap (and consider adding `linux-arm64` if needed) so end users never reconstruct the executable.
 
 ---
 
-## 6. Local Web Runner & Build Verification (from [`STATUS.md`](STATUS.md))
+## 7. Local Web Runner & Build Verification (from [`STATUS.md`](STATUS.md))
 
 ### CLI Runner Lifecycle
 - [ ] A8 — Test API port already occupied: report the startup failure clearly and do not silently attach to the unrelated service.
@@ -90,7 +92,7 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 ---
 
-## 7. Browser Visual, Accessibility & Existing Workflow QA
+## 8. Browser Visual, Accessibility & Existing Workflow QA
 
 ### Existing Browser E2E & Cross-Browser Checks
 - [ ] F6 — Add browser interaction tests for transaction create/edit/delete, confirmation cancel/confirm, validation recovery, and pagination/filter state.
@@ -112,7 +114,7 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 ---
 
-## 8. Opt-In Local TUI Database Mode (Web)
+## 9. Opt-In Local TUI Database Mode (Web)
 
 ### Design & Implementation (`10`)
 - [ ] 10.1 — Define explicit mode selection: authenticated web mode remains the default; local-file mode requires a CLI flag or command option.
@@ -151,7 +153,7 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 ---
 
-## 9. Web Feature Parity & Acceptance Matrix
+## 10. Web Feature Parity & Acceptance Matrix
 
 ### Core Feature Endpoints & Pages (`5`)
 - [ ] 5.1 — Add budget API list/create/update/delete and progress summaries.
@@ -214,7 +216,7 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 ---
 
-## 10. Production Operations, Security & Hardening
+## 11. Production Operations, Security & Hardening
 
 ### Implementation (`6`)
 - [ ] 6.1 — Replace `LogMailer` for deployed environments with a real mail adapter; retain it only for local development.
@@ -236,7 +238,7 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 ---
 
-## 11. Optional Project Materials & Deferred TUI Snapshots
+## 12. Optional Project Materials & Deferred TUI Snapshots
 
 - [ ] 7.1 — Add the Rust notes and builder independently from runtime crates.
 - [ ] 7.2 — Keep the Leptos and SQLx examples in separate workspaces where native/WASM dependencies require it.

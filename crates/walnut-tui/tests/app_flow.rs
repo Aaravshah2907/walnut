@@ -1462,6 +1462,34 @@ fn form_recurrence_end_installments_and_validation() {
     assert!(form.parse_recurrence_end(start).is_err());
 }
 
+#[test]
+fn quick_add_bar_prefills_transaction_form_and_autofills_kind() {
+    let mut app = app();
+    let acc1 = app.data.accounts.get(1).expect("second starter account").clone();
+    let consulting = app.repo.add_category(walnut_core::model::NewCategory {
+        name: "Consulting".into(),
+        icon: walnut_core::model::Icon::new("💰", '$', '$'),
+        color: walnut_core::model::Rgb(50, 180, 100),
+        flow: walnut_core::model::Flow::Income,
+        parent: None,
+    }).unwrap();
+    app.data = walnut_tui::data::Dataset::load(app.repo.as_ref(), app.data.today).unwrap();
+
+    // Press Shift+A to open Quick-Add bar
+    app.on_msg(press(KeyCode::Char('A')));
+    assert!(matches!(app.overlay, Overlay::QuickAdd(_)));
+    let acc_tok = acc1.name.split_whitespace().next().unwrap();
+    type_text(&mut app, &format!("1500 bonus @{acc_tok} #Consulting"));
+    app.on_msg(press(KeyCode::Enter));
+
+    let Overlay::Form(form) = &app.overlay else { panic!("expected Form opened from QuickAdd") };
+    assert_eq!(form.amount.value(), "1500");
+    assert_eq!(form.title.value(), "bonus");
+    assert_eq!(form.category, Some(consulting.id));
+    assert_eq!(form.kind, walnut_tui::form::FormKind::Income);
+    assert_eq!(form.selected_account(&app.data).map(|a| a.id), Some(acc1.id));
+}
+
 
 
 

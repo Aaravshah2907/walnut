@@ -155,6 +155,7 @@ pub enum Overlay {
     GoalForm(Box<crate::form::GoalForm>),
     CategoryPicker(CategoryPicker),
     FilePicker(crate::widgets::file_picker::FilePickerState, FilePickerAction),
+    QuickAdd(InputState),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -611,6 +612,7 @@ impl App {
             Overlay::Confirm(_) => return self.confirm_key(key),
             Overlay::CategoryPicker(_) => return self.picker_key(key),
             Overlay::FilePicker(..) => return self.file_picker_key(key),
+            Overlay::QuickAdd(_) => return self.quick_add_key(key),
             Overlay::Help => {
                 self.overlay = Overlay::None;
                 return;
@@ -672,6 +674,9 @@ impl App {
             }
             Action::NewTransfer => {
                 self.overlay = Overlay::Form(Box::new(Form::new_transfer(&self.data)));
+            }
+            Action::QuickAdd => {
+                self.overlay = Overlay::QuickAdd(InputState::default());
             }
             Action::Edit | Action::Confirm => self.activate(),
             Action::Delete => self.ask_delete(),
@@ -1335,6 +1340,7 @@ impl App {
             form.category_auto = form.category.is_some();
             if form.category_auto {
                 form.sync_kind_from_category(&self.data);
+                form.apply_smart_account(&self.data);
             }
         }
         form.errors.0.retain(|e| e.field != field.key());
@@ -1997,8 +2003,9 @@ impl App {
             .enumerate()
             .map(|(i, t)| (format!("Go to {}", t.title()), Command::Do(Action::GotoTab(i))))
             .collect();
-        let others: [(&str, Command); 14] = [
+        let others: [(&str, Command); 15] = [
             ("Add transaction", Command::Do(Action::Add)),
+            ("Quick add transaction", Command::Do(Action::QuickAdd)),
             ("Transfer between accounts", Command::Do(Action::NewTransfer)),
             ("Toggle cashflow forecast / net-worth curve", Command::Do(Action::CycleFilter)),
             ("Filter: Recurring schedules", Command::Filter(FlowFilter::Recurring)),
@@ -2040,6 +2047,41 @@ impl App {
         ];
         all.extend(rest.into_iter().map(|(n, c)| (n.to_string(), c)));
         fuzzy::rank(query, &all, |(name, _)| name.clone()).into_iter().cloned().collect()
+    }
+
+    fn quick_add_key(&mut self, key: KeyEvent) {
+        let Overlay::QuickAdd(mut input) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Esc => return,
+            KeyCode::Enter => {
+                let text = input.value().trim().to_string();
+                let def_acc = self.config.general.default_account.as_deref();
+                let def_cat = self.config.general.default_category.as_deref();
+                let def_flow = self.config.general.default_flow.as_deref();
+                let mut form = Form::from_quick_add(&text, &self.data, def_acc, def_cat, def_flow);
+                if form.category.is_none() && !form.title.value().is_empty()
+                    && let Some(cat) = self.rules.suggest(form.title.value())
+                {
+                    form.category = Some(cat);
+                    form.category_auto = true;
+                    form.sync_kind_from_category(&self.data);
+                    form.apply_smart_account(&self.data);
+                }
+                self.overlay = Overlay::Form(Box::new(form));
+                return;
+            }
+            KeyCode::Char('w') if ctrl => input.delete_word_back(),
+            KeyCode::Backspace => input.backspace(),
+            KeyCode::Delete => input.delete(),
+            KeyCode::Left => input.left(),
+            KeyCode::Right => input.right(),
+            KeyCode::Home => input.home(),
+            KeyCode::End => input.end(),
+            KeyCode::Char(c) if !ctrl && !c.is_control() => input.insert(c),
+            _ => {}
+        }
+        self.overlay = Overlay::QuickAdd(input);
     }
 
     fn palette_key(&mut self, key: KeyEvent) {

@@ -100,6 +100,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Overlay::BudgetForm(form) => crate::ui::overlays::budget_form(frame, area, app, form),
         Overlay::GoalForm(form) => crate::ui::overlays::goal_form(frame, area, app, form),
         Overlay::FilePicker(fp, _) => overlays::file_picker(frame, area, app, fp),
+        Overlay::QuickAdd(input) => overlays::quick_add(frame, area, app, input),
     }
 }
 // ANCHOR_END: draw

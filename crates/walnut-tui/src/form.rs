@@ -164,6 +164,8 @@ pub struct Form {
     pub kind: FormKind,
     pub expense: bool,
     pub account: usize,
+    /// true once the user (or explicit settings) chose an account so category changes won't override it
+    pub account_touched: bool,
     pub transfer_account: usize,
     pub transfer_fee: InputState,
     pub transfer_fee_category: usize,
@@ -184,6 +186,41 @@ pub fn open_accounts(data: &Dataset) -> Vec<&Account> {
     data.accounts.iter().filter(|a| !a.archived).collect()
 }
 
+/// Find the most recently used open account for `category` (or overall if `category` is None / unused).
+pub fn smart_default_account_idx(data: &Dataset, category: Option<CategoryId>) -> Option<usize> {
+    let accounts = open_accounts(data);
+    if accounts.is_empty() {
+        return None;
+    }
+    let idx_for_id = |aid| accounts.iter().position(|a| a.id == aid);
+
+    if let Some(cid) = category {
+        if let Some(idx) = data
+            .transactions
+            .iter()
+            .filter(|t| t.category == Some(cid))
+            .find_map(|t| idx_for_id(t.account))
+        {
+            return Some(idx);
+        }
+        // If `cid` is a subcategory with no history, fall back to its parent category's history.
+        if let Some(parent_id) = data.category(Some(cid)).and_then(|c| c.parent)
+            && let Some(idx) = data
+                .transactions
+                .iter()
+                .filter(|t| {
+                    t.category == Some(parent_id)
+                        || data.category(t.category).is_some_and(|c| c.parent == Some(parent_id))
+                })
+                .find_map(|t| idx_for_id(t.account))
+        {
+            return Some(idx);
+        }
+    }
+
+    data.transactions.iter().find_map(|t| idx_for_id(t.account))
+}
+
 impl Form {
     pub fn new(data: &Dataset) -> Form {
         Form::with_defaults(data, None, None, None)
@@ -202,9 +239,9 @@ impl Form {
         default_flow: Option<&str>,
     ) -> Form {
         let accounts = open_accounts(data);
-        let account_idx = default_account.and_then(|name| {
+        let explicit_account = default_account.and_then(|name| {
             accounts.iter().position(|a| a.name.eq_ignore_ascii_case(name) || a.id.0.to_string() == name)
-        }).unwrap_or(0);
+        });
 
         let kind = match default_flow {
             Some(f) if f.eq_ignore_ascii_case("income") => FormKind::Income,
@@ -222,6 +259,10 @@ impl Form {
             }
         });
 
+        let account_idx = explicit_account
+            .or_else(|| smart_default_account_idx(data, cat_id))
+            .unwrap_or(0);
+
         let transfer_idx = if accounts.len() > 1 { if account_idx == 0 { 1 } else { 0 } } else { 0 };
         let title_text = if kind == FormKind::Transfer && !accounts.is_empty() {
             format!("Transfer to {}", accounts[transfer_idx].name)
@@ -235,6 +276,7 @@ impl Form {
             kind,
             expense: kind != FormKind::Income,
             account: account_idx,
+            account_touched: explicit_account.is_some(),
             transfer_account: transfer_idx,
             transfer_fee: InputState::default(),
             transfer_fee_category: data.categories.iter().position(|c| c.flow == walnut_core::model::Flow::Expense).unwrap_or(0),
@@ -281,6 +323,7 @@ impl Form {
             kind,
             expense: tx.amount.is_negative(),
             account: acc_idx,
+            account_touched: true,
             transfer_account: transfer_idx,
             transfer_fee: InputState::default(),
             transfer_fee_category: data.categories.iter().position(|c| c.flow == walnut_core::model::Flow::Expense).unwrap_or(0),
@@ -377,6 +420,7 @@ impl Form {
         let n = open_accounts(data).len() as i32;
         if n > 0 {
             self.account = (self.account as i32 + delta).rem_euclid(n) as usize;
+            self.account_touched = true;
             if self.is_transfer(data) && n > 1 && self.transfer_account == self.account {
                 self.transfer_account = (self.transfer_account + 1) % n as usize;
             }
@@ -554,6 +598,16 @@ impl Form {
         self.category = ids[(at + delta).rem_euclid(ids.len() as i32) as usize];
         self.category_auto = false;
         self.sync_kind_from_category(data);
+        self.apply_smart_account(data);
+    }
+
+    /// Update `account` to the last-used account for the current category if not manually overridden.
+    pub fn apply_smart_account(&mut self, data: &Dataset) {
+        if !self.account_touched
+            && let Some(idx) = smart_default_account_idx(data, self.category)
+        {
+            self.account = idx;
+        }
     }
 
     /// Step through subcategories of the selected parent category (parent-only, then each child) with ←/→.
@@ -570,6 +624,7 @@ impl Form {
         self.category = Some(ids[(at + delta).rem_euclid(ids.len() as i32) as usize]);
         self.category_auto = false;
         self.sync_kind_from_category(data);
+        self.apply_smart_account(data);
     }
 
     pub fn to_input(&self, data: &Dataset) -> TransactionInput {
@@ -583,6 +638,113 @@ impl Form {
             expense: self.expense,
             rate: self.rate.value().to_string(),
         }
+    }
+
+    /// Build a pre-filled transaction form from a 1-line quick-add string (e.g. `250 coffee @Cash #Food`).
+    pub fn from_quick_add(
+        input: &str,
+        data: &Dataset,
+        default_account: Option<&str>,
+        default_category: Option<&str>,
+        default_flow: Option<&str>,
+    ) -> Form {
+        let draft = parse_quick_add(input);
+        let mut form = Form::with_defaults(data, default_account, default_category, default_flow);
+
+        if let Some(amt) = &draft.amount {
+            form.amount = InputState::new(amt);
+            if draft.positive {
+                form.kind = FormKind::Income;
+                form.expense = false;
+            }
+        }
+        if !draft.title.is_empty() {
+            form.title = InputState::new(&draft.title);
+        }
+        if let Some(cat_query) = &draft.category {
+            let q = cat_query.to_lowercase();
+            let matched = data
+                .categories
+                .iter()
+                .find(|c| c.name.eq_ignore_ascii_case(cat_query))
+                .or_else(|| data.categories.iter().find(|c| c.name.to_lowercase().starts_with(&q)))
+                .or_else(|| data.categories.iter().find(|c| c.name.to_lowercase().contains(&q)));
+            if let Some(cat) = matched {
+                form.category = Some(cat.id);
+                form.category_auto = false;
+                form.sync_kind_from_category(data);
+                form.apply_smart_account(data);
+            }
+        }
+        if let Some(acc_query) = &draft.account {
+            let q = acc_query.to_lowercase();
+            let accounts = open_accounts(data);
+            let matched = accounts
+                .iter()
+                .position(|a| a.name.eq_ignore_ascii_case(acc_query))
+                .or_else(|| accounts.iter().position(|a| a.name.to_lowercase().starts_with(&q)))
+                .or_else(|| accounts.iter().position(|a| a.name.to_lowercase().contains(&q)));
+            if let Some(idx) = matched {
+                form.account = idx;
+                form.account_touched = true;
+            }
+        }
+
+        if form.amount.value().is_empty() {
+            form.field = Field::Amount;
+        } else if form.title.value().is_empty() {
+            form.field = Field::Title;
+        } else {
+            form.field = Field::Amount;
+        }
+        form
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuickAddDraft {
+    pub amount: Option<String>,
+    pub positive: bool,
+    pub title: String,
+    pub account: Option<String>,
+    pub category: Option<String>,
+}
+
+fn is_amount_token(tok: &str) -> bool {
+    let s = tok.strip_prefix(['+', '-']).unwrap_or(tok);
+    !s.is_empty()
+        && s.chars().any(|c| c.is_ascii_digit())
+        && s.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ','))
+}
+
+/// Parse a 1-line quick-add string like `250 coffee @Cash #Food` into structured fields.
+pub fn parse_quick_add(input: &str) -> QuickAddDraft {
+    let mut amount: Option<String> = None;
+    let mut positive = false;
+    let mut account: Option<String> = None;
+    let mut category: Option<String> = None;
+    let mut title_parts: Vec<&str> = Vec::new();
+
+    for tok in input.split_whitespace() {
+        if let Some(rest) = tok.strip_prefix('@').filter(|r| !r.is_empty()) {
+            account = Some(rest.to_string());
+        } else if let Some(rest) = tok.strip_prefix('#').filter(|r| !r.is_empty()) {
+            category = Some(rest.to_string());
+        } else if amount.is_none() && is_amount_token(tok) {
+            positive = tok.starts_with('+');
+            let cleaned = tok.strip_prefix(['+', '-']).unwrap_or(tok);
+            amount = Some(cleaned.to_string());
+        } else {
+            title_parts.push(tok);
+        }
+    }
+
+    QuickAddDraft {
+        amount,
+        positive,
+        title: title_parts.join(" "),
+        account,
+        category,
     }
 }
 // ANCHOR_END: form
@@ -1285,5 +1447,51 @@ mod tests {
         assert_eq!(RecurrenceFreq::from_recurrence(Some(&biweekly)), RecurrenceFreq::BiWeekly);
 
         assert_eq!(RecurrenceFreq::from_recurrence(None), RecurrenceFreq::None);
+    }
+
+    #[test]
+    fn parse_quick_add_extracts_amount_title_account_and_category() {
+        let draft = parse_quick_add("250 coffee @Cash #Food");
+        assert_eq!(draft.amount.as_deref(), Some("250"));
+        assert!(!draft.positive);
+        assert_eq!(draft.title, "coffee");
+        assert_eq!(draft.account.as_deref(), Some("Cash"));
+        assert_eq!(draft.category.as_deref(), Some("Food"));
+
+        let income = parse_quick_add("+1200.50 monthly salary @Bank #Income");
+        assert_eq!(income.amount.as_deref(), Some("1200.50"));
+        assert!(income.positive);
+        assert_eq!(income.title, "monthly salary");
+        assert_eq!(income.account.as_deref(), Some("Bank"));
+        assert_eq!(income.category.as_deref(), Some("Income"));
+    }
+
+    #[test]
+    fn smart_default_account_follows_category_history_unless_touched() {
+        let mut data = sample_dataset();
+        let open = open_accounts(&data);
+        assert!(open.len() >= 2);
+        let acc0 = open[0].id;
+        let acc1 = open[1].id;
+        let cat = data.categories.iter().find(|c| c.flow == walnut_core::model::Flow::Expense && c.parent.is_none()).unwrap().id;
+
+        // Prepend a most-recent transaction on `acc1` for `cat`
+        let mut latest = data.transactions.first().unwrap().clone();
+        latest.account = acc1;
+        latest.category = Some(cat);
+        data.transactions.insert(0, latest);
+
+        assert_eq!(smart_default_account_idx(&data, Some(cat)), Some(1));
+
+        let mut form = Form::new(&data);
+        assert_eq!(form.account, 1);
+        // Manually cycling account locks it against subsequent category switches
+        form.cycle_account(&data, -1);
+        assert_eq!(form.account, 0);
+        assert!(form.account_touched);
+        form.category = Some(cat);
+        form.apply_smart_account(&data);
+        assert_eq!(form.account, 0);
+        let _ = acc0;
     }
 }

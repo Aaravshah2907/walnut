@@ -40,11 +40,12 @@ pub enum Action {
     ToggleArchived,
     CycleSort,
     NewTransfer,
+    QuickAdd,
 }
 
 impl Action {
     /// Stable names used in the config file (`[keys]` table).
-    pub const NAMED: [(&'static str, Action); 31] = [
+    pub const NAMED: [(&'static str, Action); 32] = [
         ("quit", Action::Quit), ("next_tab", Action::NextTab), ("prev_tab", Action::PrevTab),
         ("up", Action::Up), ("down", Action::Down), ("left", Action::Left), ("right", Action::Right),
         ("top", Action::Top), ("bottom", Action::Bottom), ("page_up", Action::PageUp), ("page_down", Action::PageDown),
@@ -55,7 +56,7 @@ impl Action {
         ("mark_paid", Action::MarkPaid), ("undo", Action::Undo),
         ("yank", Action::Yank), ("open_editor", Action::OpenEditor),
         ("toggle_privacy", Action::TogglePrivacy), ("toggle_archived", Action::ToggleArchived),
-        ("cycle_sort", Action::CycleSort), ("new_transfer", Action::NewTransfer),
+        ("cycle_sort", Action::CycleSort), ("new_transfer", Action::NewTransfer), ("quick_add", Action::QuickAdd),
     ];
 
     pub fn from_name(name: &str) -> Option<Action> {
@@ -98,6 +99,7 @@ impl Action {
             Action::ToggleArchived => "Toggle showing archived accounts",
             Action::CycleSort => "Cycle sorting order",
             Action::NewTransfer => "Transfer money between accounts",
+            Action::QuickAdd => "Quick-add transaction (1-line parser)",
         }
     }
 }
@@ -206,7 +208,7 @@ impl Default for Keymap {
             ("h", Action::Left), ("left", Action::Left), ("l", Action::Right), ("right", Action::Right),
             ("g", Action::Top), ("home", Action::Top), ("G", Action::Bottom), ("end", Action::Bottom),
             ("ctrl-u", Action::PageUp), ("pageup", Action::PageUp), ("ctrl-d", Action::PageDown),
-            ("pagedown", Action::PageDown), ("/", Action::Search), ("a", Action::Add), ("T", Action::NewTransfer), ("e", Action::Edit),
+            ("pagedown", Action::PageDown), ("/", Action::Search), ("a", Action::Add), ("A", Action::QuickAdd), ("T", Action::NewTransfer), ("e", Action::Edit),
             ("enter", Action::Confirm), ("d", Action::Delete), ("space", Action::ToggleMark), ("x", Action::ToggleMark),
             ("esc", Action::ClearMarks), ("?", Action::Help), (":", Action::Palette), ("ctrl-p", Action::Palette),
             ("f", Action::CycleFilter), ("t", Action::CycleTheme), ("i", Action::ToggleIcons),

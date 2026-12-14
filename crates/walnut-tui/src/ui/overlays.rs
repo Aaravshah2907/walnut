@@ -60,6 +60,26 @@ pub fn palette(frame: &mut Frame, area: Rect, app: &App, p: &PaletteState) {
 }
 // ANCHOR_END: palette
 
+pub fn quick_add(frame: &mut Frame, area: Rect, app: &App, input: &crate::widgets::input::InputState) {
+    let theme = &app.theme;
+    let rect = centered(area, 64, 5.min(area.height));
+    frame.render_widget(Clear, rect);
+    let block = panel(theme, "Quick add (e.g. 250 coffee @Cash #Food)");
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let [line_area, hint_area] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(inner);
+    let (shown, cursor) = input.view(line_area.width.saturating_sub(4) as usize);
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![Span::styled(" › ", Style::new().fg(theme.accent)), Span::raw(shown)])),
+        line_area,
+    );
+    frame.set_cursor_position((line_area.x + 3 + cursor as u16, line_area.y));
+    frame.render_widget(
+        Paragraph::new(Line::styled("  Enter open form · Esc cancel", theme.muted())),
+        hint_area,
+    );
+}
+
 pub fn confirm(frame: &mut Frame, area: Rect, app: &App, c: &Confirm) {
     let theme = &app.theme;
     let rect = centered(area, 46, 6);

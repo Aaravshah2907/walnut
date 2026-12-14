@@ -215,6 +215,8 @@ cargo run -p walnut-tui --example screens -- book/gen/frames
 
 ## Next steps
 
+> **Active TUI & Core tasks:** See [`TODO.md`](TODO.md) for the prioritized TUI/Core backlog (transaction form category/subcategory/kind auto-fill, live Nerd Font icon search, command palette expansion, and archiving for goals/budgets/categories/subcategories) and rearranged roadmap order.
+
 Build in this order. Each step establishes a usable, tested base for the next one. Checklists below retain their original IDs so existing notes and test references remain stable. Do not mark runtime or browser checks complete from code inspection alone.
 
 1. **Close the local-runner verification loop.** Runtime checks W12, W15, W16, and W17a pass. Verification URL, success/error notices, no-auto-login behavior, expiry, token reuse, and direct navigation checks D5–D7 and D9–D12b now pass in headless Chrome.

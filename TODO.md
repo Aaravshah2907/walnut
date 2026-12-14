@@ -12,6 +12,7 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 - [x] Add **Subcategory** selection alongside **Category** in the transaction add/edit form (`crates/walnut-tui/src/form.rs`, `app.rs`, `ui/overlays.rs`).
 - [x] Auto-fill the transaction **Kind** (Expense / Income / etc.) from the chosen category/subcategory instead of cycling it manually with Left/Right.
 - [x] Disable or guard Left/Right cycling on the auto-filled Kind field so users don't accidentally overwrite the category-derived kind.
+- [x] Update transaction form hints from `← → to change` to autofill-type hints (`auto-filled from category` / `auto-fills Type`).
 - [x] Remember the last-used account per category (or overall) as a smart default when opening the New Transaction form.
 - [x] Add an optional 1-line **Quick-Add** bar (e.g., `250 coffee @Cash #Food`) that pre-fills amount, note, account, and category.
 - [x] Add/update `walnut-tui` form tests covering category → subcategory selection and kind auto-fill/lock.

@@ -334,20 +334,27 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
             frame.render_widget(Paragraph::new(Span::styled(format!("✗ {message}"), Style::new().fg(theme.bad))), under);
         } else if focused {
             let hint = match field {
-                Field::Kind => "auto-filled from category",
-                Field::Account | Field::TransferTo | Field::TransferFeeCategory | Field::Category | Field::Recurrence => "← → to change",
+                Field::Kind => {
+                    if form.is_transfer(data) {
+                        "auto-filled (transfer)"
+                    } else {
+                        "auto-filled from category"
+                    }
+                }
+                Field::Account | Field::TransferTo | Field::TransferFeeCategory | Field::Recurrence => "← → to change",
+                Field::Category => "← → to change (auto-fills Type)",
                 Field::Subcategory => {
                     if form.available_subcategories(data).is_empty() {
                         "no subcategories for selected category"
                     } else {
-                        "← → to change"
+                        "← → to change (auto-fills Type)"
                     }
                 }
                 Field::RecurrenceEnd => "optional end date (YYYY-MM-DD) or count (e.g. 24x); empty for ongoing",
                 Field::Amount => "e.g. 12.50 (no sign needed)",
                 Field::TransferFee => "optional positive fee, logged as an expense",
                 Field::Date => "YYYY-MM-DD; a future date makes it an upcoming item",
-                Field::Title => "known titles pick a category for you",
+                Field::Title => "known titles pick a category & type for you",
                 Field::Rate => "leave empty to use today's rate",
                 Field::Note => "optional",
             };

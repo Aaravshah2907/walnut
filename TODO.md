@@ -53,6 +53,11 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 - [ ] **Dashboard & Status Alerts**: Surface due/overdue recurring items and budgets ≥80% spent directly on the Dashboard or status line, with a one-key shortcut to materialize or inspect.
 - [ ] **Saved Filter Presets**: Add quick filter chips/keys in Transactions (`Uncategorized`, `This Month`, `Transfers`, `Pending/Scheduled`) alongside the existing FTS5 search.
 
+## 6. Release & Homebrew Distribution
+
+- [x] **Pre-built Binary Formula (`Formula/walnut.rb`, `scripts/release.sh`)**: Distribute pre-built release tarballs (`bin.install "walnut"`) instead of building from source with `cargo` during `brew install`.
+- [ ] **Release Pipeline Verification**: Ensure every `scripts/release.sh` push syncs multi-arch pre-built binary URLs/SHA256s to the Homebrew tap (and consider adding `linux-arm64` if needed) so end users never reconstruct the executable.
+
 ---
 
 ## 6. Local Web Runner & Build Verification (from [`STATUS.md`](STATUS.md))

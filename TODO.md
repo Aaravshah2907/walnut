@@ -3,6 +3,8 @@
 Prioritized task list for Walnut (`walnut-core`, `walnut-sqlite`, `walnut-tui`, and web parity).
 Ordered by dependency and impact: self-contained TUI form UX first, then command palette actions, then cross-layer schema/archiving changes, followed by the remaining web, local-mode, and deployment checklists from [`STATUS.md`](STATUS.md).
 
+> **Cross-cutting requirement:** Any schema or data-model change must auto-migrate the existing `walnut.db` datafile cleanly and update the Cashew SQLite import (`crates/walnut-sqlite/src/cashew.rs`), using the local `cashew-*.sql` backup as reference.
+
 ---
 
 ## 1. TUI Transaction Form: Category, Subcategory, Kind Auto-Fill & Quick-Add
@@ -37,7 +39,8 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 *(Archiving follows the existing `Account::archived` pattern in `crates/walnut-core/src/model.rs`.)*
 
 - [ ] **Core (`crates/walnut-core`)**: Add `archived: bool` to `Goal`, `Budget`, and `Category` (covering both top-level categories and subcategories), plus repository methods/filters for archiving, unarchiving, and querying active vs. archived items.
-- [ ] **Storage (`crates/walnut-sqlite` / Diesel)**: Add schema migration(s) for `archived` columns and update queries/mappers.
+- [ ] **Storage (`crates/walnut-sqlite` / Diesel)**: Add auto-migrating schema migration(s) for `archived` columns on `walnut.db` and update queries/mappers.
+- [ ] **Cashew Import (`crates/walnut-sqlite/src/cashew.rs`)**: Update Cashew SQLite import to map archived/closed flags (and any new fields) consistently using `cashew-*.sql` as reference.
 - [ ] **Auto-Backup**: Automatically copy `walnut.db` to a timestamped backup before running schema migrations or CSV/JSON imports.
 - [ ] **TUI (`crates/walnut-tui`)**: Add archive/unarchive actions and a toggle/filter to show or hide archived Goals, Budgets, Categories, and Subcategories.
 - [ ] **Safety & Pickers**: Hide archived items from new-transaction/budget/goal pickers by default while preserving historical names/icons on existing transactions and reports.

@@ -1490,6 +1490,37 @@ fn quick_add_bar_prefills_transaction_form_and_autofills_kind() {
     assert_eq!(form.selected_account(&app.data).map(|a| a.id), Some(acc1.id));
 }
 
+#[test]
+fn category_form_auto_suggests_and_filters_nerd_icons_live() {
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('4'))); // Categories tab
+    app.on_msg(press(KeyCode::Char('a'))); // New Category form
+
+    // Typing "Espresso" auto-suggests the Coffee Nerd glyph
+    type_text(&mut app, "Espresso");
+    let Overlay::CategoryForm(form) = &app.overlay else { panic!("expected CategoryForm") };
+    assert!(form.nerd_auto);
+    assert_eq!(form.nerd_icon.value(), "\u{f0f4}");
+
+    // Tab to NerdIcon (Name -> Flow -> Icon -> NerdIcon)
+    app.on_msg(press(KeyCode::Tab));
+    app.on_msg(press(KeyCode::Tab));
+    app.on_msg(press(KeyCode::Tab));
+    let Overlay::CategoryForm(form) = &app.overlay else { panic!("expected CategoryForm") };
+    assert_eq!(form.field, walnut_tui::form::CategoryField::NerdIcon);
+
+    // Type keyword "uber" -> filters to Transport glyph
+    type_text(&mut app, "uber");
+    let Overlay::CategoryForm(form) = &app.overlay else { panic!("expected CategoryForm") };
+    assert_eq!(form.nerd_query.value(), "uber");
+    assert_eq!(form.nerd_icon.value(), "\u{f1b9}");
+
+    // Submit and verify the saved category kept the selected Nerd glyph
+    app.on_msg(press(KeyCode::Enter));
+    let saved = app.data.categories.iter().find(|c| c.name == "Espresso").expect("Espresso category saved");
+    assert_eq!(saved.icon.nerd, '\u{f1b9}');
+}
+
 
 
 

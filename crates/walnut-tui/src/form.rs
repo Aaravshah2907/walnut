@@ -898,10 +898,113 @@ pub struct CategoryForm {
     pub flow: walnut_core::model::Flow,
     pub icon: InputState,
     pub nerd_icon: InputState,
+    pub nerd_query: InputState,
     pub nerd_preset_idx: usize,
+    pub nerd_suggestion_idx: usize,
+    pub nerd_touched: bool,
+    pub nerd_auto: bool,
     pub color: InputState,
     pub parent_idx: usize, // 0 is (None), 1.. are data.categories
     pub error: Option<String>,
+}
+
+/// Curated Nerd Font glyph index: `(display_label, space_separated_keywords, glyph)`.
+pub const NERD_ICON_INDEX: &[(&str, &str, char)] = &[
+    ("Tag", "tag label category general misc other", '\u{f02b}'),
+    ("Groceries", "groceries grocery supermarket cart market shop", '\u{f07a}'),
+    ("Food", "food meal restaurant eat lunch dinner", '\u{f2e7}'),
+    ("Coffee", "coffee cafe espresso tea latte breakfast", '\u{f0f4}'),
+    ("Dining", "dining restaurant takeout pizza burger", '\u{f0f5}'),
+    ("Home", "home house mortgage apartment rent", '\u{f015}'),
+    ("Rent", "rent building lease housing", '\u{f1ad}'),
+    ("Utilities", "utilities electric electricity power bulb light", '\u{f0eb}'),
+    ("Water", "water droplet utility plumbing", '\u{f043}'),
+    ("Internet", "internet wifi broadband fiber network", '\u{f1eb}'),
+    ("Phone", "phone mobile cell telecom", '\u{f10b}'),
+    ("Transport", "transport car auto uber taxi ride drive", '\u{f1b9}'),
+    ("Fuel", "fuel gas petrol diesel ev charge", '\u{f52f}'),
+    ("Train/Transit", "train transit metro subway rail bus", '\u{f238}'),
+    ("Travel", "travel flight plane airline trip vacation hotel", '\u{f072}'),
+    ("Shopping", "shopping retail bag store mall amazon", '\u{f290}'),
+    ("Clothing", "clothing clothes shirt fashion apparel shoes", '\u{f553}'),
+    ("Bills", "bills invoice bolt electric fee", '\u{f0e7}'),
+    ("Subscriptions", "subscriptions recurring membership saas", '\u{f01e}'),
+    ("Health", "health medical doctor clinic pharmacy hospital", '\u{f21e}'),
+    ("Fitness", "fitness gym workout sport running", '\u{f44b}'),
+    ("Entertainment", "entertainment music concert spotify audio", '\u{f001}'),
+    ("Movies", "movies cinema film netflix streaming", '\u{f008}'),
+    ("Gaming", "gaming games steam console playstation xbox", '\u{f11b}'),
+    ("Tech", "tech laptop computer software dev code", '\u{f109}'),
+    ("Cloud", "cloud hosting server storage backup", '\u{f0c2}'),
+    ("Education", "education school college tuition course", '\u{f02d}'),
+    ("Books", "books reading kindle library stationery", '\u{f02e}'),
+    ("Pets", "pets dog cat vet paw animal", '\u{f1b0}'),
+    ("Salary", "salary paycheck payroll wages income", '\u{f0d6}'),
+    ("Work/Freelance", "work freelance consulting business office", '\u{f0b1}'),
+    ("Bonus", "bonus reward star prize", '\u{f005}'),
+    ("Bank", "bank checking savings account", '\u{f19c}'),
+    ("Wallet", "wallet cash pocket", '\u{f555}'),
+    ("Credit Card", "credit card visa mastercard amex", '\u{f09d}'),
+    ("Investment", "investment stocks etf portfolio trading", '\u{f201}'),
+    ("Dividend", "dividend interest yield pie", '\u{f200}'),
+    ("Crypto", "crypto bitcoin btc eth", '\u{f15a}'),
+    ("Taxes", "taxes tax irs accounting", '\u{f1ec}'),
+    ("Insurance", "insurance shield protection policy", '\u{f132}'),
+    ("Gift", "gift present birthday", '\u{f06b}'),
+    ("Charity", "charity donation heart non-profit", '\u{f004}'),
+    ("Transfer", "transfer exchange swap", '\u{f0ec}'),
+    ("Camera", "camera photo photography", '\u{f030}'),
+    ("Tools", "tools repair maintenance hardware", '\u{f0ad}'),
+    ("Receipt", "receipt invoice expense", '\u{f543}'),
+    ("Childcare", "childcare kids baby family", '\u{f1ae}'),
+    ("Beauty", "beauty salon haircut personal care", '\u{f0c4}'),
+];
+
+/// Search `NERD_ICON_INDEX` by label and keywords, returning up to `limit` matches.
+pub fn search_nerd_icons(query: &str, limit: usize) -> Vec<(&'static str, char)> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return NERD_ICON_INDEX.iter().take(limit).map(|(l, _, ch)| (*l, *ch)).collect();
+    }
+    let mut scored: Vec<(u8, &'static str, char)> = NERD_ICON_INDEX
+        .iter()
+        .filter_map(|(label, keywords, ch)| {
+            let l = label.to_lowercase();
+            let score = if l == q {
+                0
+            } else if l.starts_with(&q) {
+                1
+            } else if keywords.split_whitespace().any(|kw| kw.starts_with(&q)) {
+                2
+            } else if l.contains(&q) || keywords.contains(&q) {
+                3
+            } else {
+                return None;
+            };
+            Some((score, *label, *ch))
+        })
+        .collect();
+    scored.sort_by_key(|(s, label, _)| (*s, *label));
+    scored.into_iter().take(limit).map(|(_, l, ch)| (l, ch)).collect()
+}
+
+/// Suggest a Nerd Font icon from a category name (matches full name or any word >= 2 chars).
+pub fn suggest_nerd_icon(name: &str) -> Option<(&'static str, char)> {
+    let trimmed = name.trim();
+    if trimmed.chars().count() < 2 {
+        return None;
+    }
+    if let Some(hit) = search_nerd_icons(trimmed, 1).into_iter().next() {
+        return Some(hit);
+    }
+    for word in trimmed.split(|c: char| !c.is_alphanumeric()) {
+        if word.chars().count() >= 3
+            && let Some(hit) = search_nerd_icons(word, 1).into_iter().next()
+        {
+            return Some(hit);
+        }
+    }
+    None
 }
 
 impl CategoryForm {
@@ -961,7 +1064,11 @@ impl CategoryForm {
             flow: walnut_core::model::Flow::Expense,
             icon: InputState::new("🏷️"),
             nerd_icon: InputState::new(&Self::NERD_PRESETS[0].1.to_string()),
+            nerd_query: InputState::new(""),
             nerd_preset_idx: 0,
+            nerd_suggestion_idx: 0,
+            nerd_touched: false,
+            nerd_auto: false,
             color: InputState::new("#64748b"),
             parent_idx: 0,
             error: None,
@@ -984,7 +1091,11 @@ impl CategoryForm {
             flow: category.flow,
             icon: InputState::new(&category.icon.emoji),
             nerd_icon: InputState::new(&category.icon.nerd.to_string()),
+            nerd_query: InputState::new(""),
             nerd_preset_idx,
+            nerd_suggestion_idx: 0,
+            nerd_touched: true,
+            nerd_auto: false,
             color: InputState::new(&category.color.to_hex()),
             parent_idx,
             error: None,
@@ -1002,7 +1113,57 @@ impl CategoryForm {
         ]
     }
 
+    /// Live matches for the Nerd Icon search query (or all presets when empty).
+    pub fn nerd_matches(&self) -> Vec<(&'static str, char)> {
+        let q = self.nerd_query.value().trim();
+        if q.is_empty() {
+            Self::NERD_PRESETS.to_vec()
+        } else {
+            search_nerd_icons(q, 8)
+        }
+    }
+
+    /// Auto-suggest a matching Nerd Font glyph from `self.name` unless manually overridden.
+    pub fn auto_suggest_nerd_from_name(&mut self) {
+        if self.nerd_touched {
+            return;
+        }
+        if let Some((_, ch)) = suggest_nerd_icon(self.name.value()) {
+            self.nerd_icon = InputState::new(&ch.to_string());
+            self.nerd_auto = true;
+            if let Some(idx) = Self::NERD_PRESETS.iter().position(|(_, p)| *p == ch) {
+                self.nerd_preset_idx = idx;
+            }
+        } else if self.nerd_auto {
+            self.nerd_preset_idx = 0;
+            self.nerd_icon = InputState::new(&Self::NERD_PRESETS[0].1.to_string());
+            self.nerd_auto = false;
+        }
+    }
+
+    /// Apply the current `nerd_query` filter and select the top matching glyph.
+    pub fn apply_nerd_query(&mut self) {
+        let matches = self.nerd_matches();
+        self.nerd_suggestion_idx = 0;
+        if let Some((_, ch)) = matches.first() {
+            self.nerd_icon = InputState::new(&ch.to_string());
+            self.nerd_touched = true;
+            self.nerd_auto = false;
+        }
+    }
+
     pub fn cycle_nerd_preset(&mut self, delta: i32) {
+        self.nerd_touched = true;
+        self.nerd_auto = false;
+        if !self.nerd_query.value().trim().is_empty() {
+            let matches = self.nerd_matches();
+            if !matches.is_empty() {
+                let n = matches.len() as i32;
+                self.nerd_suggestion_idx = (self.nerd_suggestion_idx as i32 + delta).rem_euclid(n) as usize;
+                self.nerd_icon = InputState::new(&matches[self.nerd_suggestion_idx].1.to_string());
+            }
+            return;
+        }
         let n = Self::NERD_PRESETS.len() as i32;
         self.nerd_preset_idx = (self.nerd_preset_idx as i32 + delta).rem_euclid(n) as usize;
         self.nerd_icon = InputState::new(&Self::NERD_PRESETS[self.nerd_preset_idx].1.to_string());
@@ -1010,10 +1171,10 @@ impl CategoryForm {
 
     pub fn nerd_preset_label(&self) -> Option<&'static str> {
         let ch = self.nerd_icon.value().trim().chars().next()?;
-        Self::NERD_PRESETS
+        NERD_ICON_INDEX
             .iter()
-            .find(|(_, preset)| *preset == ch)
-            .map(|(label, _)| *label)
+            .find(|(_, _, preset)| *preset == ch)
+            .map(|(label, _, _)| *label)
     }
 
     pub fn move_focus(&mut self, delta: i32) {
@@ -1493,5 +1654,27 @@ mod tests {
         form.apply_smart_account(&data);
         assert_eq!(form.account, 0);
         let _ = acc0;
+    }
+
+    #[test]
+    fn nerd_icon_search_and_auto_suggest_match_keywords() {
+        let coffee = search_nerd_icons("espresso", 5);
+        assert_eq!(coffee.first().copied(), Some(("Coffee", '\u{f0f4}')));
+
+        let suggested = suggest_nerd_icon("Morning Coffee");
+        assert_eq!(suggested, Some(("Coffee", '\u{f0f4}')));
+
+        let mut form = CategoryForm::new_create();
+        form.name = InputState::new("Coffee");
+        form.auto_suggest_nerd_from_name();
+        assert!(form.nerd_auto);
+        assert_eq!(form.nerd_icon.value(), "\u{f0f4}");
+
+        // Manual query overrides and locks against name auto-suggest
+        form.nerd_query = InputState::new("bitcoin");
+        form.apply_nerd_query();
+        assert!(form.nerd_touched);
+        assert!(!form.nerd_auto);
+        assert_eq!(form.nerd_icon.value(), "\u{f15a}");
     }
 }

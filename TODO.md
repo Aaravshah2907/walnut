@@ -19,10 +19,10 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 ## 2. TUI Category & Account Forms: Live Nerd Font Icon Search / Auto-Suggest
 
-- [ ] Embed a compact static `(keywords, glyph)` table (a curated subset of Nerd Fonts' glyph-name index) in `walnut-tui` (extending `NERD_PRESETS` in `crates/walnut-tui/src/form.rs`).
-- [ ] Filter the table live as the user types in the **Category Name** or **Nerd Icon** field (and reuse for Account forms where applicable).
-- [ ] Display matching glyph suggestions inline or in a compact popup, and auto-suggest a matching preset when typing the category name.
-- [ ] Add unit/app-flow tests for live filtering, selection, and fallback to manual icon entry.
+- [x] Embed a compact static `(keywords, glyph)` table (a curated subset of Nerd Fonts' glyph-name index) in `walnut-tui` (extending `NERD_PRESETS` in `crates/walnut-tui/src/form.rs`).
+- [x] Filter the table live as the user types in the **Category Name** or **Nerd Icon** field (and reuse for Account forms where applicable).
+- [x] Display matching glyph suggestions inline or in a compact popup, and auto-suggest a matching preset when typing the category name.
+- [x] Add unit/app-flow tests for live filtering, selection, and fallback to manual icon entry.
 
 ## 3. TUI Command Palette & Theme UX
 

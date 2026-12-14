@@ -560,20 +560,19 @@ pub fn category_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::for
                 }
             }
             crate::form::CategoryField::NerdIcon => {
-                let (shown, col) = form.nerd_icon.view(4);
+                let (shown, _) = form.nerd_icon.view(4);
                 let bg = if focused { theme.selection_bg } else { theme.bg };
                 let preset_name = form.nerd_preset_label().unwrap_or("Custom");
-                let label_span = Span::styled(format!("  ◀ {preset_name} ▶"), theme.muted());
-                frame.render_widget(
-                    Paragraph::new(Line::from(vec![
-                        Span::styled(format!(" {shown} "), Style::new().bg(bg)),
-                        label_span,
-                    ])),
-                    slot,
-                );
-                if focused {
-                    cursor = Some((slot.x + 1 + col as u16, y));
+                let mut spans = vec![
+                    Span::styled(format!(" {shown} "), Style::new().bg(bg)),
+                    Span::styled(format!("  ◀ {preset_name} ▶"), theme.muted()),
+                ];
+                if !form.nerd_query.value().is_empty() {
+                    spans.push(Span::styled(format!("  [{}]", form.nerd_query.value()), Style::new().fg(theme.accent)));
+                } else if form.nerd_auto {
+                    spans.push(Span::styled("  auto", Style::new().fg(theme.good)));
                 }
+                frame.render_widget(Paragraph::new(Line::from(spans)), slot);
             }
             crate::form::CategoryField::Color => {
                 let (shown, col) = form.color.view(value_w.saturating_sub(8) as usize);
@@ -609,13 +608,31 @@ pub fn category_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::for
 
         let under = Rect::new(value_x, y + 1, inner.width.saturating_sub(18), 1);
         if focused {
-            let hint = match field {
-                crate::form::CategoryField::Name => "Category name (e.g. Groceries)",
-                crate::form::CategoryField::Flow => "← → or Space to cycle Flow (Expense, Income, Investment, Transfer)",
-                crate::form::CategoryField::Icon => "Emoji icon character (e.g. 🛒)",
-                crate::form::CategoryField::NerdIcon => "← → or Space to cycle Nerd Font presets, or paste any glyph",
-                crate::form::CategoryField::Color => "Hex code (e.g. #3b82f6)",
-                crate::form::CategoryField::Parent => "← → to cycle parent category",
+            let hint: String = match field {
+                crate::form::CategoryField::Name => {
+                    if let Some((label, ch)) = crate::form::suggest_nerd_icon(form.name.value()) {
+                        format!("Suggested Nerd Icon: {ch} {label}")
+                    } else {
+                        "Category name (e.g. Groceries)".into()
+                    }
+                }
+                crate::form::CategoryField::Flow => "← → or Space to cycle Flow (Expense, Income, Investment, Transfer)".into(),
+                crate::form::CategoryField::Icon => "Emoji icon character (e.g. 🛒)".into(),
+                crate::form::CategoryField::NerdIcon => {
+                    if form.nerd_query.value().trim().is_empty() {
+                        "← → presets, or type keyword to filter (e.g. coffee)".into()
+                    } else {
+                        let matches = form.nerd_matches();
+                        if matches.is_empty() {
+                            format!("No glyph matches for '{}'", form.nerd_query.value())
+                        } else {
+                            let list: Vec<String> = matches.iter().take(4).map(|(l, ch)| format!("{ch} {l}")).collect();
+                            format!("Matches: {}", list.join(" · "))
+                        }
+                    }
+                }
+                crate::form::CategoryField::Color => "Hex code (e.g. #3b82f6)".into(),
+                crate::form::CategoryField::Parent => "← → to cycle parent category".into(),
             };
             frame.render_widget(Paragraph::new(Span::styled(hint, theme.muted())), under);
         }

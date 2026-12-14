@@ -1749,23 +1749,48 @@ impl App {
             KeyCode::Char(' ') if field == crate::form::CategoryField::Flow => {
                 form.cycle_flow(1);
             }
-            KeyCode::Char(' ') if field == crate::form::CategoryField::NerdIcon => {
+            KeyCode::Char(' ') if field == crate::form::CategoryField::NerdIcon && form.nerd_query.value().is_empty() => {
                 form.cycle_nerd_preset(1);
             }
             KeyCode::Backspace => {
                 match field {
-                    crate::form::CategoryField::Name => form.name.backspace(),
+                    crate::form::CategoryField::Name => {
+                        form.name.backspace();
+                        form.auto_suggest_nerd_from_name();
+                    }
                     crate::form::CategoryField::Icon => form.icon.backspace(),
-                    crate::form::CategoryField::NerdIcon => form.nerd_icon.backspace(),
+                    crate::form::CategoryField::NerdIcon => {
+                        if !form.nerd_query.value().is_empty() {
+                            form.nerd_query.backspace();
+                            form.apply_nerd_query();
+                        } else {
+                            form.nerd_icon.backspace();
+                            form.nerd_touched = true;
+                            form.nerd_auto = false;
+                        }
+                    }
                     crate::form::CategoryField::Color => form.color.backspace(),
                     _ => {}
                 }
             }
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                 match field {
-                    crate::form::CategoryField::Name => form.name.insert(c),
+                    crate::form::CategoryField::Name => {
+                        form.name.insert(c);
+                        form.auto_suggest_nerd_from_name();
+                    }
                     crate::form::CategoryField::Icon => form.icon.insert(c),
-                    crate::form::CategoryField::NerdIcon => form.nerd_icon.insert(c),
+                    crate::form::CategoryField::NerdIcon => {
+                        if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ' ') {
+                            form.nerd_query.insert(c);
+                            form.apply_nerd_query();
+                        } else if !c.is_control() {
+                            form.nerd_query = InputState::new("");
+                            form.nerd_icon = InputState::new(&c.to_string());
+                            form.nerd_touched = true;
+                            form.nerd_auto = false;
+                        }
+                    }
                     crate::form::CategoryField::Color => form.color.insert(c),
                     _ => {}
                 }

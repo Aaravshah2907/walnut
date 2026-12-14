@@ -264,10 +264,27 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
             }
             Field::Category => {
                 let mut spans = vec![Span::styled("◀ ", theme.muted())];
-                spans.extend(category_spans(theme, data.category(form.category), data.settings.icon_style));
+                spans.extend(category_spans(theme, form.selected_parent_category(data), data.settings.icon_style));
                 spans.push(Span::styled(" ▶", theme.muted()));
                 if form.category_auto {
                     spans.push(Span::styled("  auto", Style::new().fg(theme.good)));
+                }
+                frame.render_widget(Paragraph::new(Line::from(spans)), slot);
+            }
+            Field::Subcategory => {
+                let has_subs = !form.available_subcategories(data).is_empty();
+                let mut spans = if has_subs {
+                    vec![Span::styled("◀ ", theme.muted())]
+                } else {
+                    vec![Span::raw("  ")]
+                };
+                if let Some(sub) = form.selected_subcategory(data) {
+                    spans.extend(category_spans(theme, Some(sub), data.settings.icon_style));
+                } else {
+                    spans.push(Span::styled("(none)", theme.muted()));
+                }
+                if has_subs {
+                    spans.push(Span::styled(" ▶", theme.muted()));
                 }
                 frame.render_widget(Paragraph::new(Line::from(spans)), slot);
             }
@@ -297,7 +314,15 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
             frame.render_widget(Paragraph::new(Span::styled(format!("✗ {message}"), Style::new().fg(theme.bad))), under);
         } else if focused {
             let hint = match field {
-                Field::Kind | Field::Account | Field::TransferTo | Field::TransferFeeCategory | Field::Category | Field::Recurrence => "← → to change",
+                Field::Kind => "auto-filled from category",
+                Field::Account | Field::TransferTo | Field::TransferFeeCategory | Field::Category | Field::Recurrence => "← → to change",
+                Field::Subcategory => {
+                    if form.available_subcategories(data).is_empty() {
+                        "no subcategories for selected category"
+                    } else {
+                        "← → to change"
+                    }
+                }
                 Field::RecurrenceEnd => "optional end date (YYYY-MM-DD) or count (e.g. 24x); empty for ongoing",
                 Field::Amount => "e.g. 12.50 (no sign needed)",
                 Field::TransferFee => "optional positive fee, logged as an expense",

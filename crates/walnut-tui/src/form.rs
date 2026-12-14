@@ -25,6 +25,7 @@ pub enum Field {
     Date,
     Title,
     Category,
+    Subcategory,
     Recurrence,
     RecurrenceEnd,
     Note,
@@ -43,6 +44,7 @@ impl Field {
             Field::Date => "Date",
             Field::Title => "Title",
             Field::Category => "Category",
+            Field::Subcategory => "Subcategory",
             Field::Recurrence => "Repeat",
             Field::RecurrenceEnd => "Until / Count",
             Field::Note => "Note",
@@ -62,6 +64,7 @@ impl Field {
             Field::Date => "date",
             Field::Title => "title",
             Field::Category => "category",
+            Field::Subcategory => "category",
             Field::Recurrence => "recurrence",
             Field::RecurrenceEnd => "recurrence_end",
             Field::Note => "note",
@@ -226,7 +229,7 @@ impl Form {
             String::new()
         };
 
-        Form {
+        let mut form = Form {
             editing: None,
             field: Field::Amount,
             kind,
@@ -245,7 +248,11 @@ impl Form {
             note: InputState::default(),
             rate: InputState::default(),
             errors: ValidationErrors::default(),
+        };
+        if cat_id.is_some() {
+            form.sync_kind_from_category(data);
         }
+        form
     }
 
     pub fn from_tx(tx: &Transaction, data: &Dataset) -> Form {
@@ -406,6 +413,7 @@ impl Form {
                 Field::Date,
                 Field::Title,
                 Field::Category,
+                Field::Subcategory,
                 Field::Recurrence,
             ];
             if self.recurrence != RecurrenceFreq::None {
@@ -495,13 +503,73 @@ impl Form {
         Err("End must be YYYY-MM-DD or count (e.g. 24x)".into())
     }
 
-    /// Step through the categories (None, then each in tree order) with ←/→.
+    /// Auto-fill `kind` and `expense` from the currently selected category/subcategory.
+    pub fn sync_kind_from_category(&mut self, data: &Dataset) {
+        if let Some(cat) = data.category(self.category) {
+            self.kind = match cat.flow {
+                walnut_core::model::Flow::Income => FormKind::Income,
+                walnut_core::model::Flow::Transfer => FormKind::Transfer,
+                walnut_core::model::Flow::Expense | walnut_core::model::Flow::Investment => FormKind::Expense,
+            };
+            self.expense = self.kind != FormKind::Income;
+        }
+    }
+
+    /// Top-level category for the current selection (if a subcategory is selected, returns its parent).
+    pub fn selected_parent_category<'a>(&self, data: &'a Dataset) -> Option<&'a walnut_core::model::Category> {
+        let cat = data.category(self.category)?;
+        if let Some(pid) = cat.parent {
+            data.category(Some(pid))
+        } else {
+            Some(cat)
+        }
+    }
+
+    /// Subcategory for the current selection, if any.
+    pub fn selected_subcategory<'a>(&self, data: &'a Dataset) -> Option<&'a walnut_core::model::Category> {
+        let cat = data.category(self.category)?;
+        cat.parent.map(|_| cat)
+    }
+
+    /// Subcategories belonging to the currently selected parent category.
+    pub fn available_subcategories<'a>(&self, data: &'a Dataset) -> Vec<&'a walnut_core::model::Category> {
+        let Some(parent) = self.selected_parent_category(data) else {
+            return Vec::new();
+        };
+        data.categories.iter().filter(|c| c.parent == Some(parent.id)).collect()
+    }
+
+    /// Step through top-level non-transfer categories (None, then each root) with ←/→ and auto-fill kind.
     pub fn cycle_category(&mut self, data: &Dataset, delta: i32) {
-        let ids: Vec<Option<CategoryId>> =
-            std::iter::once(None).chain(data.category_tree().into_iter().map(|(c, _)| Some(c.id))).collect();
-        let at = ids.iter().position(|c| *c == self.category).unwrap_or(0) as i32;
+        let ids: Vec<Option<CategoryId>> = std::iter::once(None)
+            .chain(
+                data.categories
+                    .iter()
+                    .filter(|c| c.parent.is_none() && c.flow != walnut_core::model::Flow::Transfer)
+                    .map(|c| Some(c.id)),
+            )
+            .collect();
+        let current_parent = self.selected_parent_category(data).map(|c| c.id);
+        let at = ids.iter().position(|c| *c == current_parent).unwrap_or(0) as i32;
         self.category = ids[(at + delta).rem_euclid(ids.len() as i32) as usize];
         self.category_auto = false;
+        self.sync_kind_from_category(data);
+    }
+
+    /// Step through subcategories of the selected parent category (parent-only, then each child) with ←/→.
+    pub fn cycle_subcategory(&mut self, data: &Dataset, delta: i32) {
+        let Some(parent) = self.selected_parent_category(data) else {
+            return;
+        };
+        let subs = self.available_subcategories(data);
+        if subs.is_empty() {
+            return;
+        }
+        let ids: Vec<CategoryId> = std::iter::once(parent.id).chain(subs.into_iter().map(|c| c.id)).collect();
+        let at = ids.iter().position(|id| Some(*id) == self.category).unwrap_or(0) as i32;
+        self.category = Some(ids[(at + delta).rem_euclid(ids.len() as i32) as usize]);
+        self.category_auto = false;
+        self.sync_kind_from_category(data);
     }
 
     pub fn to_input(&self, data: &Dataset) -> TransactionInput {
@@ -1109,6 +1177,7 @@ mod tests {
         let mut form = Form::new(&data);
         let fields = form.fields(&data);
         assert!(fields.contains(&Field::Category));
+        assert!(fields.contains(&Field::Subcategory));
         assert!(fields.contains(&Field::Recurrence));
         assert!(!fields.contains(&Field::TransferTo));
 
@@ -1119,6 +1188,41 @@ mod tests {
         assert_eq!(form.recurrence, RecurrenceFreq::BiWeekly);
         form.cycle_recurrence(-2);
         assert_eq!(form.recurrence, RecurrenceFreq::None);
+    }
+
+    #[test]
+    fn category_and_subcategory_selection_syncs_kind() {
+        let data = sample_dataset();
+        let mut form = Form::new(&data);
+        // Find a subcategory and an income category in the sample dataset
+        let sub = data.categories.iter().find(|c| c.parent.is_some()).expect("sample subcategory");
+        let parent = data.category(sub.parent).expect("parent category");
+        let income_cat = data.categories.iter().find(|c| c.flow == walnut_core::model::Flow::Income && c.parent.is_none()).expect("income category");
+
+        // Cycle to income category -> FormKind::Income
+        for _ in 0..data.categories.len() + 2 {
+            form.cycle_category(&data, 1);
+            if form.category == Some(income_cat.id) {
+                break;
+            }
+        }
+        assert_eq!(form.kind, FormKind::Income);
+        assert!(!form.expense);
+
+        // Cycle to parent of subcategory -> FormKind matches parent
+        for _ in 0..data.categories.len() + 2 {
+            form.cycle_category(&data, 1);
+            if form.category == Some(parent.id) {
+                break;
+            }
+        }
+        assert_eq!(form.selected_parent_category(&data).map(|c| c.id), Some(parent.id));
+        assert_eq!(form.selected_subcategory(&data), None);
+
+        // Cycle subcategory -> selects child and preserves parent
+        form.cycle_subcategory(&data, 1);
+        assert_eq!(form.selected_parent_category(&data).map(|c| c.id), Some(parent.id));
+        assert!(form.selected_subcategory(&data).is_some());
     }
 
     #[test]

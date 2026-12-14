@@ -1277,11 +1277,12 @@ impl App {
             KeyCode::Left | KeyCode::Right => {
                 let delta = if key.code == KeyCode::Left { -1 } else { 1 };
                 match field {
-                    Field::Kind => form.cycle_kind(&self.data, delta),
+                    Field::Kind => {}
                     Field::Account => form.cycle_account(&self.data, delta),
                     Field::TransferTo => form.cycle_transfer_account(&self.data, delta),
                     Field::TransferFeeCategory => form.cycle_transfer_fee_category(&self.data, delta),
                     Field::Category => form.cycle_category(&self.data, delta),
+                    Field::Subcategory => form.cycle_subcategory(&self.data, delta),
                     Field::Recurrence => form.cycle_recurrence(delta),
                     _ => {
                         if let Some(input) = form.input_mut() {
@@ -1290,7 +1291,6 @@ impl App {
                     }
                 }
             }
-            KeyCode::Char(' ') if field == Field::Kind => form.cycle_kind(&self.data, 1),
             KeyCode::Char(' ') if field == Field::Recurrence => form.cycle_recurrence(1),
             KeyCode::Char('e') if ctrl => {
                 self.overlay = Overlay::Form(form);
@@ -1333,6 +1333,9 @@ impl App {
         if field == Field::Title && (form.category_auto || form.category.is_none()) {
             form.category = self.rules.suggest(form.title.value());
             form.category_auto = form.category.is_some();
+            if form.category_auto {
+                form.sync_kind_from_category(&self.data);
+            }
         }
         form.errors.0.retain(|e| e.field != field.key());
         self.overlay = Overlay::Form(form);

@@ -943,30 +943,82 @@ fn transfer_shortcut_opens_transfer_form() {
 }
 
 #[test]
-fn cycling_form_kind_in_transaction_form() {
+fn kind_is_locked_from_left_right_and_autofills_from_category() {
     let mut app = app();
+    // Ensure we have an Income category and a parent+subcategory pair to cycle through.
+    let food = app.repo.add_category(walnut_core::model::NewCategory {
+        name: "Food".into(),
+        icon: walnut_core::model::Icon::new("🍔", 'F', 'F'),
+        color: walnut_core::model::Rgb(200, 100, 50),
+        flow: walnut_core::model::Flow::Expense,
+        parent: None,
+    }).unwrap();
+    let coffee = app.repo.add_category(walnut_core::model::NewCategory {
+        name: "Coffee".into(),
+        icon: walnut_core::model::Icon::new("☕", 'C', 'C'),
+        color: walnut_core::model::Rgb(150, 100, 50),
+        flow: walnut_core::model::Flow::Expense,
+        parent: Some(food.id),
+    }).unwrap();
+    let salary = app.repo.add_category(walnut_core::model::NewCategory {
+        name: "Salary".into(),
+        icon: walnut_core::model::Icon::new("💰", '$', '$'),
+        color: walnut_core::model::Rgb(50, 180, 100),
+        flow: walnut_core::model::Flow::Income,
+        parent: None,
+    }).unwrap();
+    app.data = walnut_tui::data::Dataset::load(app.repo.as_ref(), app.data.today).unwrap();
+
     app.on_msg(press(KeyCode::Char('a')));
     // Initially on Amount; move up to Kind
     app.on_msg(press(KeyCode::BackTab)); // Account
     app.on_msg(press(KeyCode::BackTab)); // Kind
 
-    // Cycle right: Expense -> Income
+    // Left/Right/Space on Kind must NOT change form.kind
     app.on_msg(press(KeyCode::Right));
+    app.on_msg(press(KeyCode::Char(' ')));
     let Overlay::Form(form) = &app.overlay else { panic!("expected form") };
-    assert_eq!(form.kind, walnut_tui::form::FormKind::Income);
-
-    // Cycle right: Income -> Transfer
-    app.on_msg(press(KeyCode::Right));
-    let Overlay::Form(form) = &app.overlay else { panic!("expected form") };
-    assert_eq!(form.kind, walnut_tui::form::FormKind::Transfer);
-    assert!(form.is_transfer(&app.data));
-    assert!(screen(&mut app).contains("(●) Transfer"));
-
-    // Cycle right: Transfer -> Expense
-    app.on_msg(press(KeyCode::Right));
-    let Overlay::Form(form) = &app.overlay else { panic!("expected form") };
+    assert_eq!(form.field, walnut_tui::form::Field::Kind);
     assert_eq!(form.kind, walnut_tui::form::FormKind::Expense);
-    assert!(!form.is_transfer(&app.data));
+
+    // Move to Category and cycle until Salary (Income) is selected -> kind autofills to Income
+    for _ in 0..5 {
+        app.on_msg(press(KeyCode::Tab));
+    }
+    let Overlay::Form(form) = &app.overlay else { panic!("expected form") };
+    assert_eq!(form.field, walnut_tui::form::Field::Category);
+
+    for _ in 0..app.data.categories.len() + 2 {
+        app.on_msg(press(KeyCode::Right));
+        let Overlay::Form(f) = &app.overlay else { panic!("expected form") };
+        if f.category == Some(salary.id) {
+            break;
+        }
+    }
+    let Overlay::Form(form) = &app.overlay else { panic!("expected form") };
+    assert_eq!(form.category, Some(salary.id));
+    assert_eq!(form.kind, walnut_tui::form::FormKind::Income);
+    assert!(!form.expense);
+
+    // Cycle to Food (Expense), then move to Subcategory and select Coffee
+    for _ in 0..app.data.categories.len() + 2 {
+        app.on_msg(press(KeyCode::Right));
+        let Overlay::Form(f) = &app.overlay else { panic!("expected form") };
+        if f.category == Some(food.id) {
+            break;
+        }
+    }
+    let Overlay::Form(form) = &app.overlay else { panic!("expected form") };
+    assert_eq!(form.category, Some(food.id));
+    assert_eq!(form.kind, walnut_tui::form::FormKind::Expense);
+
+    app.on_msg(press(KeyCode::Tab)); // Subcategory
+    app.on_msg(press(KeyCode::Right));
+    let Overlay::Form(form) = &app.overlay else { panic!("expected form") };
+    assert_eq!(form.field, walnut_tui::form::Field::Subcategory);
+    assert_eq!(form.category, Some(coffee.id));
+    assert_eq!(form.selected_parent_category(&app.data).map(|c| c.id), Some(food.id));
+    assert_eq!(form.selected_subcategory(&app.data).map(|c| c.id), Some(coffee.id));
 }
 
 #[test]

@@ -657,6 +657,10 @@ pub struct ImportArgs {
     /// Preview Cashew counts and conversion warnings without importing; only applies to SQLite backups
     #[arg(long)]
     pub dry_run: bool,
+
+    /// Update existing accounts, categories, budgets, and goals from a Cashew SQLite backup (auto-backs up first)
+    #[arg(long)]
+    pub update: bool,
 }
 
 #[derive(Debug, Args)]

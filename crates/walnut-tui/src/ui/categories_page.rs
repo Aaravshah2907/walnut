@@ -87,10 +87,11 @@ fn draw_categories_list(frame: &mut Frame, area: Rect, app: &mut App) {
         let (badge_text, badge_style) = flow_badge(cat.flow, theme);
         let count = data.transactions.iter().filter(|t| t.category == Some(cat.id)).count();
 
+        let label = if cat.archived { format!("{} (Archived)", cat.name) } else { cat.name.clone() };
         let left = vec![
             Span::styled(format!("{indent}{fold}"), theme.muted()),
             Span::raw(format!("{} ", cat.icon.glyph(data.settings.icon_style))),
-            Span::styled(cat.name.clone(), Style::new().add_modifier(Modifier::BOLD)),
+            Span::styled(label, Style::new().add_modifier(Modifier::BOLD)),
         ];
 
         let rgb = cat.color;
@@ -306,6 +307,7 @@ mod tests {
                 flow: Flow::Expense,
                 icon: Icon::new("📁", '\u{f07b}', 'F'),
                 color: Rgb(100, 150, 200),
+                archived: false,
             })
             .unwrap();
         let child = repo
@@ -315,6 +317,7 @@ mod tests {
                 flow: Flow::Expense,
                 icon: Icon::new("🏷️", '\u{f02b}', 'C'),
                 color: Rgb(120, 160, 210),
+                archived: false,
             })
             .unwrap();
         for i in 0..8 {
@@ -324,6 +327,7 @@ mod tests {
                 flow: Flow::Expense,
                 icon: Icon::new("🏷️", '\u{f02b}', 'E'),
                 color: Rgb(100, 100, 100),
+                archived: false,
             })
             .unwrap();
         }

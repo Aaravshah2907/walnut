@@ -20,6 +20,7 @@ diesel::table! {
         currency -> Text,
         period -> Text,
         scope -> Text,
+        archived -> Bool,
     }
 }
 
@@ -33,6 +34,7 @@ diesel::table! {
         icon_nerd -> BigInt,
         icon_symbol -> Text,
         color -> Text,
+        archived -> Bool,
     }
 }
 
@@ -44,6 +46,7 @@ diesel::table! {
         target_minor -> BigInt,
         currency -> Text,
         deadline -> Nullable<Text>,
+        archived -> Bool,
     }
 }
 

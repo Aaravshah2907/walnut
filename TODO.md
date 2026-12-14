@@ -40,14 +40,14 @@ Ordered by dependency and impact: self-contained TUI form UX first, then command
 
 *(Archiving follows the existing `Account::archived` pattern in `crates/walnut-core/src/model.rs`.)*
 
-- [ ] **Core (`crates/walnut-core`)**: Add `archived: bool` to `Goal`, `Budget`, and `Category` (covering both top-level categories and subcategories), plus repository methods/filters for archiving, unarchiving, and querying active vs. archived items.
-- [ ] **Storage (`crates/walnut-sqlite` / Diesel)**: Add auto-migrating schema migration(s) for `archived` columns on `walnut.db` and update queries/mappers.
-- [ ] **Cashew Import (`crates/walnut-sqlite/src/cashew.rs`)**: Update Cashew SQLite import to map archived/closed flags (and any new fields) consistently using `cashew-*.sql` as reference.
-- [ ] **CLI DB Update via Cashew (`crates/walnut-tui/src/cli.rs`, `cli_handler.rs`, `cashew.rs`)**: Add a CLI entry to update/sync an existing `walnut.db` from a Cashew SQLite backup (with `--dry-run` preview and auto-backup).
-- [ ] **Auto-Backup**: Automatically copy `walnut.db` to a timestamped backup before running schema migrations or CSV/JSON imports.
-- [ ] **TUI (`crates/walnut-tui`)**: Add archive/unarchive actions and a toggle/filter to show or hide archived Goals, Budgets, Categories, and Subcategories.
-- [ ] **Safety & Pickers**: Hide archived items from new-transaction/budget/goal pickers by default while preserving historical names/icons on existing transactions and reports.
-- [ ] **Tests**: Cover migration, auto-backup, repository round-trips, picker exclusion, and TUI archive/unarchive flows.
+- [x] **Core (`crates/walnut-core`)**: Add `archived: bool` to `Goal`, `Budget`, and `Category` (covering both top-level categories and subcategories), plus repository methods/filters for archiving, unarchiving, and querying active vs. archived items.
+- [x] **Storage (`crates/walnut-sqlite` / Diesel)**: Add auto-migrating schema migration(s) for `archived` columns on `walnut.db` and update queries/mappers.
+- [x] **Cashew Import (`crates/walnut-sqlite/src/cashew.rs`)**: Update Cashew SQLite import to map archived/closed flags (and any new fields) consistently using `cashew-*.sql` as reference.
+- [x] **CLI DB Update via Cashew (`crates/walnut-tui/src/cli.rs`, `cli_handler.rs`, `cashew.rs`)**: Add a CLI entry to update/sync an existing `walnut.db` from a Cashew SQLite backup (with `--dry-run` preview and auto-backup).
+- [x] **Auto-Backup**: Automatically copy `walnut.db` to a timestamped backup before running schema migrations or CSV/JSON imports.
+- [x] **TUI (`crates/walnut-tui`)**: Add archive/unarchive actions and a toggle/filter to show or hide archived Goals, Budgets, Categories, and Subcategories.
+- [x] **Safety & Pickers**: Hide archived items from new-transaction/budget/goal pickers by default while preserving historical names/icons on existing transactions and reports.
+- [x] **Tests**: Cover migration, auto-backup, repository round-trips, picker exclusion, and TUI archive/unarchive flows.
 
 ## 5. TUI Power-User Workflows & Polish
 

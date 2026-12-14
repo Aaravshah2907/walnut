@@ -34,6 +34,7 @@ fn main() {
             icon_nerd: 32,
             icon_symbol: "F",
             color: "#FF5500",
+            archived: false,
         })
         .returning(CategoryRow::as_select())
         .get_result(c)

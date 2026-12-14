@@ -15,22 +15,25 @@ use crate::widgets::budget_bar::BudgetBar;
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let [list, side] = Layout::horizontal([Constraint::Percentage(58), Constraint::Percentage(42)]).areas(area);
 
+    let visible_ids: Vec<_> = app.visible_goals().into_iter().map(|g| g.id).collect();
     let block = panel(&app.theme, "Goals");
     let inner = block.inner(list);
     let max_visible = ((inner.height as usize) + 1) / 5;
-    scroll_window(app.goal_sel, app.data.goals.len(), &mut app.goal_scroll, max_visible);
+    scroll_window(app.goal_sel, visible_ids.len(), &mut app.goal_scroll, max_visible);
 
     let (theme, data) = (&app.theme, &app.data);
     let conv = data.converter();
     frame.render_widget(block, list);
-    for (row_idx, (i, goal)) in data
-        .goals
+    for (row_idx, (i, goal_id)) in visible_ids
         .iter()
         .enumerate()
         .skip(app.goal_scroll)
         .take(max_visible)
         .enumerate()
     {
+        let Some(goal) = data.goals.iter().find(|g| g.id == *goal_id) else {
+            continue;
+        };
         let y = inner.y + row_idx as u16 * 5;
         if y + 4 > inner.bottom() {
             break;
@@ -48,7 +51,8 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
             (GoalKind::Spending, _) => ("▼", theme.warn),
             (GoalKind::Loan, _) => ("⇄", theme.accent),
         };
-        let left = vec![Span::styled(format!("{icon} "), Style::new().fg(colour)), Span::styled(goal.name.clone(), Style::new().add_modifier(Modifier::BOLD))];
+        let title = if goal.archived { format!("{} (Archived)", goal.name) } else { goal.name.clone() };
+        let left = vec![Span::styled(format!("{icon} "), Style::new().fg(colour)), Span::styled(title, Style::new().add_modifier(Modifier::BOLD))];
         let right = vec![Span::styled(format!("{:.0}%", (p.fraction * 100.0).min(999.0)), Style::new().fg(colour))];
         frame.render_widget(Paragraph::new(split_line(left, right, item.width as usize)), Rect::new(item.x, y, item.width, 1));
         frame.render_widget(
@@ -69,7 +73,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     let block = panel(theme, "Contributions");
     let inner = block.inner(side);
     frame.render_widget(block, side);
-    let Some(goal) = data.goals.get(app.goal_sel) else { return };
+    let Some(goal) = app.visible_goals().get(app.goal_sel).copied() else { return };
     let mut lines = vec![Line::styled(goal.name.clone(), Style::new().add_modifier(Modifier::BOLD))];
     let linked: Vec<_> = data.transactions.iter().filter(|t| t.goal == Some(goal.id)).collect();
     if linked.is_empty() {

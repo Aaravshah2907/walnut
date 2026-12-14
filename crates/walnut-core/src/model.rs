@@ -183,6 +183,7 @@ entity! { NewCategory => Category (CategoryId) {
     flow: Flow,
     icon: Icon,
     color: Rgb,
+    archived: bool,
 } }
 
 entity! { NewTransaction => Transaction (TransactionId) {
@@ -205,6 +206,7 @@ entity! { NewBudget => Budget (BudgetId) {
     limit: Money,
     period: Period,
     scope: BudgetScope,
+    archived: bool,
 } }
 
 entity! { NewGoal => Goal (GoalId) {
@@ -212,6 +214,7 @@ entity! { NewGoal => Goal (GoalId) {
     kind: GoalKind,
     target: Money,
     deadline: Option<NaiveDate>,
+    archived: bool,
 } }
 // ANCHOR_END: entities
 
@@ -268,6 +271,7 @@ mod tests {
             kind: GoalKind::Saving,
             target: Money::from_minor(200_000, Currency::USD),
             deadline: None,
+            archived: false,
         };
         let stored = new.clone().with_id(GoalId(7));
         assert_eq!(stored.id, GoalId(7));

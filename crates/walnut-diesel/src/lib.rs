@@ -91,6 +91,12 @@ impl DieselRepo {
                 )
                 .map_err(|e| RepoError::Storage(e.to_string()))?;
             }
+            if version >= 3 {
+                conn.batch_execute(
+                    "INSERT OR IGNORE INTO __diesel_schema_migrations (version) VALUES ('20261105000003');",
+                )
+                .map_err(|e| RepoError::Storage(e.to_string()))?;
+            }
         }
         Ok(())
     }
@@ -153,6 +159,7 @@ fn to_category(r: models::CategoryRow) -> RepoResult<Category> {
             symbol: symbol_char,
         },
         color: Rgb::from_hex(&r.color).unwrap_or(Rgb(128, 128, 128)),
+        archived: r.archived,
     })
 }
 
@@ -181,6 +188,7 @@ fn to_budget(r: models::BudgetRow) -> RepoResult<Budget> {
         limit: money_from_parts(r.limit_minor, &r.currency)?,
         period: json_from_text(&r.period)?,
         scope: json_from_text(&r.scope)?,
+        archived: r.archived,
     })
 }
 
@@ -191,6 +199,7 @@ fn to_goal(r: models::GoalRow) -> RepoResult<Goal> {
         kind: enum_from_text(&r.kind)?,
         target: money_from_parts(r.target_minor, &r.currency)?,
         deadline: r.deadline.as_deref().map(date_from_text).transpose()?,
+        archived: r.archived,
     })
 }
 
@@ -283,6 +292,7 @@ impl Repository for DieselRepo {
                 icon_nerd: nerd_val,
                 icon_symbol: &symbol_str,
                 color: &hex,
+                archived: new.archived,
             };
             let row = diesel::insert_into(categories)
                 .values(&new_row)
@@ -308,6 +318,7 @@ impl Repository for DieselRepo {
                 icon_nerd: nerd_val,
                 icon_symbol: &symbol_str,
                 color: &hex,
+                archived: cat.archived,
             };
             let count = diesel::update(categories.filter(id.eq(cat.id.0)))
                 .set(&patch)
@@ -510,6 +521,7 @@ impl Repository for DieselRepo {
                 currency: curr_str,
                 period: &period_str,
                 scope: &scope_str,
+                archived: new.archived,
             };
 
             let row = diesel::insert_into(budgets)
@@ -533,6 +545,7 @@ impl Repository for DieselRepo {
                 currency: curr_str,
                 period: &period_str,
                 scope: &scope_str,
+                archived: b.archived,
             };
             let count = diesel::update(budgets.filter(id.eq(b.id.0)))
                 .set(&patch)
@@ -579,6 +592,7 @@ impl Repository for DieselRepo {
                 target_minor: new.target.minor(),
                 currency: curr_str,
                 deadline: deadline_str.as_deref(),
+                archived: new.archived,
             };
 
             let row = diesel::insert_into(goals)
@@ -602,6 +616,7 @@ impl Repository for DieselRepo {
                 target_minor: g.target.minor(),
                 currency: curr_str,
                 deadline: deadline_str.as_deref(),
+                archived: g.archived,
             };
             let count = diesel::update(goals.filter(id.eq(g.id.0)))
                 .set(&patch)

@@ -216,6 +216,7 @@ mod tests {
             flow: Flow::Expense,
             icon: Icon::new("🍜", '•', '•'),
             color: Rgb(10, 10, 10),
+            archived: false,
         };
 
         // 9 transactions of ~$15-$25 ($20 avg)

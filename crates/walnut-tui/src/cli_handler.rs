@@ -349,7 +349,19 @@ fn handle_import(repo: &mut dyn Repository, sqlite_repo: Option<&mut SqliteRepo>
             return Ok(());
         }
         let summary = if let Some(sqlite_repo) = sqlite_repo {
-            walnut_sqlite::cashew::import_cashew_atomic(sqlite_repo, &args.file)
+            if args.update {
+                let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
+                let backup_dir = args
+                    .file
+                    .parent()
+                    .unwrap_or_else(|| std::path::Path::new("."))
+                    .join("backups");
+                let _ = fs::create_dir_all(&backup_dir);
+                let _ = sqlite_repo.backup_to(&backup_dir.join(format!("pre-cashew-update-{stamp}.db")));
+                walnut_sqlite::cashew::update_cashew_atomic(sqlite_repo, &args.file)
+            } else {
+                walnut_sqlite::cashew::import_cashew_atomic(sqlite_repo, &args.file)
+            }
         } else {
             return Err(color_eyre::eyre::eyre!("Cashew imports require a SQLite-backed Walnut database for atomic writes. Run with --db <FILE> and without --diesel."));
         }
@@ -896,6 +908,7 @@ fn handle_category(repo: &mut dyn Repository, args: CategoryArgs) -> Result<()> 
                 flow,
                 icon: Icon::new(&icon_str, '•', '•'),
                 color,
+                archived: false,
             };
             let created = repo.add_category(new_cat)?;
             println!("✓ Category created: [{}] {} ({})", created.id.0, created.name, created.icon.emoji);
@@ -1259,6 +1272,7 @@ fn handle_budget(repo: &mut dyn Repository, args: BudgetArgs) -> Result<()> {
                 limit,
                 period,
                 scope: BudgetScope::AllSpending,
+                archived: false,
             };
             let created = repo.add_budget(new_budget)?;
             println!("✓ Budget created: [{}] {} ({:?}, limit {})", created.id.0, created.name, created.period, created.limit);
@@ -1394,6 +1408,7 @@ fn handle_goal(repo: &mut dyn Repository, args: GoalArgs) -> Result<()> {
                 kind,
                 target,
                 deadline,
+                archived: false,
             };
             let created = repo.add_goal(new_goal)?;
             println!("✓ Goal created: [{}] {} ({:?}, target {})", created.id.0, created.name, created.kind, created.target);

@@ -427,8 +427,8 @@ impl App {
             self.categories_focus_tx = false;
             self.category_tx_scroll = 0;
         }
-        self.budget_sel = self.budget_sel.min(self.data.budgets.len().saturating_sub(1));
-        self.goal_sel = self.goal_sel.min(self.data.goals.len().saturating_sub(1));
+        self.budget_sel = self.budget_sel.min(self.visible_budgets().len().saturating_sub(1));
+        self.goal_sel = self.goal_sel.min(self.visible_goals().len().saturating_sub(1));
         self.rebuild_rules();
     }
 
@@ -502,25 +502,44 @@ impl App {
             .collect()
     }
 
-    /// Visible categories hierarchy respecting collapsed nodes
+    /// Visible categories hierarchy respecting collapsed nodes and `show_archived_accounts`.
     pub fn visible_categories(&self) -> Vec<(&walnut_core::model::Category, usize)> {
+        let show_archived = self.config.ui.show_archived_accounts;
         let tree = self.data.category_tree();
         let mut visible = Vec::new();
         for (cat, depth) in &tree {
+            if !show_archived && cat.archived {
+                continue;
+            }
             let mut cur = cat.parent;
             let mut hidden = false;
             while let Some(pid) = cur {
-                if self.collapsed_categories.contains(&pid) {
+                let parent = self.data.categories.iter().find(|c| c.id == pid);
+                if self.collapsed_categories.contains(&pid)
+                    || (!show_archived && parent.is_some_and(|p| p.archived))
+                {
                     hidden = true;
                     break;
                 }
-                cur = self.data.categories.iter().find(|c| c.id == pid).and_then(|c| c.parent);
+                cur = parent.and_then(|c| c.parent);
             }
             if !hidden {
                 visible.push((*cat, *depth));
             }
         }
         visible
+    }
+
+    /// Visible budgets respecting `show_archived_accounts`.
+    pub fn visible_budgets(&self) -> Vec<&walnut_core::model::Budget> {
+        let show_archived = self.config.ui.show_archived_accounts;
+        self.data.budgets.iter().filter(|b| show_archived || !b.archived).collect()
+    }
+
+    /// Visible goals respecting `show_archived_accounts`.
+    pub fn visible_goals(&self) -> Vec<&walnut_core::model::Goal> {
+        let show_archived = self.config.ui.show_archived_accounts;
+        self.data.goals.iter().filter(|g| show_archived || !g.archived).collect()
     }
 
     /// Currently highlighted category in the categories hierarchy
@@ -736,7 +755,7 @@ impl App {
             Action::ToggleArchived => {
                 self.config.ui.show_archived_accounts = !self.config.ui.show_archived_accounts;
                 let state = if self.config.ui.show_archived_accounts { "shown" } else { "hidden" };
-                self.toast(format!("Archived accounts: {state}"));
+                self.toast(format!("Archived items: {state}"));
                 let _ = self.config.save(None);
             }
             Action::CycleSort => {
@@ -808,8 +827,8 @@ impl App {
                     }
                 }
             }
-            Tab::Budgets => self.budget_sel = step(self.budget_sel, self.data.budgets.len()),
-            Tab::Goals => self.goal_sel = step(self.goal_sel, self.data.goals.len()),
+            Tab::Budgets => self.budget_sel = step(self.budget_sel, self.visible_budgets().len()),
+            Tab::Goals => self.goal_sel = step(self.goal_sel, self.visible_goals().len()),
             Tab::Settings => self.settings_sel = step(self.settings_sel, 11),
             Tab::Dashboard => {
                 let count = self.data.accounts.iter().filter(|a| !a.archived).count();
@@ -904,13 +923,13 @@ impl App {
                 }
             }
             Tab::Budgets => {
-                if let Some(b) = self.data.budgets.get(self.budget_sel).cloned() {
+                if let Some(b) = self.visible_budgets().get(self.budget_sel).copied().cloned() {
                     let form = crate::form::BudgetForm::new_edit(b);
                     self.overlay = Overlay::BudgetForm(Box::new(form));
                 }
             }
             Tab::Goals => {
-                if let Some(g) = self.data.goals.get(self.goal_sel).cloned() {
+                if let Some(g) = self.visible_goals().get(self.goal_sel).copied().cloned() {
                     let form = crate::form::GoalForm::new_edit(g);
                     self.overlay = Overlay::GoalForm(Box::new(form));
                 }
@@ -1090,13 +1109,13 @@ impl App {
                 }
             }
             Tab::Budgets => {
-                if let Some(budget) = self.data.budgets.get(self.budget_sel) {
+                if let Some(budget) = self.visible_budgets().get(self.budget_sel).copied() {
                     let message = format!("Delete budget '{}'?", budget.name);
                     self.overlay = Overlay::Confirm(Confirm::budget(message, budget.id));
                 }
             }
             Tab::Goals => {
-                if let Some(goal) = self.data.goals.get(self.goal_sel) {
+                if let Some(goal) = self.visible_goals().get(self.goal_sel).copied() {
                     let message = format!("Delete goal '{}'?", goal.name);
                     self.overlay = Overlay::Confirm(Confirm::goal(message, goal.id));
                 }
@@ -1714,6 +1733,7 @@ impl App {
                         updated.icon = icon;
                         updated.color = color;
                         updated.parent = parent;
+                        updated.archived = form.archived;
                         match self.repo.update_category(&updated) {
                             Ok(()) => {
                                 self.reload();
@@ -1732,6 +1752,7 @@ impl App {
                             flow: form.flow,
                             icon,
                             color,
+                            archived: false,
                         };
                         match self.repo.add_category(new_cat) {
                             Ok(_) => {
@@ -1764,10 +1785,14 @@ impl App {
                     crate::form::CategoryField::Color => {
                         if delta < 0 { form.color.left(); } else { form.color.right(); }
                     }
+                    crate::form::CategoryField::Archived => form.archived = !form.archived,
                 }
             }
             KeyCode::Char(' ') if field == crate::form::CategoryField::Flow => {
                 form.cycle_flow(1);
+            }
+            KeyCode::Char(' ') if field == crate::form::CategoryField::Archived => {
+                form.archived = !form.archived;
             }
             KeyCode::Char(' ') if field == crate::form::CategoryField::NerdIcon && form.nerd_query.value().is_empty() => {
                 form.cycle_nerd_preset(1);
@@ -1850,6 +1875,7 @@ impl App {
                         updated.name = name;
                         updated.limit = limit;
                         updated.period = period;
+                        updated.archived = form.archived;
                         match self.repo.update_budget(&updated) {
                             Ok(()) => {
                                 self.reload();
@@ -1867,6 +1893,7 @@ impl App {
                             limit,
                             period,
                             scope: BudgetScope::AllSpending,
+                            archived: false,
                         };
                         match self.repo.add_budget(new_b) {
                             Ok(_) => {
@@ -1895,7 +1922,11 @@ impl App {
                     crate::form::BudgetField::Limit => {
                         if delta < 0 { form.limit.left(); } else { form.limit.right(); }
                     }
+                    crate::form::BudgetField::Archived => form.archived = !form.archived,
                 }
+            }
+            KeyCode::Char(' ') if field == crate::form::BudgetField::Archived => {
+                form.archived = !form.archived;
             }
             KeyCode::Backspace => {
                 match field {
@@ -1964,6 +1995,7 @@ impl App {
                         updated.target = target;
                         updated.kind = kind;
                         updated.deadline = deadline;
+                        updated.archived = form.archived;
                         match self.repo.update_goal(&updated) {
                             Ok(()) => {
                                 self.reload();
@@ -1981,6 +2013,7 @@ impl App {
                             kind,
                             target,
                             deadline,
+                            archived: false,
                         };
                         match self.repo.add_goal(new_g) {
                             Ok(_) => {
@@ -2012,7 +2045,11 @@ impl App {
                     crate::form::GoalField::Deadline => {
                         if delta < 0 { form.deadline.left(); } else { form.deadline.right(); }
                     }
+                    crate::form::GoalField::Archived => form.archived = !form.archived,
                 }
+            }
+            KeyCode::Char(' ') if field == crate::form::GoalField::Archived => {
+                form.archived = !form.archived;
             }
             KeyCode::Backspace => {
                 match field {

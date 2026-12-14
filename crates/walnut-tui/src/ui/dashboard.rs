@@ -241,7 +241,7 @@ fn budgets(frame: &mut Frame, area: Rect, app: &App) {
     let block = panel(theme, "Budgets");
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    for (i, budget) in data.budgets.iter().enumerate() {
+    for (i, budget) in data.budgets.iter().filter(|b| !b.archived).enumerate() {
         let y = inner.y + i as u16 * 3;
         if y + 1 >= inner.bottom() {
             break;

@@ -34,25 +34,28 @@ fn status_word(s: BudgetStatus) -> &'static str {
 }
 
 fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
+    let visible_ids: Vec<_> = app.visible_budgets().into_iter().map(|b| b.id).collect();
     let max_visible = {
         let block = panel(&app.theme, "Budgets");
         ((block.inner(area).height as usize) + 1) / 4
     };
-    scroll_window(app.budget_sel, app.data.budgets.len(), &mut app.budget_scroll, max_visible);
+    scroll_window(app.budget_sel, visible_ids.len(), &mut app.budget_scroll, max_visible);
 
     let (theme, data) = (&app.theme, &app.data);
     let conv = data.converter();
     let block = panel(theme, "Budgets");
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    for (row_idx, (i, budget)) in data
-        .budgets
+    for (row_idx, (i, budget_id)) in visible_ids
         .iter()
         .enumerate()
         .skip(app.budget_scroll)
         .take(max_visible)
         .enumerate()
     {
+        let Some(budget) = data.budgets.iter().find(|b| b.id == *budget_id) else {
+            continue;
+        };
         let y = inner.y + row_idx as u16 * 4;
         if y + 3 > inner.bottom() {
             break;
@@ -63,7 +66,8 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         }
         let p = budget.progress_with_fiscal_year(&data.transactions, &data.categories, &conv, data.today, app.config.general.fiscal_year_start.unwrap_or(1));
         let colour = theme.status_color(p.status);
-        let left = vec![Span::styled("● ", Style::new().fg(colour)), Span::styled(budget.name.clone(), Style::new().add_modifier(Modifier::BOLD))];
+        let title = if budget.archived { format!("{} (Archived)", budget.name) } else { budget.name.clone() };
+        let left = vec![Span::styled("● ", Style::new().fg(colour)), Span::styled(title, Style::new().add_modifier(Modifier::BOLD))];
         let right = vec![Span::styled(format!("{:.0}%", p.fraction * 100.0), Style::new().fg(colour))];
         frame.render_widget(Paragraph::new(split_line(left, right, item.width as usize)), Rect::new(item.x, y, item.width, 1));
         frame.render_widget(
@@ -78,7 +82,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
 // ANCHOR: detail
 fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
     let (theme, data) = (&app.theme, &app.data);
-    let Some(budget) = data.budgets.get(app.budget_sel) else {
+    let Some(budget) = app.visible_budgets().get(app.budget_sel).copied() else {
         frame.render_widget(panel(theme, "Budget"), area);
         return;
     };

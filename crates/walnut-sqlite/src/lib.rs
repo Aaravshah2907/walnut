@@ -45,7 +45,22 @@ pub struct SqliteRepo {
 impl SqliteRepo {
     // ANCHOR: open
     pub fn open(path: &Path) -> RepoResult<SqliteRepo> {
-        SqliteRepo::init(Connection::open(path).storage()?)
+        let existed = path.exists() && path.metadata().map(|m| m.len() > 0).unwrap_or(false);
+        let conn = Connection::open(path).storage()?;
+        if existed {
+            let current = migrations::schema_version(&conn).unwrap_or(0);
+            let target = migrations::MIGRATIONS.len() as i64;
+            if current > 0 && current < target {
+                let dir = path.parent().map(|p| p.join("backups")).unwrap_or_else(|| std::path::PathBuf::from("backups"));
+                if std::fs::create_dir_all(&dir).is_ok() {
+                    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("walnut");
+                    let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
+                    let backup_path = dir.join(format!("{stem}-pre-v{target}-{stamp}.db"));
+                    let _ = std::fs::copy(path, backup_path);
+                }
+            }
+        }
+        SqliteRepo::init(conn)
     }
 
     pub fn open_in_memory() -> RepoResult<SqliteRepo> {
@@ -196,6 +211,7 @@ fn category_row(r: &Row) -> rusqlite::Result<Category> {
             symbol: r.get::<_, String>(6)?.chars().next().unwrap_or('?'),
         },
         color: Rgb::from_hex(&color).unwrap_or(Rgb(128, 128, 128)),
+        archived: r.get::<_, i64>(8)? != 0,
     })
 }
 
@@ -227,6 +243,7 @@ fn budget_row(r: &Row) -> rusqlite::Result<Budget> {
         limit: conv(money_from_parts(r.get(2)?, &r.get::<_, String>(3)?))?,
         period: conv(json_from_text(&r.get::<_, String>(4)?))?,
         scope: conv(json_from_text(&r.get::<_, String>(5)?))?,
+        archived: r.get::<_, i64>(6)? != 0,
     })
 }
 
@@ -237,6 +254,7 @@ fn goal_row(r: &Row) -> rusqlite::Result<Goal> {
         kind: conv(enum_from_text(&r.get::<_, String>(2)?))?,
         target: conv(money_from_parts(r.get(3)?, &r.get::<_, String>(4)?))?,
         deadline: r.get::<_, Option<String>>(5)?.map(|t| conv(date_from_text(&t))).transpose()?,
+        archived: r.get::<_, i64>(6)? != 0,
     })
 }
 
@@ -292,7 +310,7 @@ impl Repository for SqliteRepo {
     fn categories(&self) -> RepoResult<Vec<Category>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, name, parent_id, flow, icon_emoji, icon_nerd, icon_symbol, color FROM categories ORDER BY id")
+            .prepare("SELECT id, name, parent_id, flow, icon_emoji, icon_nerd, icon_symbol, color, archived FROM categories ORDER BY id")
             .storage()?;
         stmt.query_map([], category_row).storage()?.collect::<rusqlite::Result<_>>().storage()
     }
@@ -300,8 +318,8 @@ impl Repository for SqliteRepo {
     fn add_category(&mut self, new: NewCategory) -> RepoResult<Category> {
         self.conn
             .execute(
-                "INSERT INTO categories (name, parent_id, flow, icon_emoji, icon_nerd, icon_symbol, color) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO categories (name, parent_id, flow, icon_emoji, icon_nerd, icon_symbol, color, archived) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     new.name,
                     opt_i64(new.parent, |p| p.0),
@@ -309,7 +327,8 @@ impl Repository for SqliteRepo {
                     new.icon.emoji,
                     new.icon.nerd as i64,
                     new.icon.symbol.to_string(),
-                    new.color.to_hex()
+                    new.color.to_hex(),
+                    new.archived as i64
                 ],
             )
             .storage()?;
@@ -320,7 +339,7 @@ impl Repository for SqliteRepo {
         let changed = self
             .conn
             .execute(
-                "UPDATE categories SET name = ?1, parent_id = ?2, flow = ?3, icon_emoji = ?4, icon_nerd = ?5, icon_symbol = ?6, color = ?7 WHERE id = ?8",
+                "UPDATE categories SET name = ?1, parent_id = ?2, flow = ?3, icon_emoji = ?4, icon_nerd = ?5, icon_symbol = ?6, color = ?7, archived = ?8 WHERE id = ?9",
                 params![
                     c.name,
                     opt_i64(c.parent, |p| p.0),
@@ -329,6 +348,7 @@ impl Repository for SqliteRepo {
                     c.icon.nerd as i64,
                     c.icon.symbol.to_string(),
                     c.color.to_hex(),
+                    c.archived as i64,
                     c.id.0
                 ],
             )
@@ -453,15 +473,15 @@ impl Repository for SqliteRepo {
     }
 
     fn budgets(&self) -> RepoResult<Vec<Budget>> {
-        let mut stmt = self.conn.prepare("SELECT id, name, limit_minor, currency, period, scope FROM budgets ORDER BY id").storage()?;
+        let mut stmt = self.conn.prepare("SELECT id, name, limit_minor, currency, period, scope, archived FROM budgets ORDER BY id").storage()?;
         stmt.query_map([], budget_row).storage()?.collect::<rusqlite::Result<_>>().storage()
     }
 
     fn add_budget(&mut self, new: NewBudget) -> RepoResult<Budget> {
         self.conn
             .execute(
-                "INSERT INTO budgets (name, limit_minor, currency, period, scope) VALUES (?1,?2,?3,?4,?5)",
-                params![new.name, new.limit.minor(), new.limit.currency().code(), json_to_text(&new.period), json_to_text(&new.scope)],
+                "INSERT INTO budgets (name, limit_minor, currency, period, scope, archived) VALUES (?1,?2,?3,?4,?5,?6)",
+                params![new.name, new.limit.minor(), new.limit.currency().code(), json_to_text(&new.period), json_to_text(&new.scope), new.archived as i64],
             )
             .storage()?;
         Ok(new.with_id(BudgetId(self.conn.last_insert_rowid())))
@@ -471,8 +491,8 @@ impl Repository for SqliteRepo {
         let changed = self
             .conn
             .execute(
-                "UPDATE budgets SET name = ?1, limit_minor = ?2, currency = ?3, period = ?4, scope = ?5 WHERE id = ?6",
-                params![b.name, b.limit.minor(), b.limit.currency().code(), json_to_text(&b.period), json_to_text(&b.scope), b.id.0],
+                "UPDATE budgets SET name = ?1, limit_minor = ?2, currency = ?3, period = ?4, scope = ?5, archived = ?6 WHERE id = ?7",
+                params![b.name, b.limit.minor(), b.limit.currency().code(), json_to_text(&b.period), json_to_text(&b.scope), b.archived as i64, b.id.0],
             )
             .storage()?;
         self.expect_changed(changed, "budget")
@@ -484,15 +504,15 @@ impl Repository for SqliteRepo {
     }
 
     fn goals(&self) -> RepoResult<Vec<Goal>> {
-        let mut stmt = self.conn.prepare("SELECT id, name, kind, target_minor, currency, deadline FROM goals ORDER BY id").storage()?;
+        let mut stmt = self.conn.prepare("SELECT id, name, kind, target_minor, currency, deadline, archived FROM goals ORDER BY id").storage()?;
         stmt.query_map([], goal_row).storage()?.collect::<rusqlite::Result<_>>().storage()
     }
 
     fn add_goal(&mut self, new: NewGoal) -> RepoResult<Goal> {
         self.conn
             .execute(
-                "INSERT INTO goals (name, kind, target_minor, currency, deadline) VALUES (?1,?2,?3,?4,?5)",
-                params![new.name, enum_to_text(&new.kind), new.target.minor(), new.target.currency().code(), new.deadline.map(date_to_text)],
+                "INSERT INTO goals (name, kind, target_minor, currency, deadline, archived) VALUES (?1,?2,?3,?4,?5,?6)",
+                params![new.name, enum_to_text(&new.kind), new.target.minor(), new.target.currency().code(), new.deadline.map(date_to_text), new.archived as i64],
             )
             .storage()?;
         Ok(new.with_id(GoalId(self.conn.last_insert_rowid())))
@@ -502,8 +522,8 @@ impl Repository for SqliteRepo {
         let changed = self
             .conn
             .execute(
-                "UPDATE goals SET name = ?1, kind = ?2, target_minor = ?3, currency = ?4, deadline = ?5 WHERE id = ?6",
-                params![g.name, enum_to_text(&g.kind), g.target.minor(), g.target.currency().code(), g.deadline.map(date_to_text), g.id.0],
+                "UPDATE goals SET name = ?1, kind = ?2, target_minor = ?3, currency = ?4, deadline = ?5, archived = ?6 WHERE id = ?7",
+                params![g.name, enum_to_text(&g.kind), g.target.minor(), g.target.currency().code(), g.deadline.map(date_to_text), g.archived as i64, g.id.0],
             )
             .storage()?;
         self.expect_changed(changed, "goal")
@@ -616,7 +636,7 @@ mod tests {
         assert_eq!(first.schema_version().unwrap(), migrations::MIGRATIONS.len() as i64);
         drop(first);
         let again = SqliteRepo::open(&path).unwrap(); // re-opening must not re-run anything
-        assert_eq!(again.schema_version().unwrap(), 2);
+        assert_eq!(again.schema_version().unwrap(), migrations::MIGRATIONS.len() as i64);
         assert!(again.integrity_ok().unwrap());
     }
 
@@ -710,5 +730,32 @@ mod tests {
 
         // Vacuum
         assert!(repo.vacuum().is_ok());
+    }
+
+    #[test]
+    fn auto_backups_before_migrating_existing_v2_database() {
+        let path = temp_db("auto-backup-v2");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            for (index, (_name, sql)) in migrations::MIGRATIONS.iter().take(2).enumerate() {
+                let tx = conn.transaction().unwrap();
+                tx.execute_batch(sql).unwrap();
+                tx.pragma_update(None, "user_version", index as i64 + 1).unwrap();
+                tx.commit().unwrap();
+            }
+            assert_eq!(migrations::schema_version(&conn).unwrap(), 2);
+        }
+
+        let repo = SqliteRepo::open(&path).unwrap();
+        assert_eq!(repo.schema_version().unwrap(), migrations::MIGRATIONS.len() as i64);
+        assert!(repo.integrity_ok().unwrap());
+
+        let backups_dir = path.parent().unwrap().join("backups");
+        assert!(backups_dir.exists(), "backups directory should be created before migration");
+        let has_pre_v3 = std::fs::read_dir(&backups_dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|e| e.file_name().to_string_lossy().contains("pre-v3"));
+        assert!(has_pre_v3, "expected a pre-v3 backup file in {}", backups_dir.display());
     }
 }

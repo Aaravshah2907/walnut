@@ -43,6 +43,7 @@ pub struct CategoryRow {
     pub icon_nerd: i64,
     pub icon_symbol: String,
     pub color: String,
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, Insertable)]
@@ -55,6 +56,7 @@ pub struct NewCategoryRow<'a> {
     pub icon_nerd: i64,
     pub icon_symbol: &'a str,
     pub color: &'a str,
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, AsChangeset)]
@@ -67,6 +69,7 @@ pub struct UpdateCategoryRow<'a> {
     pub icon_nerd: i64,
     pub icon_symbol: &'a str,
     pub color: &'a str,
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
@@ -133,6 +136,7 @@ pub struct BudgetRow {
     pub currency: String,
     pub period: String,
     pub scope: String,
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, Insertable)]
@@ -143,6 +147,7 @@ pub struct NewBudgetRow<'a> {
     pub currency: &'a str,
     pub period: &'a str,
     pub scope: &'a str,
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, AsChangeset)]
@@ -153,6 +158,7 @@ pub struct UpdateBudgetRow<'a> {
     pub currency: &'a str,
     pub period: &'a str,
     pub scope: &'a str,
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
@@ -164,6 +170,7 @@ pub struct GoalRow {
     pub target_minor: i64,
     pub currency: String,
     pub deadline: Option<String>,
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, Insertable)]
@@ -174,6 +181,7 @@ pub struct NewGoalRow<'a> {
     pub target_minor: i64,
     pub currency: &'a str,
     pub deadline: Option<&'a str>,
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, AsChangeset)]
@@ -184,6 +192,7 @@ pub struct UpdateGoalRow<'a> {
     pub target_minor: i64,
     pub currency: &'a str,
     pub deadline: Option<&'a str>,
+    pub archived: bool,
 }
 
 #[derive(Debug, Clone, Queryable, Selectable, Insertable, AsChangeset)]

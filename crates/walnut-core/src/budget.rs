@@ -232,7 +232,7 @@ mod tests {
     fn monthly(limit: i64) -> Budget {
         NewBudget {
             name: "Test".into(), limit: Money::from_minor(limit, Currency::USD),
-            period: Period::Monthly, scope: BudgetScope::AllSpending,
+            period: Period::Monthly, scope: BudgetScope::AllSpending, archived: false,
         }
         .with_id(BudgetId(1))
     }

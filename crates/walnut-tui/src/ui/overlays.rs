@@ -653,6 +653,9 @@ pub fn category_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::for
                     slot,
                 );
             }
+            crate::form::CategoryField::Archived => {
+                render_archived_radio(frame, slot, theme, form.archived);
+            }
         }
 
         let under = Rect::new(value_x, y + 1, inner.width.saturating_sub(18), 1);
@@ -682,6 +685,7 @@ pub fn category_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::for
                 }
                 crate::form::CategoryField::Color => "Hex code (e.g. #3b82f6)".into(),
                 crate::form::CategoryField::Parent => "← → to cycle parent category".into(),
+                crate::form::CategoryField::Archived => "← → or Space to toggle".into(),
             };
             frame.render_widget(Paragraph::new(Span::styled(hint, theme.muted())), under);
         }
@@ -783,6 +787,9 @@ pub fn budget_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form:
                     slot,
                 );
             }
+            crate::form::BudgetField::Archived => {
+                render_archived_radio(frame, slot, theme, form.archived);
+            }
         }
 
         let under = Rect::new(value_x, y + 1, inner.width.saturating_sub(18), 1);
@@ -792,6 +799,7 @@ pub fn budget_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form:
                 crate::form::BudgetField::Limit => "Budget limit amount",
                 crate::form::BudgetField::Currency => "← → to cycle currency",
                 crate::form::BudgetField::Period => "← → to cycle period (Monthly, Weekly, ...)",
+                crate::form::BudgetField::Archived => "← → or Space to toggle",
             };
             frame.render_widget(Paragraph::new(Span::styled(hint, theme.muted())), under);
         }
@@ -905,6 +913,9 @@ pub fn goal_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form::G
                     cursor = Some((slot.x + 1 + col as u16, y));
                 }
             }
+            crate::form::GoalField::Archived => {
+                render_archived_radio(frame, slot, theme, form.archived);
+            }
         }
 
         let under = Rect::new(value_x, y + 1, inner.width.saturating_sub(18), 1);
@@ -915,6 +926,7 @@ pub fn goal_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form::G
                 crate::form::GoalField::Currency => "← → to cycle currency",
                 crate::form::GoalField::Kind => "← → to cycle kind (Saving, Spending, Loan)",
                 crate::form::GoalField::Deadline => "Target completion date (YYYY-MM-DD or blank)",
+                crate::form::GoalField::Archived => "← → or Space to toggle",
             };
             frame.render_widget(Paragraph::new(Span::styled(hint, theme.muted())), under);
         }
@@ -941,4 +953,15 @@ pub fn goal_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form::G
     if let Some(pos) = cursor {
         frame.set_cursor_position(pos);
     }
+}
+
+fn render_archived_radio(frame: &mut Frame, slot: Rect, theme: &crate::theme::Theme, archived: bool) {
+    let on = Style::new().add_modifier(Modifier::BOLD);
+    let (a, b) = if archived { ("(●)", "( )") } else { ("( )", "(●)") };
+    let line = Line::from(vec![
+        Span::styled(format!("{b} Active"), if !archived { on } else { theme.muted() }),
+        Span::raw("   "),
+        Span::styled(format!("{a} Archived"), if archived { on } else { theme.muted() }),
+    ]);
+    frame.render_widget(Paragraph::new(line), slot);
 }

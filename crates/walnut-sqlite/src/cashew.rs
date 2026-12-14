@@ -61,6 +61,7 @@ struct SourceCategory {
     flow: Flow,
     icon: String,
     color: Rgb,
+    archived: bool,
 }
 #[derive(Debug)]
 struct SourceGoal {
@@ -95,6 +96,7 @@ struct SourceBudget {
     category_ids: Vec<String>,
     added_ids: Vec<String>,
     income: bool,
+    archived: bool,
 }
 #[derive(Debug)]
 struct CashewData {
@@ -265,10 +267,8 @@ fn load(path: &Path) -> RepoResult<CashewData> {
                 flow: if income { Flow::Income } else { Flow::Expense },
                 icon: emoji,
                 color: source_color(color, categories.len()),
+                archived,
             });
-            if archived {
-                warnings.push(format!("Archived category {name:?} is active after import because Walnut categories do not support archiving."));
-            }
         }
     }
     let mut goals = Vec::new();
@@ -504,9 +504,6 @@ fn load(path: &Path) -> RepoResult<CashewData> {
                 archived,
                 wallet,
             ) = row.map_err(|e| invalid(e.to_string()))?;
-            if archived {
-                continue;
-            }
             let currency = wallets
                 .iter()
                 .find(|w| w.id == wallet)
@@ -582,6 +579,7 @@ fn load(path: &Path) -> RepoResult<CashewData> {
                 category_ids,
                 added_ids,
                 income,
+                archived,
             });
         }
     }
@@ -645,15 +643,35 @@ pub fn import_cashew_atomic(repo: &mut SqliteRepo, path: &Path) -> RepoResult<Ca
     let data = load(path)?;
     let mut summary = None;
     repo.in_transaction(|target| {
-        summary = Some(apply_cashew(target, data)?);
+        summary = Some(apply_cashew_inner(target, data, false)?);
         Ok(())
     })?;
     summary.ok_or_else(|| RepoError::Storage("Cashew import transaction did not complete".into()))
 }
 
+/// Update an existing Walnut SQLite database from a Cashew backup: updates `archived` and metadata
+/// on matched accounts/categories/goals/budgets and appends any new records/transactions atomically.
+pub fn update_cashew_atomic(repo: &mut SqliteRepo, path: &Path) -> RepoResult<CashewImportSummary> {
+    let data = load(path)?;
+    let mut summary = None;
+    repo.in_transaction(|target| {
+        summary = Some(apply_cashew_inner(target, data, true)?);
+        Ok(())
+    })?;
+    summary.ok_or_else(|| RepoError::Storage("Cashew update transaction did not complete".into()))
+}
+
 fn apply_cashew<R: Repository + ?Sized>(
     repo: &mut R,
     data: CashewData,
+) -> RepoResult<CashewImportSummary> {
+    apply_cashew_inner(repo, data, false)
+}
+
+fn apply_cashew_inner<R: Repository + ?Sized>(
+    repo: &mut R,
+    data: CashewData,
+    update_existing: bool,
 ) -> RepoResult<CashewImportSummary> {
     let mut summary = CashewImportSummary {
         warnings: data.warnings,
@@ -666,6 +684,11 @@ fn apply_cashew<R: Repository + ?Sized>(
             .iter()
             .find(|a| a.name.eq_ignore_ascii_case(&w.name) && a.currency == w.currency)
         {
+            if update_existing && a.archived != w.archived {
+                let mut updated = a.clone();
+                updated.archived = w.archived;
+                repo.update_account(&updated)?;
+            }
             account_map.insert(w.id.clone(), a.id);
             summary.accounts_reused += 1;
         } else {
@@ -690,6 +713,11 @@ fn apply_cashew<R: Repository + ?Sized>(
         if let Some(existing) = existing_categories.iter().find(|x| {
             x.name.eq_ignore_ascii_case(&c.name) && x.parent == parent && x.flow == c.flow
         }) {
+            if update_existing && existing.archived != c.archived {
+                let mut updated = existing.clone();
+                updated.archived = c.archived;
+                repo.update_category(&updated)?;
+            }
             category_map.insert(c.id.clone(), existing.id);
             summary.categories_reused += 1;
         } else {
@@ -699,6 +727,7 @@ fn apply_cashew<R: Repository + ?Sized>(
                 flow: c.flow,
                 icon: icon(&c.icon),
                 color: c.color,
+                archived: c.archived,
             })?;
             category_map.insert(c.id.clone(), new.id);
             summary.categories_added += 1;
@@ -707,15 +736,18 @@ fn apply_cashew<R: Repository + ?Sized>(
     let mut goal_map = HashMap::new();
     let existing_goals = repo.goals()?;
     for g in &data.goals {
-        if g.archived {
-            continue;
-        }
         if let Some(goal) = existing_goals.iter().find(|goal| {
-            goal.name.eq_ignore_ascii_case(&g.name)
-                && goal.kind == g.kind
-                && goal.target == g.target
-                && goal.deadline == g.deadline
+            goal.name.eq_ignore_ascii_case(&g.name) && goal.kind == g.kind
         }) {
+            if update_existing
+                && (goal.archived != g.archived || goal.target != g.target || goal.deadline != g.deadline)
+            {
+                let mut updated = goal.clone();
+                updated.archived = g.archived;
+                updated.target = g.target;
+                updated.deadline = g.deadline;
+                repo.update_goal(&updated)?;
+            }
             goal_map.insert(g.id.clone(), goal.id);
             summary.goals_reused += 1;
         } else {
@@ -724,6 +756,7 @@ fn apply_cashew<R: Repository + ?Sized>(
                 kind: g.kind,
                 target: g.target,
                 deadline: g.deadline,
+                archived: g.archived,
             })?;
             goal_map.insert(g.id.clone(), goal.id);
             summary.goals_added += 1;
@@ -805,13 +838,25 @@ fn apply_cashew<R: Repository + ?Sized>(
             limit: b.limit,
             period: b.period,
             scope,
+            archived: b.archived,
         };
-        if existing_budgets.iter().any(|budget| {
-            budget.name.eq_ignore_ascii_case(&new_budget.name)
-                && budget.limit == new_budget.limit
-                && budget.period == new_budget.period
-                && budget.scope == new_budget.scope
-        }) {
+        if let Some(existing) = existing_budgets
+            .iter()
+            .find(|budget| budget.name.eq_ignore_ascii_case(&new_budget.name))
+        {
+            if update_existing
+                && (existing.archived != new_budget.archived
+                    || existing.limit != new_budget.limit
+                    || existing.period != new_budget.period
+                    || existing.scope != new_budget.scope)
+            {
+                let mut updated = existing.clone();
+                updated.archived = new_budget.archived;
+                updated.limit = new_budget.limit;
+                updated.period = new_budget.period;
+                updated.scope = new_budget.scope;
+                repo.update_budget(&updated)?;
+            }
             summary.budgets_reused += 1;
         } else {
             repo.add_budget(new_budget)?;
@@ -1047,6 +1092,44 @@ mod tests {
         let txs = target.transactions(&Default::default()).unwrap();
         assert_eq!(txs.len(), 1);
         assert_eq!(txs[0].date, NaiveDate::from_ymd_opt(2025, 6, 23).unwrap());
+        let _ = std::fs::remove_file(source_path);
+        let _ = std::fs::remove_file(target_path);
+    }
+
+    #[test]
+    fn update_cashew_syncs_archived_flags_and_appends_new_records() {
+        let source_path = unique_temp_path("walnut-cashew-update", ".sqlite");
+        let c = Connection::open(&source_path).unwrap();
+        c.execute_batch("CREATE TABLE wallets(wallet_pk TEXT PRIMARY KEY,name TEXT,currency TEXT,archived INTEGER,\"order\" INTEGER);CREATE TABLE categories(category_pk TEXT PRIMARY KEY,name TEXT,main_category_pk TEXT,income INTEGER,archived INTEGER,emoji_icon_name TEXT,colour TEXT,\"order\" INTEGER);CREATE TABLE objectives(objective_pk TEXT PRIMARY KEY,name TEXT,type INTEGER,amount REAL,end_date INTEGER,archived INTEGER,wallet_fk TEXT,\"order\" INTEGER);CREATE TABLE transactions(transaction_pk TEXT PRIMARY KEY,wallet_fk TEXT,sub_category_fk TEXT,category_fk TEXT,name TEXT,note TEXT,amount REAL,date_created INTEGER,original_date_due INTEGER,income INTEGER,reoccurrence INTEGER,period_length INTEGER,end_date INTEGER,paid INTEGER,type INTEGER,objective_fk TEXT,objective_loan_fk TEXT,paired_transaction_fk TEXT,budget_fks_exclude TEXT);CREATE TABLE budgets(budget_pk TEXT PRIMARY KEY,name TEXT,amount REAL,start_date INTEGER,end_date INTEGER,category_fks TEXT,income INTEGER,added_transactions_only INTEGER,period_length INTEGER,reoccurrence INTEGER,category_fks_exclude TEXT,budget_transaction_filters TEXT,archived INTEGER,wallet_fk TEXT,\"order\" INTEGER);").unwrap();
+        c.execute("INSERT INTO wallets VALUES('w1','Checking','USD',0,0)", []).unwrap();
+        c.execute("INSERT INTO categories VALUES('c1','Food',NULL,0,0,'🍔','#ff0000',0)", []).unwrap();
+        c.execute("INSERT INTO objectives VALUES('g1','Laptop',0,1000.0,NULL,0,'w1',0)", []).unwrap();
+        c.execute("INSERT INTO budgets VALUES('b1','Monthly',500.0,1700000000,1702592000,NULL,0,0,1,3,NULL,NULL,0,'w1',0)", []).unwrap();
+
+        let target_path = unique_temp_path("walnut-cashew-update-target", ".sqlite");
+        let mut target = SqliteRepo::open(&target_path).unwrap();
+        import_cashew_atomic(&mut target, &source_path).unwrap();
+        assert!(!target.categories().unwrap()[0].archived);
+        assert!(!target.goals().unwrap()[0].archived);
+        assert!(!target.budgets().unwrap()[0].archived);
+
+        // Now archive category, goal, and budget in Cashew and add a transaction
+        c.execute("UPDATE categories SET archived = 1 WHERE category_pk = 'c1'", []).unwrap();
+        c.execute("UPDATE objectives SET archived = 1 WHERE objective_pk = 'g1'", []).unwrap();
+        c.execute("UPDATE budgets SET archived = 1 WHERE budget_pk = 'b1'", []).unwrap();
+        let created = NaiveDate::from_ymd_opt(2025, 6, 23).unwrap().and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp();
+        c.execute(
+            "INSERT INTO transactions VALUES('t1','w1',NULL,'c1','Dinner','',-25.0,?1,?1,0,NULL,NULL,NULL,1,NULL,NULL,NULL,NULL,NULL)",
+            [created],
+        ).unwrap();
+        drop(c);
+
+        let summary = update_cashew_atomic(&mut target, &source_path).unwrap();
+        assert_eq!(summary.transactions_added, 1);
+        assert!(target.categories().unwrap()[0].archived);
+        assert!(target.goals().unwrap()[0].archived);
+        assert!(target.budgets().unwrap()[0].archived);
+
         let _ = std::fs::remove_file(source_path);
         let _ = std::fs::remove_file(target_path);
     }

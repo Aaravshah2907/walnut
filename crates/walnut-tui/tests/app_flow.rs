@@ -555,7 +555,7 @@ fn cli_transfer_and_filtered_search() {
         populate(&mut repo, demo_today(), 7).unwrap();
         repo.add_category(walnut_core::model::NewCategory {
             name: "Bank Fees".into(), parent: None, flow: walnut_core::model::Flow::Expense,
-            icon: walnut_core::model::Icon::new("$", '$', '$'), color: walnut_core::model::Rgb(10, 20, 30),
+            icon: walnut_core::model::Icon::new("$", '$', '$'), color: walnut_core::model::Rgb(10, 20, 30), archived: false,
         }).unwrap();
     }
 
@@ -647,10 +647,11 @@ fn tui_transfer_form_creates_paired_transactions() {
         flow: walnut_core::model::Flow::Transfer,
         icon: walnut_core::model::Icon::new("⇄", '⇄', '⇄'),
         color: walnut_core::model::Rgb::from_hex("#7a889b").unwrap(),
+        archived: false,
     }).expect("add transfer category").id;
     let fee_cat = app.repo.add_category(walnut_core::model::NewCategory {
         name: "Selected Fees".into(), parent: None, flow: walnut_core::model::Flow::Expense,
-        icon: walnut_core::model::Icon::new("$", '$', '$'), color: walnut_core::model::Rgb(20, 30, 40),
+        icon: walnut_core::model::Icon::new("$", '$', '$'), color: walnut_core::model::Rgb(20, 30, 40), archived: false,
     }).expect("add fee category").id;
     app.reload();
 
@@ -952,6 +953,7 @@ fn kind_is_locked_from_left_right_and_autofills_from_category() {
         color: walnut_core::model::Rgb(200, 100, 50),
         flow: walnut_core::model::Flow::Expense,
         parent: None,
+        archived: false,
     }).unwrap();
     let coffee = app.repo.add_category(walnut_core::model::NewCategory {
         name: "Coffee".into(),
@@ -959,6 +961,7 @@ fn kind_is_locked_from_left_right_and_autofills_from_category() {
         color: walnut_core::model::Rgb(150, 100, 50),
         flow: walnut_core::model::Flow::Expense,
         parent: Some(food.id),
+        archived: false,
     }).unwrap();
     let salary = app.repo.add_category(walnut_core::model::NewCategory {
         name: "Salary".into(),
@@ -966,6 +969,7 @@ fn kind_is_locked_from_left_right_and_autofills_from_category() {
         color: walnut_core::model::Rgb(50, 180, 100),
         flow: walnut_core::model::Flow::Income,
         parent: None,
+        archived: false,
     }).unwrap();
     app.data = walnut_tui::data::Dataset::load(app.repo.as_ref(), app.data.today).unwrap();
 
@@ -1472,6 +1476,7 @@ fn quick_add_bar_prefills_transaction_form_and_autofills_kind() {
         color: walnut_core::model::Rgb(50, 180, 100),
         flow: walnut_core::model::Flow::Income,
         parent: None,
+        archived: false,
     }).unwrap();
     app.data = walnut_tui::data::Dataset::load(app.repo.as_ref(), app.data.today).unwrap();
 
@@ -1595,6 +1600,72 @@ fn palette_backup_and_integrity_work_with_sqlite_repo() {
     assert!(backup_dir.exists());
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn archiving_categories_budgets_and_goals_hides_from_lists_and_pickers_but_keeps_history() {
+    let mut app = app();
+    let cat_id = app.data.categories.iter().find(|c| c.parent.is_none() && c.flow == walnut_core::model::Flow::Expense).unwrap().id;
+    let acct_id = app.data.accounts[0].id;
+    app.repo.add_transaction(walnut_core::model::NewTransaction {
+        account: acct_id,
+        category: Some(cat_id),
+        title: "Historical entry".into(),
+        amount: walnut_core::money::Money::from_minor(-500, app.data.settings.base_currency),
+        date: app.data.today,
+        note: String::new(),
+        recurrence: None,
+        goal: None,
+        tags: vec![],
+        kind: walnut_core::model::TxKind::Normal,
+        status: walnut_core::model::TxStatus::Paid,
+        rate_to_base: None,
+    }).unwrap();
+    app.reload();
+
+    // Archive the category via CategoryForm
+    let cat = app.data.category(Some(cat_id)).unwrap().clone();
+    let mut cf = walnut_tui::form::CategoryForm::new_edit(cat, &app.data);
+    cf.field = walnut_tui::form::CategoryField::Archived;
+    app.overlay = Overlay::CategoryForm(Box::new(cf));
+    app.on_msg(press(KeyCode::Char(' ')));
+    app.on_msg(press(KeyCode::Enter));
+
+    // Hidden by default in visible_categories, shown when ToggleArchived ('v') is active
+    assert!(!app.visible_categories().iter().any(|(c, _)| c.id == cat_id));
+    app.on_msg(press(KeyCode::Char('v')));
+    assert!(app.visible_categories().iter().any(|(c, _)| c.id == cat_id));
+    app.on_msg(press(KeyCode::Char('v')));
+
+    // Excluded from new transaction category picker, but Dataset::category still resolves history
+    let mut tx_form = walnut_tui::form::Form::new(&app.data);
+    for _ in 0..app.data.categories.len() + 2 {
+        tx_form.cycle_category(&app.data, 1);
+        assert_ne!(tx_form.category, Some(cat_id), "archived category must not appear in picker");
+    }
+    assert!(app.data.category(Some(cat_id)).is_some());
+
+    // Archive a budget and a goal via their edit forms
+    let b = app.data.budgets[0].clone();
+    let mut bf = walnut_tui::form::BudgetForm::new_edit(b.clone());
+    bf.field = walnut_tui::form::BudgetField::Archived;
+    app.overlay = Overlay::BudgetForm(Box::new(bf));
+    app.on_msg(press(KeyCode::Char(' ')));
+    app.on_msg(press(KeyCode::Enter));
+    assert!(!app.visible_budgets().iter().any(|x| x.id == b.id));
+
+    let g = app.data.goals[0].clone();
+    let mut gf = walnut_tui::form::GoalForm::new_edit(g.clone());
+    gf.field = walnut_tui::form::GoalField::Archived;
+    app.overlay = Overlay::GoalForm(Box::new(gf));
+    app.on_msg(press(KeyCode::Char(' ')));
+    app.on_msg(press(KeyCode::Enter));
+    assert!(!app.visible_goals().iter().any(|x| x.id == g.id));
+
+    // Toggle 'v' reveals archived budget and goal
+    app.on_msg(press(KeyCode::Char('v')));
+    assert!(app.visible_budgets().iter().any(|x| x.id == b.id));
+    assert!(app.visible_goals().iter().any(|x| x.id == g.id));
 }
 
 

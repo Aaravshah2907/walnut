@@ -492,14 +492,21 @@ impl Form {
     }
 
     pub fn cycle_transfer_fee_category(&mut self, data: &Dataset, delta: i32) {
-        let categories: Vec<_> = data.categories.iter().filter(|c| c.flow == walnut_core::model::Flow::Expense).collect();
+        let categories: Vec<_> = data
+            .categories
+            .iter()
+            .filter(|c| !c.archived && c.flow == walnut_core::model::Flow::Expense)
+            .collect();
         if !categories.is_empty() {
             self.transfer_fee_category = (self.transfer_fee_category as i32 + delta).rem_euclid(categories.len() as i32) as usize;
         }
     }
 
     pub fn selected_transfer_fee_category<'a>(&self, data: &'a Dataset) -> Option<&'a walnut_core::model::Category> {
-        data.categories.iter().filter(|c| c.flow == walnut_core::model::Flow::Expense).nth(self.transfer_fee_category)
+        data.categories
+            .iter()
+            .filter(|c| !c.archived && c.flow == walnut_core::model::Flow::Expense)
+            .nth(self.transfer_fee_category)
     }
 
     /// Characters a field accepts: amounts and dates are filtered while typing.
@@ -580,7 +587,10 @@ impl Form {
         let Some(parent) = self.selected_parent_category(data) else {
             return Vec::new();
         };
-        data.categories.iter().filter(|c| c.parent == Some(parent.id)).collect()
+        data.categories
+            .iter()
+            .filter(|c| !c.archived && c.parent == Some(parent.id))
+            .collect()
     }
 
     /// Step through top-level non-transfer categories (None, then each root) with ←/→ and auto-fill kind.
@@ -589,7 +599,7 @@ impl Form {
             .chain(
                 data.categories
                     .iter()
-                    .filter(|c| c.parent.is_none() && c.flow != walnut_core::model::Flow::Transfer)
+                    .filter(|c| !c.archived && c.parent.is_none() && c.flow != walnut_core::model::Flow::Transfer)
                     .map(|c| Some(c.id)),
             )
             .collect();
@@ -876,6 +886,7 @@ pub enum CategoryField {
     NerdIcon,
     Color,
     Parent,
+    Archived,
 }
 
 impl CategoryField {
@@ -887,6 +898,7 @@ impl CategoryField {
             CategoryField::NerdIcon => "Nerd Icon",
             CategoryField::Color => "Hex Color",
             CategoryField::Parent => "Parent Category",
+            CategoryField::Archived => "Archived",
         }
     }
 }
@@ -905,6 +917,7 @@ pub struct CategoryForm {
     pub nerd_auto: bool,
     pub color: InputState,
     pub parent_idx: usize, // 0 is (None), 1.. are data.categories
+    pub archived: bool,
     pub error: Option<String>,
 }
 
@@ -1071,6 +1084,7 @@ impl CategoryForm {
             nerd_auto: false,
             color: InputState::new("#64748b"),
             parent_idx: 0,
+            archived: false,
             error: None,
         }
     }
@@ -1098,19 +1112,24 @@ impl CategoryForm {
             nerd_auto: false,
             color: InputState::new(&category.color.to_hex()),
             parent_idx,
+            archived: category.archived,
             error: None,
         }
     }
 
     pub fn fields(&self) -> Vec<CategoryField> {
-        vec![
+        let mut f = vec![
             CategoryField::Name,
             CategoryField::Flow,
             CategoryField::Icon,
             CategoryField::NerdIcon,
             CategoryField::Color,
             CategoryField::Parent,
-        ]
+        ];
+        if self.editing.is_some() {
+            f.push(CategoryField::Archived);
+        }
+        f
     }
 
     /// Live matches for the Nerd Icon search query (or all presets when empty).
@@ -1213,6 +1232,7 @@ pub enum BudgetField {
     Limit,
     Currency,
     Period,
+    Archived,
 }
 
 impl BudgetField {
@@ -1222,6 +1242,7 @@ impl BudgetField {
             BudgetField::Limit => "Limit",
             BudgetField::Currency => "Currency",
             BudgetField::Period => "Period",
+            BudgetField::Archived => "Archived",
         }
     }
 }
@@ -1233,6 +1254,7 @@ pub struct BudgetForm {
     pub limit: InputState,
     pub currency_idx: usize,
     pub period_idx: usize,
+    pub archived: bool,
     pub error: Option<String>,
 }
 
@@ -1254,6 +1276,7 @@ impl BudgetForm {
             limit: InputState::new(""),
             currency_idx: curr_idx,
             period_idx: 0,
+            archived: false,
             error: None,
         }
     }
@@ -1271,13 +1294,14 @@ impl BudgetForm {
             limit: InputState::new(&limit),
             currency_idx: curr_idx,
             period_idx,
+            archived: b.archived,
             error: None,
         }
     }
 
     pub fn fields(&self) -> Vec<BudgetField> {
         if self.editing.is_some() {
-            vec![BudgetField::Name, BudgetField::Limit, BudgetField::Period]
+            vec![BudgetField::Name, BudgetField::Limit, BudgetField::Period, BudgetField::Archived]
         } else {
             vec![BudgetField::Name, BudgetField::Limit, BudgetField::Currency, BudgetField::Period]
         }
@@ -1319,6 +1343,7 @@ pub enum GoalField {
     Currency,
     Kind,
     Deadline,
+    Archived,
 }
 
 impl GoalField {
@@ -1329,6 +1354,7 @@ impl GoalField {
             GoalField::Currency => "Currency",
             GoalField::Kind => "Kind",
             GoalField::Deadline => "Deadline",
+            GoalField::Archived => "Archived",
         }
     }
 }
@@ -1341,6 +1367,7 @@ pub struct GoalForm {
     pub currency_idx: usize,
     pub kind_idx: usize,
     pub deadline: InputState,
+    pub archived: bool,
     pub error: Option<String>,
 }
 
@@ -1362,6 +1389,7 @@ impl GoalForm {
             currency_idx: curr_idx,
             kind_idx: 0,
             deadline: InputState::new(""),
+            archived: false,
             error: None,
         }
     }
@@ -1381,13 +1409,14 @@ impl GoalForm {
             currency_idx: curr_idx,
             kind_idx,
             deadline: InputState::new(&dl),
+            archived: g.archived,
             error: None,
         }
     }
 
     pub fn fields(&self) -> Vec<GoalField> {
         if self.editing.is_some() {
-            vec![GoalField::Name, GoalField::Target, GoalField::Kind, GoalField::Deadline]
+            vec![GoalField::Name, GoalField::Target, GoalField::Kind, GoalField::Deadline, GoalField::Archived]
         } else {
             vec![GoalField::Name, GoalField::Target, GoalField::Currency, GoalField::Kind, GoalField::Deadline]
         }

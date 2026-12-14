@@ -114,7 +114,7 @@ impl<R: Repository> Seeder<'_, R> {
 }
 
 fn cat(repo: &mut impl Repository, name: &str, parent: Option<CategoryId>, flow: Flow, icon: Icon, rgb: Rgb) -> RepoResult<CategoryId> {
-    Ok(repo.add_category(NewCategory { name: name.into(), parent, flow, icon, color: rgb })?.id)
+    Ok(repo.add_category(NewCategory { name: name.into(), parent, flow, icon, color: rgb, archived: false })?.id)
 }
 
 fn d(y: i32, m: u32, day: u32) -> NaiveDate {
@@ -201,6 +201,7 @@ pub fn seed_starter_template<R: Repository>(repo: &mut R, base_currency: Currenc
         limit: budget_amount,
         period: Period::Monthly,
         scope: BudgetScope::AllSpending,
+        archived: false,
     })?;
 
     let food_budget = Money::from_minor(40_000, base_currency);
@@ -209,6 +210,7 @@ pub fn seed_starter_template<R: Repository>(repo: &mut R, base_currency: Currenc
         limit: food_budget,
         period: Period::Monthly,
         scope: BudgetScope::Categories(vec![food]),
+        archived: false,
     })?;
 
     let fun_budget = Money::from_minor(15_000, base_currency);
@@ -217,6 +219,7 @@ pub fn seed_starter_template<R: Repository>(repo: &mut R, base_currency: Currenc
         limit: fun_budget,
         period: Period::Monthly,
         scope: BudgetScope::Categories(vec![fun]),
+        archived: false,
     })?;
 
     // Starter goal templates: savings goal + debt paydown goal
@@ -226,6 +229,7 @@ pub fn seed_starter_template<R: Repository>(repo: &mut R, base_currency: Currenc
         kind: GoalKind::Saving,
         target: goal_target,
         deadline: Some(today + chrono::Duration::days(365)),
+        archived: false,
     })?;
 
     let debt_target = Money::from_minor(200_000, base_currency);
@@ -234,6 +238,7 @@ pub fn seed_starter_template<R: Repository>(repo: &mut R, base_currency: Currenc
         kind: GoalKind::Loan,
         target: debt_target,
         deadline: Some(today + chrono::Duration::days(180)),
+        archived: false,
     })?;
 
     // Paused recurring templates / subscriptions with future start dates (activate with 1 key: 'p' to mark paid)
@@ -452,9 +457,9 @@ pub fn populate<R: Repository>(repo: &mut R, today: NaiveDate, seed: u64) -> Rep
     trip.push(flights);
 
     // Savings transfers (linked to the emergency-fund goal below) and a loan to a friend.
-    let emergency = s.repo.add_goal(NewGoal { name: "Emergency fund".into(), kind: GoalKind::Saving, target: Money::from_minor(1_500_000, usd), deadline: None })?.id;
-    let laptop = s.repo.add_goal(NewGoal { name: "New laptop".into(), kind: GoalKind::Saving, target: Money::from_minor(200_000, usd), deadline: Some(today + Days::new(100)) })?.id;
-    let loan = s.repo.add_goal(NewGoal { name: "Sam repays $200".into(), kind: GoalKind::Loan, target: Money::from_minor(20_000, usd), deadline: None })?.id;
+    let emergency = s.repo.add_goal(NewGoal { name: "Emergency fund".into(), kind: GoalKind::Saving, target: Money::from_minor(1_500_000, usd), deadline: None, archived: false })?.id;
+    let laptop = s.repo.add_goal(NewGoal { name: "New laptop".into(), kind: GoalKind::Saving, target: Money::from_minor(200_000, usd), deadline: Some(today + Days::new(100)), archived: false })?.id;
+    let loan = s.repo.add_goal(NewGoal { name: "Sam repays $200".into(), kind: GoalKind::Loan, target: Money::from_minor(20_000, usd), deadline: None, archived: false })?.id;
     for k in 0..6u64 {
         let date = today - Days::new(27 * k + 3);
         let mut tx = s.add(Spec { account: savings, category: "Transfer", title: "Transfer to savings", date, minor: 50_000, currency: usd, kind: TxKind::Transfer, rate: None })?;
@@ -470,10 +475,10 @@ pub fn populate<R: Repository>(repo: &mut R, today: NaiveDate, seed: u64) -> Rep
 
     // Budgets: a monthly overall cap, a category budget, a weekly one and a hand-picked trip budget.
     let repo = s.repo;
-    repo.add_budget(NewBudget { name: "Monthly spending".into(), limit: Money::from_minor(260_000, usd), period: Period::Monthly, scope: BudgetScope::AllSpending })?;
-    repo.add_budget(NewBudget { name: "Food".into(), limit: Money::from_minor(65_000, usd), period: Period::Monthly, scope: BudgetScope::Categories(vec![food]) })?;
-    repo.add_budget(NewBudget { name: "Coffee habit".into(), limit: Money::from_minor(2500, usd), period: Period::Weekly, scope: BudgetScope::Categories(vec![coffee]) })?;
-    repo.add_budget(NewBudget { name: "Japan trip".into(), limit: Money::from_minor(250_000, usd), period: Period::Custom { start: d(today.year(), 1, 1), end: today + Days::new(30) }, scope: BudgetScope::Added(trip) })?;
+    repo.add_budget(NewBudget { name: "Monthly spending".into(), limit: Money::from_minor(260_000, usd), period: Period::Monthly, scope: BudgetScope::AllSpending, archived: false })?;
+    repo.add_budget(NewBudget { name: "Food".into(), limit: Money::from_minor(65_000, usd), period: Period::Monthly, scope: BudgetScope::Categories(vec![food]), archived: false })?;
+    repo.add_budget(NewBudget { name: "Coffee habit".into(), limit: Money::from_minor(2500, usd), period: Period::Weekly, scope: BudgetScope::Categories(vec![coffee]), archived: false })?;
+    repo.add_budget(NewBudget { name: "Japan trip".into(), limit: Money::from_minor(250_000, usd), period: Period::Custom { start: d(today.year(), 1, 1), end: today + Days::new(30) }, scope: BudgetScope::Added(trip), archived: false })?;
 
     repo.save_settings(&Settings::default())?;
     repo.save_rates(&demo_rates())?;

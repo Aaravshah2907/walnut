@@ -900,6 +900,7 @@ async fn v1_add_category(
             flow,
             icon: walnut_core::model::Icon::new(&body.icon.emoji, body.icon.nerd, body.icon.symbol),
             color,
+            archived: false,
         })?;
         Ok(V1Category {
             id: category.id.0,

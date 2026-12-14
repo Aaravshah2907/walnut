@@ -356,6 +356,7 @@ pub mod testing {
                 flow: Flow::Expense,
                 icon: Icon::new("🛒", '🛒', 'G'),
                 color: Rgb(50, 150, 200),
+                archived: false,
             })
             .unwrap();
         let mut updated = cat.clone();

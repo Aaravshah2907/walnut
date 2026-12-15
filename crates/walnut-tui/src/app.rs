@@ -273,6 +273,7 @@ pub enum Undo {
     Added(Vec<TransactionId>),
     Deleted(Vec<Transaction>),
     Edited(Transaction),
+    EditedBatch(Vec<Transaction>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -772,6 +773,11 @@ impl App {
             Action::ToggleIcons => self.change_setting(2, 1),
             Action::RefreshRates => self.refresh_rates(),
             Action::MarkPaid => self.mark_paid(),
+            Action::BulkCategory => {
+                if self.tab == Tab::Transactions {
+                    self.open_picker();
+                }
+            }
             Action::Undo => self.undo_last(),
             Action::Yank => self.yank_selected(),
             Action::OpenEditor => self.open_editor_for_note(),
@@ -1214,19 +1220,44 @@ impl App {
     }
 
     fn mark_paid(&mut self) {
-        let Some(old) = self.selected_tx().filter(|t| t.status == TxStatus::Upcoming).cloned() else {
-            return self.toast("Select an upcoming item to mark it paid");
-        };
-        let mut paid = old.clone();
-        paid.status = TxStatus::Paid;
-        match self.repo.update_transaction(&paid) {
-            Ok(()) => {
-                self.undo.push(Undo::Edited(old));
-                self.reload();
-                self.toast("Marked as paid");
+        if self.tx.marked.is_empty() {
+            let Some(old) = self.selected_tx().filter(|t| t.status == TxStatus::Upcoming).cloned() else {
+                return self.toast("Select an upcoming item to mark it paid");
+            };
+            let mut paid = old.clone();
+            paid.status = TxStatus::Paid;
+            match self.repo.update_transaction(&paid) {
+                Ok(()) => {
+                    self.undo.push(Undo::Edited(old));
+                    self.reload();
+                    self.toast("Marked as paid");
+                }
+                Err(e) => self.error(e.to_string()),
             }
-            Err(e) => self.error(e.to_string()),
+            return;
         }
+        let mut ids: Vec<_> = self.tx.marked.iter().copied().collect();
+        ids.sort();
+        let mut olds = Vec::new();
+        for id in ids {
+            if let Ok(mut tx) = self.repo.transaction(id)
+                && tx.status == TxStatus::Upcoming
+            {
+                let old = tx.clone();
+                tx.status = TxStatus::Paid;
+                if self.repo.update_transaction(&tx).is_ok() {
+                    olds.push(old);
+                }
+            }
+        }
+        if olds.is_empty() {
+            return self.toast("No upcoming items among marked");
+        }
+        let n = olds.len();
+        self.undo.push(Undo::EditedBatch(olds));
+        self.tx.marked.clear();
+        self.reload();
+        self.toast(format!("Marked {n} as paid (press u to undo)"));
     }
 
     fn undo_last(&mut self) {
@@ -1234,6 +1265,7 @@ impl App {
         let result = match op {
             Undo::Added(ids) => ids.into_iter().try_for_each(|id| self.repo.delete_transaction(id)),
             Undo::Edited(old) => self.repo.update_transaction(&old),
+            Undo::EditedBatch(olds) => olds.into_iter().try_for_each(|old| self.repo.update_transaction(&old)),
             Undo::Deleted(txs) => txs.into_iter().try_for_each(|t| self.repo.add_transaction(t.into_new()).map(|_| ())),
         };
         match result {
@@ -2496,27 +2528,30 @@ impl App {
 
     fn picker_key(&mut self, key: KeyEvent) {
         let Overlay::CategoryPicker(mut p) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
-        let tree = self.data.category_tree();
+        let tree = self.data.active_category_tree();
         match key.code {
             KeyCode::Esc => return,
             KeyCode::Down | KeyCode::Char('j') => p.selected = (p.selected + 1).min(tree.len().saturating_sub(1)),
             KeyCode::Up | KeyCode::Char('k') => p.selected = p.selected.saturating_sub(1),
             KeyCode::Enter => {
                 let Some(category) = tree.get(p.selected).map(|(c, _)| c.id) else { return };
-                let mut changed = 0;
+                let mut olds = Vec::new();
                 for id in &p.ids {
                     if let Ok(mut tx) = self.repo.transaction(*id) {
                         let old = tx.clone();
                         tx.category = Some(category);
                         if self.repo.update_transaction(&tx).is_ok() {
-                            self.undo.push(Undo::Edited(old));
-                            changed += 1;
+                            olds.push(old);
                         }
                     }
                 }
+                let changed = olds.len();
+                if !olds.is_empty() {
+                    self.undo.push(Undo::EditedBatch(olds));
+                }
                 self.tx.marked.clear();
                 self.reload();
-                self.toast(format!("Updated {changed} transaction(s)"));
+                self.toast(format!("Updated {changed} transaction(s) (press u to undo)"));
                 return;
             }
             _ => {}

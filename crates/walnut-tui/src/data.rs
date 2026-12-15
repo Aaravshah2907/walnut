@@ -57,5 +57,20 @@ impl Dataset {
         }
         out
     }
+
+    /// Non-archived categories and subcategories in tree order (for transaction assignment pickers).
+    pub fn active_category_tree(&self) -> Vec<(&Category, usize)> {
+        let mut out = Vec::new();
+        for root in self.categories.iter().filter(|c| c.parent.is_none() && !c.archived) {
+            out.push((root, 0));
+            out.extend(
+                self.categories
+                    .iter()
+                    .filter(|c| c.parent == Some(root.id) && !c.archived)
+                    .map(|c| (c, 1)),
+            );
+        }
+        out
+    }
 }
 // ANCHOR_END: dataset

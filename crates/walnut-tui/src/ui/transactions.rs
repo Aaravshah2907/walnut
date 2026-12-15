@@ -52,10 +52,14 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         if app.tx.searching { Style::new().add_modifier(Modifier::UNDERLINED) } else { Style::new() },
     ));
     let marked = app.tx.marked.len();
-    spans.push(Span::styled(
-        format!("  │  {} of {total}{}", rows_data.len(), if marked > 0 { format!("  │  {marked} marked") } else { String::new() }),
-        theme.muted(),
-    ));
+    spans.push(Span::styled(format!("  │  {} of {total}", rows_data.len()), theme.muted()));
+    if marked > 0 {
+        spans.push(Span::styled(
+            format!("  │  {marked} marked"),
+            Style::new().fg(theme.accent).add_modifier(Modifier::BOLD),
+        ));
+        spans.push(Span::styled(" (Esc clear)", theme.muted()));
+    }
     frame.render_widget(Paragraph::new(Line::from(spans)), bar);
     if app.tx.searching {
         frame.set_cursor_position((cursor_x, bar.y));

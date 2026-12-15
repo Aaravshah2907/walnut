@@ -171,6 +171,9 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
     common.extend([("/", "search"), (":", "commands"), ("?", "help"), ("q", "quit")]);
 
     let tab_specific: &[(&str, &str)] = match app.tab {
+        Tab::Transactions if !app.tx.marked.is_empty() => &[
+            ("c", "categorize"), ("p", "mark paid"), ("d", "delete"), ("esc", "clear marks"), ("space", "toggle"),
+        ],
         Tab::Transactions => &[("j/k", "move"), ("e", "edit"), ("d", "delete"), ("space", "mark"), ("f", "filter"), ("p", "pay")],
         Tab::Accounts => &[("j/k", "select"), ("←/→", "pane"), ("a", "add account"), ("e", "edit"), ("d", "delete"), ("s", "sort"), ("v", "archived")],
         Tab::Categories => &[("j/k", "select"), ("←/→", "pane"), ("space", "expand/collapse"), ("a", "add category"), ("e", "edit"), ("d", "delete"), ("v", "archived")],

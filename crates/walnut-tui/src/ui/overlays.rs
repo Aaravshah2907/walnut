@@ -150,7 +150,7 @@ pub fn confirm(frame: &mut Frame, area: Rect, app: &App, c: &Confirm) {
 
 pub fn category_picker(frame: &mut Frame, area: Rect, app: &App, p: &CategoryPicker) {
     let (theme, data) = (&app.theme, &app.data);
-    let tree = data.category_tree();
+    let tree = data.active_category_tree();
     let rect = centered(area, 40, (tree.len() as u16 + 4).min(area.height));
     frame.render_widget(Clear, rect);
     let block = panel(theme, &format!("Set category for {} item(s)", p.ids.len()));

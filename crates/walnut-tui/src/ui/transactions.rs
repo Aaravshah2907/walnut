@@ -13,9 +13,15 @@ use crate::fmt::{category_spans, describe_recurrence, ellipsize};
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
     if area.width >= 100 {
-        let [list, details] = Layout::horizontal([Constraint::Min(60), Constraint::Length(38)]).areas(area);
+        let [list, rhs] = Layout::horizontal([Constraint::Min(60), Constraint::Length(38)]).areas(area);
         draw_list(frame, list, app);
-        draw_details(frame, details, app);
+        if rhs.height >= 14 {
+            let [details, summary] = Layout::vertical([Constraint::Min(8), Constraint::Length(6)]).areas(rhs);
+            draw_details(frame, details, app);
+            draw_summary(frame, summary, app);
+        } else {
+            draw_details(frame, rhs, app);
+        }
     } else {
         draw_list(frame, area, app);
     }
@@ -185,4 +191,68 @@ fn draw_details(frame: &mut Frame, area: Rect, app: &App) {
         lines.push(Line::from(vec![label("Goal"), Span::raw(goal.name.clone())]));
     }
     frame.render_widget(Paragraph::new(lines).wrap(ratatui::widgets::Wrap { trim: true }), inner);
+}
+
+fn draw_summary(frame: &mut Frame, area: Rect, app: &App) {
+    let (theme, data) = (&app.theme, &app.data);
+    let conv = data.converter();
+    let marked_mode = !app.tx.marked.is_empty();
+    let txs: Vec<&Transaction> = if marked_mode {
+        data.transactions
+            .iter()
+            .filter(|t| app.tx.marked.contains(&t.id))
+            .collect()
+    } else {
+        app.visible_txs()
+    };
+
+    let title = if marked_mode {
+        format!("Selected ({} marked)", txs.len())
+    } else {
+        format!("Summary ({} shown)", txs.len())
+    };
+    let block = panel(theme, &title);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let mut income_minor: i64 = 0;
+    let mut expense_minor: i64 = 0;
+    for tx in &txs {
+        let base_amt = conv.to_base(tx).unwrap_or(tx.amount);
+        if base_amt.minor() >= 0 {
+            income_minor = income_minor.saturating_add(base_amt.minor());
+        } else {
+            expense_minor = expense_minor.saturating_add(base_amt.minor());
+        }
+    }
+    let net_minor = income_minor.saturating_add(expense_minor);
+    let mask = |m: walnut_core::Money| {
+        if app.config.ui.privacy_mode {
+            "••••".to_string()
+        } else {
+            m.to_string()
+        }
+    };
+    let income = walnut_core::Money::from_minor(income_minor, conv.base);
+    let expense = walnut_core::Money::from_minor(expense_minor, conv.base);
+    let net = walnut_core::Money::from_minor(net_minor, conv.base);
+
+    let lines = vec![
+        super::split_line(
+            vec![Span::styled("Income", theme.muted())],
+            vec![Span::styled(mask(income), theme.amount(income_minor))],
+            inner.width as usize,
+        ),
+        super::split_line(
+            vec![Span::styled("Expense", theme.muted())],
+            vec![Span::styled(mask(expense), theme.amount(expense_minor))],
+            inner.width as usize,
+        ),
+        super::split_line(
+            vec![Span::styled("Net", Style::new().add_modifier(Modifier::BOLD))],
+            vec![Span::styled(mask(net), theme.amount(net_minor).add_modifier(Modifier::BOLD))],
+            inner.width as usize,
+        ),
+    ];
+    frame.render_widget(Paragraph::new(lines), inner);
 }

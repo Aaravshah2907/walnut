@@ -36,13 +36,17 @@ pub fn help(frame: &mut Frame, area: Rect, app: &App) {
 // ANCHOR: palette
 pub fn palette(frame: &mut Frame, area: Rect, app: &App, p: &PaletteState) {
     let theme = &app.theme;
-    let matches = app.palette_matches(p.query.value());
+    let matches = app.palette_matches_in(p.scope, p.query.value());
     let rect = centered(area, 62.min(area.width), 16.min(area.height));
     frame.render_widget(Clear, rect);
+    let base_title = match p.scope {
+        Some(group) => format!("Command palette › {}", group.title()),
+        None => "Command palette".to_string(),
+    };
     let title = if matches.is_empty() {
-        "Command palette".to_string()
+        base_title
     } else {
-        format!("Command palette ({}/{})", p.selected + 1, matches.len())
+        format!("{base_title} ({}/{})", p.selected + 1, matches.len())
     };
     let block = panel(theme, &title);
     let inner = block.inner(rect);

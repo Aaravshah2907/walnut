@@ -177,9 +177,37 @@ pub enum FilePickerAction {
     RestoreBackup,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaletteGroup {
+    GoTo,
+    Filter,
+    Add,
+    EditAccount,
+    EditCategory,
+    EditBudget,
+    EditGoal,
+    ImportExport,
+}
+
+impl PaletteGroup {
+    pub fn title(self) -> &'static str {
+        match self {
+            PaletteGroup::GoTo => "Go to",
+            PaletteGroup::Filter => "Filter",
+            PaletteGroup::Add => "Add",
+            PaletteGroup::EditAccount => "Edit account",
+            PaletteGroup::EditCategory => "Edit category",
+            PaletteGroup::EditBudget => "Edit budget",
+            PaletteGroup::EditGoal => "Edit goal",
+            PaletteGroup::ImportExport => "Import / Export",
+        }
+    }
+}
+
 pub struct PaletteState {
     pub query: InputState,
     pub selected: usize,
+    pub scope: Option<PaletteGroup>,
 }
 
 pub struct Confirm {
@@ -216,6 +244,7 @@ pub struct CategoryPicker {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
+    Group(PaletteGroup),
     Do(Action),
     Filter(FlowFilter),
     BulkCategory,
@@ -727,7 +756,7 @@ impl App {
             }
             Action::Help => self.overlay = Overlay::Help,
             Action::Palette => {
-                self.overlay = Overlay::Palette(PaletteState { query: InputState::default(), selected: 0 });
+                self.overlay = Overlay::Palette(PaletteState { query: InputState::default(), selected: 0, scope: None });
             }
             Action::CycleFilter => {
                 if self.tab == Tab::Transactions {
@@ -2080,47 +2109,102 @@ impl App {
 
     /// All commands, ranked against the query by the fuzzy matcher.
     pub fn palette_matches(&self, query: &str) -> Vec<(String, Command)> {
-        let mut all: Vec<(String, Command)> = Tab::ALL
-            .iter()
-            .enumerate()
-            .map(|(i, t)| (format!("Go to {}", t.title()), Command::Do(Action::GotoTab(i))))
-            .collect();
-        let others: [(&str, Command); 15] = [
-            ("Add transaction", Command::Do(Action::Add)),
-            ("Quick add transaction", Command::Do(Action::QuickAdd)),
-            ("Transfer between accounts", Command::Do(Action::NewTransfer)),
-            ("Toggle cashflow forecast / net-worth curve", Command::Do(Action::CycleFilter)),
-            ("Filter: Recurring schedules", Command::Filter(FlowFilter::Recurring)),
-            ("Filter: All transactions", Command::Filter(FlowFilter::All)),
-            ("Filter: Upcoming items", Command::Filter(FlowFilter::Upcoming)),
-            ("Filter: Expenses", Command::Filter(FlowFilter::Expense)),
-            ("Filter: Income", Command::Filter(FlowFilter::Income)),
-            ("Add account", Command::AddAccount),
-            ("Add category", Command::AddCategory),
-            ("Add budget", Command::AddBudget),
-            ("Add goal", Command::AddGoal),
+        self.palette_matches_in(None, query)
+    }
+
+    fn palette_group_items(&self, group: PaletteGroup) -> Vec<(String, Command)> {
+        match group {
+            PaletteGroup::GoTo => Tab::ALL
+                .iter()
+                .enumerate()
+                .map(|(i, t)| (t.title().to_string(), Command::Do(Action::GotoTab(i))))
+                .collect(),
+            PaletteGroup::Filter => vec![
+                ("All transactions".into(), Command::Filter(FlowFilter::All)),
+                ("Expenses".into(), Command::Filter(FlowFilter::Expense)),
+                ("Income".into(), Command::Filter(FlowFilter::Income)),
+                ("Upcoming items".into(), Command::Filter(FlowFilter::Upcoming)),
+                ("Recurring schedules".into(), Command::Filter(FlowFilter::Recurring)),
+            ],
+            PaletteGroup::Add => vec![
+                ("Transaction".into(), Command::Do(Action::Add)),
+                ("Quick add transaction".into(), Command::Do(Action::QuickAdd)),
+                ("Transfer between accounts".into(), Command::Do(Action::NewTransfer)),
+                ("Account".into(), Command::AddAccount),
+                ("Category".into(), Command::AddCategory),
+                ("Budget".into(), Command::AddBudget),
+                ("Goal".into(), Command::AddGoal),
+            ],
+            PaletteGroup::EditAccount => self
+                .data
+                .accounts
+                .iter()
+                .map(|a| {
+                    let tag = if a.archived { " [archived]" } else { "" };
+                    (format!("{} ({}){tag}", a.name, a.currency), Command::EditAccount(a.id))
+                })
+                .collect(),
+            PaletteGroup::EditCategory => self
+                .data
+                .categories
+                .iter()
+                .map(|c| {
+                    let tag = if c.archived { " [archived]" } else { "" };
+                    (format!("{}{tag}", c.name), Command::EditCategory(c.id))
+                })
+                .collect(),
+            PaletteGroup::EditBudget => self
+                .data
+                .budgets
+                .iter()
+                .map(|b| {
+                    let tag = if b.archived { " [archived]" } else { "" };
+                    (format!("{}{tag}", b.name), Command::EditBudget(b.id))
+                })
+                .collect(),
+            PaletteGroup::EditGoal => self
+                .data
+                .goals
+                .iter()
+                .map(|g| {
+                    let tag = if g.archived { " [archived]" } else { "" };
+                    (format!("{}{tag}", g.name), Command::EditGoal(g.id))
+                })
+                .collect(),
+            PaletteGroup::ImportExport => vec![
+                ("Import CSV (browse files...)".into(), Command::BrowseImportCsv),
+                ("Import JSON (browse files...)".into(), Command::BrowseImportJson),
+                ("Import Cashew backup (.db)...".into(), Command::BrowseImportCashew),
+                ("Export CSV (browse folder...)".into(), Command::BrowseExportCsv),
+                ("Export JSON (browse folder...)".into(), Command::BrowseExportJson),
+            ],
+        }
+    }
+
+    pub fn palette_matches_in(&self, scope: Option<PaletteGroup>, query: &str) -> Vec<(String, Command)> {
+        if let Some(group) = scope {
+            let items = self.palette_group_items(group);
+            return fuzzy::rank(query, &items, |(name, _)| name.clone())
+                .into_iter()
+                .cloned()
+                .collect();
+        }
+
+        let groups: [(&str, PaletteGroup); 8] = [
+            ("Go to ›", PaletteGroup::GoTo),
+            ("Filter ›", PaletteGroup::Filter),
+            ("Add ›", PaletteGroup::Add),
+            ("Edit account ›", PaletteGroup::EditAccount),
+            ("Edit category ›", PaletteGroup::EditCategory),
+            ("Edit budget ›", PaletteGroup::EditBudget),
+            ("Edit goal ›", PaletteGroup::EditGoal),
+            ("Import / Export ›", PaletteGroup::ImportExport),
+        ];
+
+        let direct: [(&str, Command); 19] = [
             ("Search transactions", Command::Do(Action::Search)),
             ("Set category for marked", Command::BulkCategory),
-        ];
-        all.extend(others.into_iter().map(|(n, c)| (n.to_string(), c)));
-        for a in &self.data.accounts {
-            all.push((format!("Edit account: {}", a.name), Command::EditAccount(a.id)));
-        }
-        for c in &self.data.categories {
-            all.push((format!("Edit category: {}", c.name), Command::EditCategory(c.id)));
-        }
-        for b in &self.data.budgets {
-            all.push((format!("Edit budget: {}", b.name), Command::EditBudget(b.id)));
-        }
-        for g in &self.data.goals {
-            all.push((format!("Edit goal: {}", g.name), Command::EditGoal(g.id)));
-        }
-        let rest: [(&str, Command); 23] = [
-            ("Import CSV (browse files...)", Command::BrowseImportCsv),
-            ("Import JSON (browse files...)", Command::BrowseImportJson),
-            ("Import Cashew backup (.db)...", Command::BrowseImportCashew),
-            ("Export CSV (browse folder...)", Command::BrowseExportCsv),
-            ("Export JSON (browse folder...)", Command::BrowseExportJson),
+            ("Toggle cashflow forecast / net-worth curve", Command::Do(Action::CycleFilter)),
             ("Backup database now", Command::BackupDb),
             ("Restore database from backup...", Command::BrowseRestoreBackup),
             ("Check database integrity", Command::CheckIntegrity),
@@ -2137,10 +2221,58 @@ impl App {
             ("Clear filters & marks", Command::Do(Action::ClearMarks)),
             ("Refresh exchange rates", Command::Do(Action::RefreshRates)),
             ("Undo last change", Command::Do(Action::Undo)),
+        ];
+        let tail: [(&str, Command); 2] = [
             ("Show help", Command::Do(Action::Help)),
             ("Quit Walnut", Command::Do(Action::Quit)),
         ];
-        all.extend(rest.into_iter().map(|(n, c)| (n.to_string(), c)));
+
+        let mut all: Vec<(String, Command)> = groups
+            .iter()
+            .map(|(label, g)| ((*label).to_string(), Command::Group(*g)))
+            .collect();
+        all.extend(direct.into_iter().map(|(n, c)| (n.to_string(), c)));
+        all.extend(tail.into_iter().map(|(n, c)| (n.to_string(), c)));
+
+        // When typing at the top level, also include flattened sub-commands so direct fuzzy
+        // shortcuts (e.g. "gobud", "add acc", "Recurring schedules") still match in one step.
+        if !query.trim().is_empty() {
+            for (i, t) in Tab::ALL.iter().enumerate() {
+                all.push((format!("Go to {}", t.title()), Command::Do(Action::GotoTab(i))));
+            }
+            all.extend([
+                ("Add transaction".into(), Command::Do(Action::Add)),
+                ("Quick add transaction".into(), Command::Do(Action::QuickAdd)),
+                ("Transfer between accounts".into(), Command::Do(Action::NewTransfer)),
+                ("Filter: Recurring schedules".into(), Command::Filter(FlowFilter::Recurring)),
+                ("Filter: All transactions".into(), Command::Filter(FlowFilter::All)),
+                ("Filter: Upcoming items".into(), Command::Filter(FlowFilter::Upcoming)),
+                ("Filter: Expenses".into(), Command::Filter(FlowFilter::Expense)),
+                ("Filter: Income".into(), Command::Filter(FlowFilter::Income)),
+                ("Add account".into(), Command::AddAccount),
+                ("Add category".into(), Command::AddCategory),
+                ("Add budget".into(), Command::AddBudget),
+                ("Add goal".into(), Command::AddGoal),
+                ("Import CSV (browse files...)".into(), Command::BrowseImportCsv),
+                ("Import JSON (browse files...)".into(), Command::BrowseImportJson),
+                ("Import Cashew backup (.db)...".into(), Command::BrowseImportCashew),
+                ("Export CSV (browse folder...)".into(), Command::BrowseExportCsv),
+                ("Export JSON (browse folder...)".into(), Command::BrowseExportJson),
+            ]);
+            for a in &self.data.accounts {
+                all.push((format!("Edit account: {}", a.name), Command::EditAccount(a.id)));
+            }
+            for c in &self.data.categories {
+                all.push((format!("Edit category: {}", c.name), Command::EditCategory(c.id)));
+            }
+            for b in &self.data.budgets {
+                all.push((format!("Edit budget: {}", b.name), Command::EditBudget(b.id)));
+            }
+            for g in &self.data.goals {
+                all.push((format!("Edit goal: {}", g.name), Command::EditGoal(g.id)));
+            }
+        }
+
         fuzzy::rank(query, &all, |(name, _)| name.clone()).into_iter().cloned().collect()
     }
 
@@ -2181,12 +2313,42 @@ impl App {
 
     fn palette_key(&mut self, key: KeyEvent) {
         let Overlay::Palette(mut p) = std::mem::replace(&mut self.overlay, Overlay::None) else { return };
-        let matches = self.palette_matches(p.query.value());
+        let matches = self.palette_matches_in(p.scope, p.query.value());
         match key.code {
-            KeyCode::Esc => return,
+            KeyCode::Esc => {
+                if p.scope.is_some() {
+                    p.scope = None;
+                    p.query = InputState::default();
+                    p.selected = 0;
+                    self.overlay = Overlay::Palette(p);
+                }
+                return;
+            }
+            KeyCode::Left if p.scope.is_some() && p.query.value().is_empty() => {
+                p.scope = None;
+                p.selected = 0;
+                self.overlay = Overlay::Palette(p);
+                return;
+            }
+            KeyCode::Right if matches.get(p.selected).is_some_and(|(_, c)| matches!(c, Command::Group(_))) => {
+                if let Some((_, Command::Group(group))) = matches.get(p.selected) {
+                    p.scope = Some(*group);
+                    p.query = InputState::default();
+                    p.selected = 0;
+                }
+                self.overlay = Overlay::Palette(p);
+                return;
+            }
             KeyCode::Enter => {
                 if let Some((_, command)) = matches.get(p.selected) {
                     match *command {
+                        Command::Group(group) => {
+                            p.scope = Some(group);
+                            p.query = InputState::default();
+                            p.selected = 0;
+                            self.overlay = Overlay::Palette(p);
+                            return;
+                        }
                         Command::Do(action) => self.dispatch(action),
                         Command::Filter(f) => {
                             self.tab = Tab::Transactions;
@@ -2303,8 +2465,13 @@ impl App {
             KeyCode::PageDown => p.selected = (p.selected + 10).min(matches.len().saturating_sub(1)),
             KeyCode::PageUp => p.selected = p.selected.saturating_sub(10),
             KeyCode::Backspace => {
-                p.query.backspace();
-                p.selected = 0;
+                if p.query.value().is_empty() && p.scope.is_some() {
+                    p.scope = None;
+                    p.selected = 0;
+                } else {
+                    p.query.backspace();
+                    p.selected = 0;
+                }
             }
             KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
                 p.query.insert(c);
@@ -2601,8 +2768,35 @@ impl App {
     // ---- mouse -------------------------------------------------------------------------------------
 
     fn on_mouse(&mut self, m: MouseEvent) {
-        if !matches!(self.overlay, Overlay::None) {
+        if let Overlay::Palette(p) = &self.overlay {
+            let len = self.palette_matches_in(p.scope, p.query.value()).len();
+            if let Overlay::Palette(p) = &mut self.overlay {
+                match m.kind {
+                    MouseEventKind::ScrollDown => p.selected = (p.selected + 1).min(len.saturating_sub(1)),
+                    MouseEventKind::ScrollUp => p.selected = p.selected.saturating_sub(1),
+                    _ => {}
+                }
+            }
             return;
+        }
+        match &mut self.overlay {
+            Overlay::None => {}
+            Overlay::ThemePicker(tp) => {
+                let len = tp.themes.len();
+                match m.kind {
+                    MouseEventKind::ScrollDown if len > 0 => {
+                        tp.selected = (tp.selected + 1) % len;
+                        self.theme = Theme::load(&tp.themes[tp.selected]);
+                    }
+                    MouseEventKind::ScrollUp if len > 0 => {
+                        tp.selected = (tp.selected + len - 1) % len;
+                        self.theme = Theme::load(&tp.themes[tp.selected]);
+                    }
+                    _ => {}
+                }
+                return;
+            }
+            _ => return,
         }
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => {

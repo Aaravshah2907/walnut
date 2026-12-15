@@ -1668,6 +1668,73 @@ fn archiving_categories_budgets_and_goals_hides_from_lists_and_pickers_but_keeps
     assert!(app.visible_goals().iter().any(|x| x.id == g.id));
 }
 
+#[test]
+fn palette_groups_drilldown_mouse_scroll_and_tx_summary_work() {
+    use ratatui::crossterm::event::{MouseEvent, MouseEventKind};
+
+    let mut app = app();
+
+    // 1. Top-level palette collapses groups when query is empty
+    app.on_msg(press(KeyCode::Char(':')));
+    let top = app.palette_matches("");
+    assert!(top.iter().any(|(n, _)| n == "Go to ›"));
+    assert!(top.iter().any(|(n, _)| n == "Edit account ›"));
+    assert!(!top.iter().any(|(n, _)| n.starts_with("Edit account:")));
+
+    // 2. Mouse ScrollDown / ScrollUp moves selection in palette
+    app.on_msg(Msg::Mouse(MouseEvent {
+        kind: MouseEventKind::ScrollDown,
+        column: 10,
+        row: 10,
+        modifiers: KeyModifiers::NONE,
+    }));
+    let Overlay::Palette(p) = &app.overlay else { panic!("expected Palette") };
+    assert_eq!(p.selected, 1);
+
+    app.on_msg(Msg::Mouse(MouseEvent {
+        kind: MouseEventKind::ScrollUp,
+        column: 10,
+        row: 10,
+        modifiers: KeyModifiers::NONE,
+    }));
+    let Overlay::Palette(p) = &app.overlay else { panic!("expected Palette") };
+    assert_eq!(p.selected, 0);
+
+    // 3. Drill down into "Go to ›" (item 0), verify breadcrumb, and pop back with Esc
+    app.on_msg(press(KeyCode::Enter));
+    let Overlay::Palette(p) = &app.overlay else { panic!("expected Palette") };
+    assert_eq!(p.scope, Some(walnut_tui::app::PaletteGroup::GoTo));
+    assert!(screen(&mut app).contains("Command palette › Go to"));
+
+    app.on_msg(press(KeyCode::Esc));
+    let Overlay::Palette(p) = &app.overlay else { panic!("expected Palette back at root") };
+    assert_eq!(p.scope, None);
+
+    // 4. Drill into "Edit account ›" and open the first account
+    type_text(&mut app, "edit account");
+    app.on_msg(press(KeyCode::Enter));
+    let Overlay::Palette(p) = &app.overlay else { panic!("expected EditAccount submenu") };
+    assert_eq!(p.scope, Some(walnut_tui::app::PaletteGroup::EditAccount));
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::AccountForm(_)));
+    app.on_msg(press(KeyCode::Esc));
+
+    // 5. Transactions page RHS bottom summary (visible & marked)
+    app.on_msg(press(KeyCode::Char('2')));
+    let tx_screen = screen(&mut app);
+    assert!(tx_screen.contains("Summary ("));
+    assert!(tx_screen.contains("Income"));
+    assert!(tx_screen.contains("Expense"));
+    assert!(tx_screen.contains("Net"));
+
+    // Mark 2 transactions with Space -> summary switches to "Selected (2 marked)"
+    app.on_msg(press(KeyCode::Char(' ')));
+    app.on_msg(press(KeyCode::Down));
+    app.on_msg(press(KeyCode::Char(' ')));
+    let marked_screen = screen(&mut app);
+    assert!(marked_screen.contains("Selected (2 marked)"));
+}
+
 
 
 

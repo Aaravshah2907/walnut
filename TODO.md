@@ -34,9 +34,9 @@ All web/browser and production server tasks are grouped at the end under **Secti
 
 ## 4. Install Command, Shell Integration & Homebrew Release
 
-- [ ] **Streamline `setup.sh` Install UX**:
-  - [ ] Detect OS/arch (`macOS arm64/x86_64`, `Linux x86_64`) and offer pre-built binary download/install before falling back to `cargo install`.
-  - [ ] Make prompts clearer and non-destructive for fresh environments (no Homebrew/GNU assumptions on Linux).
+- [x] **Streamline `setup.sh` Install UX**:
+  - [x] Detect OS/arch (`macOS arm64/x86_64`, `Linux x86_64`) and offer pre-built binary download/install before falling back to `cargo install`.
+  - [x] Make prompts clearer and non-destructive for fresh environments (no Homebrew/GNU assumptions on Linux).
 - [ ] **Update `README.md` & `Formula/walnut.rb`**:
   - [ ] Document the simplified install command and `walnut import <cashew.db> --update` workflow.
   - [ ] Consider adding `linux-arm64` pre-built binary target to `.github/workflows/release.yml`, `scripts/release.sh`, and `Formula/walnut.rb`.

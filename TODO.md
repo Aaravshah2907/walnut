@@ -15,7 +15,7 @@ All web/browser and production server tasks are grouped at the end under **Secti
 - [x] **Bulk Mark Paid**: Allow marking all selected upcoming transactions as `Paid` in one action (`p` when rows are marked).
 - [x] **Bulk Delete**: Support deleting all marked transactions with a single confirmation dialog (`d` when rows are marked) and single-step undo.
 - [x] **Visual Indicator**: Show marked count and clear-marks hint (`Esc`) in the Transactions header/footer when `marked` is non-empty.
-- [ ] **Tests**: Add `app_flow` tests for bulk-categorize, bulk-mark-paid, and bulk-delete + undo.
+- [x] **Tests**: Add `app_flow` tests for bulk-categorize, bulk-mark-paid, and bulk-delete + undo.
 
 ## 2. TUI Dashboard & Status Alerts (`crates/walnut-tui`)
 

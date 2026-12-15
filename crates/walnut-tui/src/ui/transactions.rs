@@ -58,7 +58,7 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
             format!("  │  {marked} marked"),
             Style::new().fg(theme.accent).add_modifier(Modifier::BOLD),
         ));
-        spans.push(Span::styled(" (Esc clear)", theme.muted()));
+        spans.push(Span::styled(" (Esc)", theme.muted()));
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), bar);
     if app.tx.searching {

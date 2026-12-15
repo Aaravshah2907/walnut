@@ -1735,6 +1735,310 @@ fn palette_groups_drilldown_mouse_scroll_and_tx_summary_work() {
     assert!(marked_screen.contains("Selected (2 marked)"));
 }
 
+#[test]
+fn bulk_marked_visual_indicator_and_esc_clear() {
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('2')));
+    let initial = screen(&mut app);
+    assert!(!initial.contains("marked"), "no marked indicator initially:\n{initial}");
+    assert!(!initial.contains("(Esc)"), "no Esc clear hint initially:\n{initial}");
+    assert!(initial.contains("edit") && initial.contains("filter"));
+
+    // Mark 3 rows using both Space and x
+    app.on_msg(press(KeyCode::Char(' ')));
+    app.on_msg(press(KeyCode::Down));
+    app.on_msg(press(KeyCode::Char('x')));
+    app.on_msg(press(KeyCode::Down));
+    app.on_msg(press(KeyCode::Char(' ')));
+    assert_eq!(app.tx.marked.len(), 3);
+
+    let marked = screen(&mut app);
+    assert!(marked.contains("3 marked (Esc)"), "expected header indicator:\n{marked}");
+    assert!(marked.contains("Selected (3 marked)"), "expected RHS summary title:\n{marked}");
+    assert!(marked.contains('●'), "expected bullet marker in table:\n{marked}");
+    assert!(marked.contains("categorize") && marked.contains("paid") && marked.contains("delete") && marked.contains("clear"), "expected bulk footer hints:\n{marked}");
+
+    // Unmark previous row -> count updates to 2
+    app.on_msg(press(KeyCode::Up));
+    app.on_msg(press(KeyCode::Char(' ')));
+    assert_eq!(app.tx.marked.len(), 2);
+    assert!(screen(&mut app).contains("2 marked (Esc)"));
+
+    // Esc clears all marks and restores normal header/footer
+    app.on_msg(press(KeyCode::Esc));
+    assert!(app.tx.marked.is_empty());
+    let cleared = screen(&mut app);
+    assert!(!cleared.contains("marked"), "marked indicator should clear on Esc:\n{cleared}");
+    assert!(!cleared.contains("(Esc)"));
+}
+
+#[test]
+fn bulk_mark_paid_marks_only_upcoming_and_undoes_in_single_step() {
+    use walnut_core::model::{NewTransaction, TxKind, TxStatus};
+    use walnut_core::money::Money;
+
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('2')));
+    let acct = app.data.accounts[0].id;
+    let base = app.data.settings.base_currency;
+    let today = demo_today();
+
+    let add = |app: &mut App, title: &str, status: TxStatus| {
+        app.repo
+            .add_transaction(NewTransaction {
+                account: acct,
+                category: None,
+                title: title.into(),
+                note: String::new(),
+                amount: Money::from_minor(-1500, base),
+                date: today,
+                kind: TxKind::Normal,
+                status,
+                rate_to_base: None,
+                recurrence: None,
+                tags: vec![],
+                goal: None,
+            })
+            .unwrap()
+    };
+
+    let up_a = add(&mut app, "Upcoming Alpha", TxStatus::Upcoming);
+    let up_b = add(&mut app, "Upcoming Beta", TxStatus::Upcoming);
+    let paid_c = add(&mut app, "Already Paid Gamma", TxStatus::Paid);
+    let up_unmarked = add(&mut app, "Upcoming Unmarked", TxStatus::Upcoming);
+    app.reload();
+
+    // Mark up_a, up_b, and paid_c (leaving up_unmarked untouched)
+    for id in [up_a.id, up_b.id, paid_c.id] {
+        let idx = app.visible_txs().iter().position(|t| t.id == id).unwrap();
+        app.tx.table.select(Some(idx));
+        app.on_msg(press(KeyCode::Char(' ')));
+    }
+    assert_eq!(app.tx.marked.len(), 3);
+
+    app.on_msg(press(KeyCode::Char('p')));
+    assert!(app.tx.marked.is_empty(), "marks should clear after bulk mark paid");
+    assert_eq!(app.repo.transaction(up_a.id).unwrap().status, TxStatus::Paid);
+    assert_eq!(app.repo.transaction(up_b.id).unwrap().status, TxStatus::Paid);
+    assert_eq!(app.repo.transaction(paid_c.id).unwrap().status, TxStatus::Paid);
+    assert_eq!(app.repo.transaction(up_unmarked.id).unwrap().status, TxStatus::Upcoming);
+    assert!(app.toast.as_ref().is_some_and(|t| t.text.contains("Marked 2 as paid")));
+
+    // Single undo reverts both up_a and up_b back to Upcoming
+    app.on_msg(press(KeyCode::Char('u')));
+    assert_eq!(app.repo.transaction(up_a.id).unwrap().status, TxStatus::Upcoming);
+    assert_eq!(app.repo.transaction(up_b.id).unwrap().status, TxStatus::Upcoming);
+    assert_eq!(app.repo.transaction(paid_c.id).unwrap().status, TxStatus::Paid);
+    assert_eq!(app.repo.transaction(up_unmarked.id).unwrap().status, TxStatus::Upcoming);
+}
+
+#[test]
+fn bulk_mark_paid_when_no_upcoming_marked_is_noop_and_preserves_marks() {
+    use walnut_core::model::TxStatus;
+
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('2')));
+    let paid_ids: Vec<_> = app
+        .visible_txs()
+        .iter()
+        .filter(|t| t.status == TxStatus::Paid)
+        .take(2)
+        .map(|t| t.id)
+        .collect();
+    assert_eq!(paid_ids.len(), 2);
+
+    for id in &paid_ids {
+        let idx = app.visible_txs().iter().position(|t| t.id == *id).unwrap();
+        app.tx.table.select(Some(idx));
+        app.on_msg(press(KeyCode::Char(' ')));
+    }
+
+    app.on_msg(press(KeyCode::Char('p')));
+    assert_eq!(app.tx.marked.len(), 2, "marks should remain when nothing changed");
+    assert!(app.toast.as_ref().is_some_and(|t| t.text.contains("No upcoming items among marked")));
+}
+
+#[test]
+fn bulk_delete_cancels_on_n_and_deletes_with_single_step_undo() {
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('2')));
+    let total_before = app.data.transactions.len();
+    let target_ids: Vec<_> = app.visible_txs().iter().take(3).map(|t| t.id).collect();
+    let survivor_id = app.visible_txs()[3].id;
+
+    for id in &target_ids {
+        let idx = app.visible_txs().iter().position(|t| t.id == *id).unwrap();
+        app.tx.table.select(Some(idx));
+        app.on_msg(press(KeyCode::Char(' ')));
+    }
+
+    // Pressing d opens a single confirmation dialog for all 3
+    app.on_msg(press(KeyCode::Char('d')));
+    let confirm_screen = screen(&mut app);
+    assert!(confirm_screen.contains("Delete 3 transactions?"), "expected bulk confirm:\n{confirm_screen}");
+
+    // Cancel with 'n' keeps all transactions
+    app.on_msg(press(KeyCode::Char('n')));
+    assert!(matches!(app.overlay, Overlay::None));
+    assert_eq!(app.data.transactions.len(), total_before);
+    assert_eq!(app.tx.marked.len(), 3);
+
+    // Confirm with 'y' deletes all 3 and clears marks
+    app.on_msg(press(KeyCode::Char('d')));
+    app.on_msg(press(KeyCode::Char('y')));
+    assert_eq!(app.data.transactions.len(), total_before - 3);
+    assert!(app.tx.marked.is_empty());
+    assert!(app.repo.transaction(survivor_id).is_ok());
+    for id in &target_ids {
+        assert!(app.repo.transaction(*id).is_err());
+    }
+
+    // Single undo restores all 3 transactions
+    app.on_msg(press(KeyCode::Char('u')));
+    assert_eq!(app.data.transactions.len(), total_before);
+}
+
+#[test]
+fn bulk_categorize_via_c_and_palette_supports_category_and_subcategory_with_single_undo() {
+    use walnut_core::model::{Flow, Icon, NewCategory, NewTransaction, Rgb, TxKind, TxStatus};
+    use walnut_core::money::Money;
+
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('2')));
+
+    // Add an archived category to ensure CategoryPicker hides archived items
+    let archived_cat = app
+        .repo
+        .add_category(NewCategory {
+            name: "ArchivedHidden".into(),
+            icon: Icon::new("📦", '📦', '□'),
+            color: Rgb(0x88, 0x88, 0x88),
+            flow: Flow::Expense,
+            parent: None,
+            archived: true,
+        })
+        .unwrap();
+
+    // Ensure we have a top-level category and a subcategory
+    let active_root = app
+        .data
+        .categories
+        .iter()
+        .find(|c| c.parent.is_none() && !c.archived)
+        .unwrap()
+        .id;
+    let active_sub = app
+        .repo
+        .add_category(NewCategory {
+            name: "BulkSubcat".into(),
+            icon: Icon::new("📦", '📦', '□'),
+            color: Rgb(0x44, 0xaa, 0x88),
+            flow: Flow::Expense,
+            parent: Some(active_root),
+            archived: false,
+        })
+        .unwrap();
+
+    let acct = app.data.accounts[0].id;
+    let base = app.data.settings.base_currency;
+    let tx1 = app
+        .repo
+        .add_transaction(NewTransaction {
+            account: acct,
+            category: Some(active_root),
+            title: "Bulk Cat One".into(),
+            note: String::new(),
+            amount: Money::from_minor(-500, base),
+            date: demo_today(),
+            kind: TxKind::Normal,
+            status: TxStatus::Paid,
+            rate_to_base: None,
+            recurrence: None,
+            tags: vec![],
+            goal: None,
+        })
+        .unwrap();
+    let tx2 = app
+        .repo
+        .add_transaction(NewTransaction {
+            account: acct,
+            category: None,
+            title: "Bulk Cat Two".into(),
+            note: String::new(),
+            amount: Money::from_minor(-900, base),
+            date: demo_today(),
+            kind: TxKind::Normal,
+            status: TxStatus::Paid,
+            rate_to_base: None,
+            recurrence: None,
+            tags: vec![],
+            goal: None,
+        })
+        .unwrap();
+    app.reload();
+
+    for id in [tx1.id, tx2.id] {
+        let idx = app.visible_txs().iter().position(|t| t.id == id).unwrap();
+        app.tx.table.select(Some(idx));
+        app.on_msg(press(KeyCode::Char(' ')));
+    }
+
+    // 1. Open via 'c' shortcut -> verify header & archived exclusion -> Esc cancels
+    app.on_msg(press(KeyCode::Char('c')));
+    assert!(matches!(app.overlay, Overlay::CategoryPicker(_)));
+    let picker_screen = screen(&mut app);
+    assert!(picker_screen.contains("Set category for 2 item(s)"), ":\n{picker_screen}");
+    assert!(!picker_screen.contains(&archived_cat.name), "archived category must be hidden:\n{picker_screen}");
+    app.on_msg(press(KeyCode::Esc));
+    assert!(matches!(app.overlay, Overlay::None));
+
+    // 2. Open via Command Palette -> select subcategory -> Enter applies in one batch
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, "Set category for marked");
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::CategoryPicker(_)));
+
+    let tree = app.data.active_category_tree();
+    let sub_pos = tree.iter().position(|(c, depth)| c.id == active_sub.id && *depth == 1).unwrap();
+    for _ in 0..sub_pos {
+        app.on_msg(press(KeyCode::Down));
+    }
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+    assert!(app.tx.marked.is_empty());
+    assert_eq!(app.repo.transaction(tx1.id).unwrap().category, Some(active_sub.id));
+    assert_eq!(app.repo.transaction(tx2.id).unwrap().category, Some(active_sub.id));
+
+    // 3. Single undo restores each transaction's distinct prior category
+    app.on_msg(press(KeyCode::Char('u')));
+    assert_eq!(app.repo.transaction(tx1.id).unwrap().category, Some(active_root));
+    assert_eq!(app.repo.transaction(tx2.id).unwrap().category, None);
+
+    // 4. Selecting a top-level category with 'c' works too
+    for id in [tx1.id, tx2.id] {
+        let idx = app.visible_txs().iter().position(|t| t.id == id).unwrap();
+        app.tx.table.select(Some(idx));
+        app.on_msg(press(KeyCode::Char(' ')));
+    }
+    app.on_msg(press(KeyCode::Char('c')));
+    let root_pos = app.data.active_category_tree().iter().position(|(c, depth)| c.id == active_root && *depth == 0).unwrap();
+    for _ in 0..root_pos {
+        app.on_msg(press(KeyCode::Down));
+    }
+    app.on_msg(press(KeyCode::Enter));
+    assert_eq!(app.repo.transaction(tx1.id).unwrap().category, Some(active_root));
+    assert_eq!(app.repo.transaction(tx2.id).unwrap().category, Some(active_root));
+}
+
+#[test]
+fn bulk_categorize_shortcut_c_is_noop_outside_transactions_tab() {
+    let mut app = app();
+    assert_eq!(app.tab, Tab::Dashboard);
+    app.on_msg(press(KeyCode::Char('c')));
+    assert!(matches!(app.overlay, Overlay::None));
+}
+
+
 
 
 

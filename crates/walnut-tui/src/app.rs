@@ -1328,7 +1328,7 @@ impl App {
             .data
             .budgets
             .iter()
-            .filter(|b| !b.archived)
+            .filter(|b| !b.archived && !b.income)
             .filter_map(|b| {
                 let p = b.progress_with_fiscal_year(&self.data.transactions, &self.data.categories, &conv, self.data.today, fiscal);
                 let over = p.spent.minor() > p.limit.minor() && p.limit.minor() > 0;
@@ -2060,6 +2060,7 @@ impl App {
                         updated.name = name;
                         updated.limit = limit;
                         updated.period = period;
+                        updated.income = form.income;
                         updated.archived = form.archived;
                         match self.repo.update_budget(&updated) {
                             Ok(()) => {
@@ -2078,6 +2079,7 @@ impl App {
                             limit,
                             period,
                             scope: BudgetScope::AllSpending,
+                            income: form.income,
                             archived: false,
                         };
                         match self.repo.add_budget(new_b) {
@@ -2107,11 +2109,16 @@ impl App {
                     crate::form::BudgetField::Limit => {
                         if delta < 0 { form.limit.left(); } else { form.limit.right(); }
                     }
+                    crate::form::BudgetField::Flow => form.income = !form.income,
                     crate::form::BudgetField::Archived => form.archived = !form.archived,
                 }
             }
-            KeyCode::Char(' ') if field == crate::form::BudgetField::Archived => {
-                form.archived = !form.archived;
+            KeyCode::Char(' ') if matches!(field, crate::form::BudgetField::Archived | crate::form::BudgetField::Flow) => {
+                if field == crate::form::BudgetField::Flow {
+                    form.income = !form.income;
+                } else {
+                    form.archived = !form.archived;
+                }
             }
             KeyCode::Backspace => {
                 match field {
@@ -2179,6 +2186,7 @@ impl App {
                         updated.name = name;
                         updated.target = target;
                         updated.kind = kind;
+                        updated.income = form.income;
                         updated.deadline = deadline;
                         updated.archived = form.archived;
                         match self.repo.update_goal(&updated) {
@@ -2198,6 +2206,7 @@ impl App {
                             kind,
                             target,
                             deadline,
+                            income: form.income,
                             archived: false,
                         };
                         match self.repo.add_goal(new_g) {
@@ -2220,6 +2229,7 @@ impl App {
                 let delta = if key.code == KeyCode::Left { -1 } else { 1 };
                 match field {
                     crate::form::GoalField::Kind => form.cycle_kind(delta),
+                    crate::form::GoalField::Flow => form.income = !form.income,
                     crate::form::GoalField::Currency => form.cycle_currency(delta),
                     crate::form::GoalField::Name => {
                         if delta < 0 { form.name.left(); } else { form.name.right(); }
@@ -2233,8 +2243,12 @@ impl App {
                     crate::form::GoalField::Archived => form.archived = !form.archived,
                 }
             }
-            KeyCode::Char(' ') if field == crate::form::GoalField::Archived => {
-                form.archived = !form.archived;
+            KeyCode::Char(' ') if matches!(field, crate::form::GoalField::Archived | crate::form::GoalField::Flow) => {
+                if field == crate::form::GoalField::Flow {
+                    form.income = !form.income;
+                } else {
+                    form.archived = !form.archived;
+                }
             }
             KeyCode::Backspace => {
                 match field {

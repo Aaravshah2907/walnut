@@ -20,6 +20,7 @@ diesel::table! {
         currency -> Text,
         period -> Text,
         scope -> Text,
+        income -> Bool,
         archived -> Bool,
     }
 }
@@ -46,6 +47,7 @@ diesel::table! {
         target_minor -> BigInt,
         currency -> Text,
         deadline -> Nullable<Text>,
+        income -> Bool,
         archived -> Bool,
     }
 }

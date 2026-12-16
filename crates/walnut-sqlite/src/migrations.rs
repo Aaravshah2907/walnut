@@ -9,6 +9,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     ("001_init", include_str!("../sql/001_init.sql")),
     ("002_search", include_str!("../sql/002_search.sql")),
     ("003_archived", include_str!("../sql/003_archived.sql")),
+    ("004_budget_goal_income", include_str!("../sql/004_budget_goal_income.sql")),
 ];
 
 pub fn schema_version(conn: &Connection) -> rusqlite::Result<i64> {

@@ -66,7 +66,13 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         }
         let p = budget.progress_with_fiscal_year(&data.transactions, &data.categories, &conv, data.today, app.config.general.fiscal_year_start.unwrap_or(1));
         let colour = theme.status_color(p.status);
-        let title = if budget.archived { format!("{} (Archived)", budget.name) } else { budget.name.clone() };
+        let mut title = budget.name.clone();
+        if budget.income {
+            title.push_str(" [Income]");
+        }
+        if budget.archived {
+            title.push_str(" (Archived)");
+        }
         let left = vec![Span::styled("● ", Style::new().fg(colour)), Span::styled(title, Style::new().add_modifier(Modifier::BOLD))];
         let right = vec![Span::styled(format!("{:.0}%", p.fraction * 100.0), Style::new().fg(colour))];
         frame.render_widget(Paragraph::new(split_line(left, right, item.width as usize)), Rect::new(item.x, y, item.width, 1));
@@ -102,18 +108,19 @@ fn draw_detail(frame: &mut Frame, area: Rect, app: &App) {
     .areas(inner);
 
     let scope = match &budget.scope {
-        BudgetScope::AllSpending => "all spending".to_string(),
+        BudgetScope::AllSpending => if budget.income { "all income".to_string() } else { "all spending".to_string() },
         BudgetScope::Categories(ids) => {
             let names: Vec<String> = ids.iter().filter_map(|id| data.category(Some(*id))).map(|c| c.name.clone()).collect();
             format!("categories: {}", names.join(", "))
         }
         BudgetScope::Added(ids) => format!("{} hand-picked transactions", ids.len()),
     };
+    let flow_badge = if budget.income { "Income" } else { "Expense" };
     frame.render_widget(
         Paragraph::new(vec![
             Line::from(vec![
                 Span::styled(format!("{} → {}", p.window.0.format("%b %-d"), p.window.1.format("%b %-d")), Style::new().add_modifier(Modifier::BOLD)),
-                Span::styled(format!("   {}", scope), theme.muted()),
+                Span::styled(format!("   [{flow_badge}] {scope}"), theme.muted()),
             ]),
             Line::from(vec![Span::styled(format!("● {}", status_word(p.status)), Style::new().fg(colour).add_modifier(Modifier::BOLD))]),
         ]),

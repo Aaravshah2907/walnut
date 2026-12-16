@@ -1232,6 +1232,7 @@ pub enum BudgetField {
     Limit,
     Currency,
     Period,
+    Flow,
     Archived,
 }
 
@@ -1242,6 +1243,7 @@ impl BudgetField {
             BudgetField::Limit => "Limit",
             BudgetField::Currency => "Currency",
             BudgetField::Period => "Period",
+            BudgetField::Flow => "Flow",
             BudgetField::Archived => "Archived",
         }
     }
@@ -1254,6 +1256,7 @@ pub struct BudgetForm {
     pub limit: InputState,
     pub currency_idx: usize,
     pub period_idx: usize,
+    pub income: bool,
     pub archived: bool,
     pub error: Option<String>,
 }
@@ -1276,6 +1279,7 @@ impl BudgetForm {
             limit: InputState::new(""),
             currency_idx: curr_idx,
             period_idx: 0,
+            income: false,
             archived: false,
             error: None,
         }
@@ -1294,6 +1298,7 @@ impl BudgetForm {
             limit: InputState::new(&limit),
             currency_idx: curr_idx,
             period_idx,
+            income: b.income,
             archived: b.archived,
             error: None,
         }
@@ -1301,9 +1306,9 @@ impl BudgetForm {
 
     pub fn fields(&self) -> Vec<BudgetField> {
         if self.editing.is_some() {
-            vec![BudgetField::Name, BudgetField::Limit, BudgetField::Period, BudgetField::Archived]
+            vec![BudgetField::Name, BudgetField::Limit, BudgetField::Period, BudgetField::Flow, BudgetField::Archived]
         } else {
-            vec![BudgetField::Name, BudgetField::Limit, BudgetField::Currency, BudgetField::Period]
+            vec![BudgetField::Name, BudgetField::Limit, BudgetField::Currency, BudgetField::Period, BudgetField::Flow]
         }
     }
 
@@ -1342,6 +1347,7 @@ pub enum GoalField {
     Target,
     Currency,
     Kind,
+    Flow,
     Deadline,
     Archived,
 }
@@ -1353,6 +1359,7 @@ impl GoalField {
             GoalField::Target => "Target",
             GoalField::Currency => "Currency",
             GoalField::Kind => "Kind",
+            GoalField::Flow => "Flow",
             GoalField::Deadline => "Deadline",
             GoalField::Archived => "Archived",
         }
@@ -1366,6 +1373,7 @@ pub struct GoalForm {
     pub target: InputState,
     pub currency_idx: usize,
     pub kind_idx: usize,
+    pub income: bool,
     pub deadline: InputState,
     pub archived: bool,
     pub error: Option<String>,
@@ -1388,6 +1396,7 @@ impl GoalForm {
             target: InputState::new(""),
             currency_idx: curr_idx,
             kind_idx: 0,
+            income: true,
             deadline: InputState::new(""),
             archived: false,
             error: None,
@@ -1408,6 +1417,7 @@ impl GoalForm {
             target: InputState::new(&target),
             currency_idx: curr_idx,
             kind_idx,
+            income: g.income,
             deadline: InputState::new(&dl),
             archived: g.archived,
             error: None,
@@ -1416,9 +1426,9 @@ impl GoalForm {
 
     pub fn fields(&self) -> Vec<GoalField> {
         if self.editing.is_some() {
-            vec![GoalField::Name, GoalField::Target, GoalField::Kind, GoalField::Deadline, GoalField::Archived]
+            vec![GoalField::Name, GoalField::Target, GoalField::Kind, GoalField::Flow, GoalField::Deadline, GoalField::Archived]
         } else {
-            vec![GoalField::Name, GoalField::Target, GoalField::Currency, GoalField::Kind, GoalField::Deadline]
+            vec![GoalField::Name, GoalField::Target, GoalField::Currency, GoalField::Kind, GoalField::Flow, GoalField::Deadline]
         }
     }
 

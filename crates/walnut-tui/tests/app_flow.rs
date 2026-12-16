@@ -2082,6 +2082,7 @@ fn status_alerts_budget_thresholds_0_79_80_100_and_archived() {
             limit: Money::from_minor(10_000, Currency::USD), // $100.00
             period: Period::Monthly,
             scope: BudgetScope::Categories(vec![cat.id]),
+            income: false,
             archived: false,
         })
         .unwrap();
@@ -2319,6 +2320,7 @@ fn status_alerts_dashboard_renders_budget_warnings_and_header_badges() {
         limit: Money::from_minor(10_000, Currency::USD),
         period: Period::Monthly,
         scope: BudgetScope::Categories(vec![cat.id]),
+        income: false,
         archived: false,
     })
     .unwrap();
@@ -2358,6 +2360,7 @@ fn status_alerts_dashboard_renders_budget_warnings_and_header_badges() {
             limit: Money::from_minor(5_000, Currency::USD),
             period: Period::Monthly,
             scope: BudgetScope::AllSpending,
+            income: false,
             archived: false,
         })
         .unwrap();
@@ -2565,6 +2568,53 @@ fn flow_filter_palette_submenu_and_active_chip_render() {
     app.on_msg(press(KeyCode::Enter));
     assert_eq!(app.tx.filter, FlowFilter::Transfers);
     assert!(screen(&mut app).contains("transfers"));
+}
+
+#[test]
+fn budget_and_goal_income_expense_flow_in_tui() {
+    let mut app = app();
+
+    // 1. Create an Income budget via BudgetForm
+    app.on_msg(press(KeyCode::Char('5'))); // Budgets tab
+    app.on_msg(press(KeyCode::Char('a')));
+    let Overlay::BudgetForm(_) = &app.overlay else { panic!("expected BudgetForm") };
+    type_text(&mut app, "Bonus Target");
+    app.on_msg(press(KeyCode::Tab)); // Limit
+    type_text(&mut app, "1000");
+    app.on_msg(press(KeyCode::Tab)); // Currency
+    app.on_msg(press(KeyCode::Tab)); // Period
+    app.on_msg(press(KeyCode::Tab)); // Flow
+    app.on_msg(press(KeyCode::Right)); // toggle Expense -> Income
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+
+    let created_budget = app.data.budgets.iter().find(|b| b.name == "Bonus Target").unwrap();
+    assert!(created_budget.income, "budget should be saved as Income");
+    assert!(
+        !app.budget_alerts().iter().any(|a| a.budget_id == created_budget.id),
+        "income budget should not trigger spending warning alerts"
+    );
+    let b_screen = screen(&mut app);
+    assert!(b_screen.contains("[Income]"), "expected [Income] badge on Budgets tab:\n{b_screen}");
+
+    // 2. Create an Expense goal via GoalForm (default is Income; toggle to Expense)
+    app.on_msg(press(KeyCode::Char('6'))); // Goals tab
+    app.on_msg(press(KeyCode::Char('a')));
+    let Overlay::GoalForm(_) = &app.overlay else { panic!("expected GoalForm") };
+    type_text(&mut app, "Debt Payoff");
+    app.on_msg(press(KeyCode::Tab)); // Target
+    type_text(&mut app, "500");
+    app.on_msg(press(KeyCode::Tab)); // Currency
+    app.on_msg(press(KeyCode::Tab)); // Kind
+    app.on_msg(press(KeyCode::Tab)); // Flow
+    app.on_msg(press(KeyCode::Char(' '))); // toggle Income -> Expense
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+
+    let created_goal = app.data.goals.iter().find(|g| g.name == "Debt Payoff").unwrap();
+    assert!(!created_goal.income, "goal should be saved as Expense");
+    let g_screen = screen(&mut app);
+    assert!(g_screen.contains("Expense"), "expected Expense label on Goals tab:\n{g_screen}");
 }
 
 

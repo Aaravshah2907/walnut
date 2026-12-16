@@ -34,11 +34,11 @@ All web/browser and production server tasks are grouped at the end under **Secti
 
 ## 4. Budgets & Goals Income/Expense Flow (`walnut-core`, `walnut-sqlite`, `walnut-diesel`, `walnut-tui`)
 
-- [ ] **Core Model & Progress Calculation (`walnut-core`)**: Add `income: bool` (or `Flow`) to `Budget`, `NewBudget`, `Goal`, and `NewGoal`, and update budget/goal progress calculations so Expense items track outflows while Income items track inflows.
-- [ ] **DB Auto-Migration (`walnut-sqlite` & `walnut-diesel`)**: Add migration v4 (`income INTEGER NOT NULL DEFAULT 0` on `budgets` and `goals`) with pre-migration auto-backup.
-- [ ] **Cashew Import & Update (`crates/walnut-sqlite/src/cashew.rs`)**: Read the `"income"` column (`0`/`1`) from Cashew `budgets` and `objectives` tables during both fresh import and `--update` merge.
-- [ ] **TUI Forms & Display (`walnut-tui`)**: Add an `Income / Expense` selector to `BudgetForm` and `GoalForm`, show the flow label/badge on Budgets and Goals views, and update any `walnut-server` initializers.
-- [ ] **Tests**: Cover Income vs Expense budget/goal tracking, v3→v4 migration, and Cashew `budgets.income` / `objectives.income` import & `--update`.
+- [x] **Core Model & Progress Calculation (`walnut-core`)**: Add `income: bool` (or `Flow`) to `Budget`, `NewBudget`, `Goal`, and `NewGoal`, and update budget/goal progress calculations so Expense items track outflows while Income items track inflows.
+- [x] **DB Auto-Migration (`walnut-sqlite` & `walnut-diesel`)**: Add migration v4 (`income INTEGER NOT NULL DEFAULT 0` on `budgets` and `goals`) with pre-migration auto-backup.
+- [x] **Cashew Import & Update (`crates/walnut-sqlite/src/cashew.rs`)**: Read the `"income"` column (`0`/`1`) from Cashew `budgets` and `objectives` tables during both fresh import and `--update` merge.
+- [x] **TUI Forms & Display (`walnut-tui`)**: Add an `Income / Expense` selector to `BudgetForm` and `GoalForm`, show the flow label/badge on Budgets and Goals views, and update any `walnut-server` initializers.
+- [x] **Tests**: Cover Income vs Expense budget/goal tracking, v3→v4 migration, and Cashew `budgets.income` / `objectives.income` import & `--update`.
 
 ## 5. Install Command, Shell Integration & Homebrew Release
 

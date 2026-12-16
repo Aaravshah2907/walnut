@@ -198,9 +198,13 @@ walnut category list
 walnut category add --name "Gym" --flow expense
 walnut category learn --limit 10
 
-# Budgets & Goals
+# Budgets & Goals (supports Expense and Income flows; toggleable in TUI forms & synced via Cashew import)
 walnut budget list
 walnut goal list
+
+# Import or incrementally update from a Cashew SQLite backup
+walnut import path/to/cashew.db
+walnut import path/to/cashew.db --update
 
 # Skip a scheduled occurrence without shifting its recurring schedule
 walnut recurring skip "Cloud Hosting" --date 2026-12-01

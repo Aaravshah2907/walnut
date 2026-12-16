@@ -70,6 +70,7 @@ struct SourceGoal {
     kind: GoalKind,
     target: Money,
     deadline: Option<NaiveDate>,
+    income: bool,
     archived: bool,
 }
 #[derive(Debug)]
@@ -273,7 +274,22 @@ fn load(path: &Path) -> RepoResult<CashewData> {
     }
     let mut goals = Vec::new();
     {
-        let mut stmt = conn.prepare("SELECT objective_pk, name, type, amount, end_date, archived, COALESCE(wallet_fk, '') FROM objectives ORDER BY \"order\", objective_pk").map_err(|e| invalid(e.to_string()))?;
+        let has_obj_income: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('objectives') WHERE name='income')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        let obj_income_expr = if has_obj_income {
+            "COALESCE(income, 0)"
+        } else {
+            "CASE WHEN type = 0 THEN 1 ELSE 0 END"
+        };
+        let obj_sql = format!(
+            "SELECT objective_pk, name, type, amount, end_date, archived, {obj_income_expr}, COALESCE(wallet_fk, '') FROM objectives ORDER BY \"order\", objective_pk"
+        );
+        let mut stmt = conn.prepare(&obj_sql).map_err(|e| invalid(e.to_string()))?;
         let rows = stmt
             .query_map([], |r| {
                 Ok((
@@ -283,12 +299,13 @@ fn load(path: &Path) -> RepoResult<CashewData> {
                     r.get::<_, f64>(3)?,
                     r.get::<_, Option<i64>>(4)?,
                     r.get::<_, bool>(5)?,
-                    r.get::<_, String>(6)?,
+                    r.get::<_, bool>(6)?,
+                    r.get::<_, String>(7)?,
                 ))
             })
             .map_err(|e| invalid(e.to_string()))?;
         for row in rows {
-            let (id, name, kind, amount, end, archived, wallet) =
+            let (id, name, kind, amount, end, archived, income, wallet) =
                 row.map_err(|e| invalid(e.to_string()))?;
             let currency = wallets
                 .iter()
@@ -311,6 +328,7 @@ fn load(path: &Path) -> RepoResult<CashewData> {
                 kind,
                 target: money(amount, currency, "goal")?,
                 deadline: end.and_then(|e| epoch_date(Some(e), "goal deadline").ok()),
+                income,
                 archived,
             });
         }
@@ -740,10 +758,11 @@ fn apply_cashew_inner<R: Repository + ?Sized>(
             goal.name.eq_ignore_ascii_case(&g.name) && goal.kind == g.kind
         }) {
             if update_existing
-                && (goal.archived != g.archived || goal.target != g.target || goal.deadline != g.deadline)
+                && (goal.archived != g.archived || goal.income != g.income || goal.target != g.target || goal.deadline != g.deadline)
             {
                 let mut updated = goal.clone();
                 updated.archived = g.archived;
+                updated.income = g.income;
                 updated.target = g.target;
                 updated.deadline = g.deadline;
                 repo.update_goal(&updated)?;
@@ -756,6 +775,7 @@ fn apply_cashew_inner<R: Repository + ?Sized>(
                 kind: g.kind,
                 target: g.target,
                 deadline: g.deadline,
+                income: g.income,
                 archived: g.archived,
             })?;
             goal_map.insert(g.id.clone(), goal.id);
@@ -812,10 +832,6 @@ fn apply_cashew_inner<R: Repository + ?Sized>(
     }
     let existing_budgets = repo.budgets()?;
     for b in &data.budgets {
-        if b.income {
-            summary.budgets_skipped += 1;
-            continue;
-        }
         let scope = if !b.added_ids.is_empty() {
             BudgetScope::Added(
                 b.added_ids
@@ -838,6 +854,7 @@ fn apply_cashew_inner<R: Repository + ?Sized>(
             limit: b.limit,
             period: b.period,
             scope,
+            income: b.income,
             archived: b.archived,
         };
         if let Some(existing) = existing_budgets
@@ -846,12 +863,14 @@ fn apply_cashew_inner<R: Repository + ?Sized>(
         {
             if update_existing
                 && (existing.archived != new_budget.archived
+                    || existing.income != new_budget.income
                     || existing.limit != new_budget.limit
                     || existing.period != new_budget.period
                     || existing.scope != new_budget.scope)
             {
                 let mut updated = existing.clone();
                 updated.archived = new_budget.archived;
+                updated.income = new_budget.income;
                 updated.limit = new_budget.limit;
                 updated.period = new_budget.period;
                 updated.scope = new_budget.scope;
@@ -1129,6 +1148,45 @@ mod tests {
         assert!(target.categories().unwrap()[0].archived);
         assert!(target.goals().unwrap()[0].archived);
         assert!(target.budgets().unwrap()[0].archived);
+
+        let _ = std::fs::remove_file(source_path);
+        let _ = std::fs::remove_file(target_path);
+    }
+
+    #[test]
+    fn imports_and_updates_budget_and_goal_income_flags() {
+        let source_path = unique_temp_path("walnut-cashew-income-flags", ".sqlite");
+        let c = Connection::open(&source_path).unwrap();
+        c.execute_batch("CREATE TABLE wallets(wallet_pk TEXT PRIMARY KEY,name TEXT,currency TEXT,archived INTEGER,\"order\" INTEGER);CREATE TABLE categories(category_pk TEXT PRIMARY KEY,name TEXT,main_category_pk TEXT,income INTEGER,archived INTEGER,emoji_icon_name TEXT,colour TEXT,\"order\" INTEGER);CREATE TABLE objectives(objective_pk TEXT PRIMARY KEY,name TEXT,type INTEGER,amount REAL,end_date INTEGER,archived INTEGER,income INTEGER,wallet_fk TEXT,\"order\" INTEGER);CREATE TABLE transactions(transaction_pk TEXT PRIMARY KEY,wallet_fk TEXT,sub_category_fk TEXT,category_fk TEXT,name TEXT,note TEXT,amount REAL,date_created INTEGER,original_date_due INTEGER,income INTEGER,reoccurrence INTEGER,period_length INTEGER,end_date INTEGER,paid INTEGER,type INTEGER,objective_fk TEXT,objective_loan_fk TEXT,paired_transaction_fk TEXT,budget_fks_exclude TEXT);CREATE TABLE budgets(budget_pk TEXT PRIMARY KEY,name TEXT,amount REAL,start_date INTEGER,end_date INTEGER,category_fks TEXT,income INTEGER,added_transactions_only INTEGER,period_length INTEGER,reoccurrence INTEGER,category_fks_exclude TEXT,budget_transaction_filters TEXT,archived INTEGER,wallet_fk TEXT,\"order\" INTEGER);").unwrap();
+        c.execute("INSERT INTO wallets VALUES('w1','Checking','USD',0,0)", []).unwrap();
+        c.execute("INSERT INTO objectives VALUES('g1','Salary Goal',0,5000.0,NULL,0,1,'w1',0)", []).unwrap();
+        c.execute("INSERT INTO objectives VALUES('g2','Debt Goal',1,1000.0,NULL,0,0,'w1',1)", []).unwrap();
+        c.execute("INSERT INTO budgets VALUES('b1','Income Target',4000.0,1700000000,1702592000,NULL,1,0,1,3,NULL,NULL,0,'w1',0)", []).unwrap();
+        c.execute("INSERT INTO budgets VALUES('b2','Expense Cap',1200.0,1700000000,1702592000,NULL,0,0,1,3,NULL,NULL,0,'w1',1)", []).unwrap();
+
+        let target_path = unique_temp_path("walnut-cashew-income-target", ".sqlite");
+        let mut target = SqliteRepo::open(&target_path).unwrap();
+        let summary = import_cashew_atomic(&mut target, &source_path).unwrap();
+        assert_eq!(summary.budgets_added, 2);
+        assert_eq!(summary.budgets_skipped, 0);
+        assert_eq!(summary.goals_added, 2);
+
+        let goals = target.goals().unwrap();
+        assert!(goals.iter().find(|g| g.name == "Salary Goal").unwrap().income);
+        assert!(!goals.iter().find(|g| g.name == "Debt Goal").unwrap().income);
+
+        let budgets = target.budgets().unwrap();
+        assert!(budgets.iter().find(|b| b.name == "Income Target").unwrap().income);
+        assert!(!budgets.iter().find(|b| b.name == "Expense Cap").unwrap().income);
+
+        // Flip income flags in Cashew and verify --update syncs them
+        c.execute("UPDATE objectives SET income = 0 WHERE objective_pk = 'g1'", []).unwrap();
+        c.execute("UPDATE budgets SET income = 1 WHERE budget_pk = 'b2'", []).unwrap();
+        drop(c);
+
+        update_cashew_atomic(&mut target, &source_path).unwrap();
+        assert!(!target.goals().unwrap().iter().find(|g| g.name == "Salary Goal").unwrap().income);
+        assert!(target.budgets().unwrap().iter().find(|b| b.name == "Expense Cap").unwrap().income);
 
         let _ = std::fs::remove_file(source_path);
         let _ = std::fs::remove_file(target_path);

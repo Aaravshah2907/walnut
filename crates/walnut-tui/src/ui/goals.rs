@@ -63,9 +63,10 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &mut App) {
             Paragraph::new(Line::styled(format!("{} of {}   {} to go", p.saved, p.target, p.remaining), theme.muted())),
             Rect::new(item.x, y + 2, item.width, 1),
         );
+        let flow_tag = if goal.income { "Income" } else { "Expense" };
         let extra = match (p.monthly_needed, goal.deadline) {
-            (Some(m), Some(d)) => format!("save {m}/month to reach it by {}", d.format("%b %-d, %Y")),
-            _ => format!("{:?} goal", goal.kind),
+            (Some(m), Some(d)) => format!("{flow_tag} · save {m}/mo by {}", d.format("%b %-d, %Y")),
+            _ => format!("{:?} goal · {flow_tag}", goal.kind),
         };
         frame.render_widget(Paragraph::new(Line::styled(extra, theme.muted())), Rect::new(item.x, y + 3, item.width, 1));
     }

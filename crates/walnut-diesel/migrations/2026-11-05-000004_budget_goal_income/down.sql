@@ -1,0 +1,2 @@
+ALTER TABLE budgets DROP COLUMN income;
+ALTER TABLE goals DROP COLUMN income;

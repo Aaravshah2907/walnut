@@ -206,6 +206,7 @@ entity! { NewBudget => Budget (BudgetId) {
     limit: Money,
     period: Period,
     scope: BudgetScope,
+    income: bool,
     archived: bool,
 } }
 
@@ -214,6 +215,7 @@ entity! { NewGoal => Goal (GoalId) {
     kind: GoalKind,
     target: Money,
     deadline: Option<NaiveDate>,
+    income: bool,
     archived: bool,
 } }
 // ANCHOR_END: entities
@@ -271,6 +273,7 @@ mod tests {
             kind: GoalKind::Saving,
             target: Money::from_minor(200_000, Currency::USD),
             deadline: None,
+            income: true,
             archived: false,
         };
         let stored = new.clone().with_id(GoalId(7));

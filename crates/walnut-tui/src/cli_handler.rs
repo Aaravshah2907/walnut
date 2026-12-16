@@ -1272,6 +1272,7 @@ fn handle_budget(repo: &mut dyn Repository, args: BudgetArgs) -> Result<()> {
                 limit,
                 period,
                 scope: BudgetScope::AllSpending,
+                income: false,
                 archived: false,
             };
             let created = repo.add_budget(new_budget)?;
@@ -1408,6 +1409,7 @@ fn handle_goal(repo: &mut dyn Repository, args: GoalArgs) -> Result<()> {
                 kind,
                 target,
                 deadline,
+                income: kind == GoalKind::Saving,
                 archived: false,
             };
             let created = repo.add_goal(new_goal)?;

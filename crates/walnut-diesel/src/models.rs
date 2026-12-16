@@ -136,6 +136,7 @@ pub struct BudgetRow {
     pub currency: String,
     pub period: String,
     pub scope: String,
+    pub income: bool,
     pub archived: bool,
 }
 
@@ -147,6 +148,7 @@ pub struct NewBudgetRow<'a> {
     pub currency: &'a str,
     pub period: &'a str,
     pub scope: &'a str,
+    pub income: bool,
     pub archived: bool,
 }
 
@@ -158,6 +160,7 @@ pub struct UpdateBudgetRow<'a> {
     pub currency: &'a str,
     pub period: &'a str,
     pub scope: &'a str,
+    pub income: bool,
     pub archived: bool,
 }
 
@@ -170,6 +173,7 @@ pub struct GoalRow {
     pub target_minor: i64,
     pub currency: String,
     pub deadline: Option<String>,
+    pub income: bool,
     pub archived: bool,
 }
 
@@ -181,6 +185,7 @@ pub struct NewGoalRow<'a> {
     pub target_minor: i64,
     pub currency: &'a str,
     pub deadline: Option<&'a str>,
+    pub income: bool,
     pub archived: bool,
 }
 
@@ -192,6 +197,7 @@ pub struct UpdateGoalRow<'a> {
     pub target_minor: i64,
     pub currency: &'a str,
     pub deadline: Option<&'a str>,
+    pub income: bool,
     pub archived: bool,
 }
 

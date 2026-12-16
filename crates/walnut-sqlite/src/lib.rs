@@ -243,7 +243,8 @@ fn budget_row(r: &Row) -> rusqlite::Result<Budget> {
         limit: conv(money_from_parts(r.get(2)?, &r.get::<_, String>(3)?))?,
         period: conv(json_from_text(&r.get::<_, String>(4)?))?,
         scope: conv(json_from_text(&r.get::<_, String>(5)?))?,
-        archived: r.get::<_, i64>(6)? != 0,
+        income: r.get::<_, i64>(6)? != 0,
+        archived: r.get::<_, i64>(7)? != 0,
     })
 }
 
@@ -254,7 +255,8 @@ fn goal_row(r: &Row) -> rusqlite::Result<Goal> {
         kind: conv(enum_from_text(&r.get::<_, String>(2)?))?,
         target: conv(money_from_parts(r.get(3)?, &r.get::<_, String>(4)?))?,
         deadline: r.get::<_, Option<String>>(5)?.map(|t| conv(date_from_text(&t))).transpose()?,
-        archived: r.get::<_, i64>(6)? != 0,
+        income: r.get::<_, i64>(6)? != 0,
+        archived: r.get::<_, i64>(7)? != 0,
     })
 }
 
@@ -473,15 +475,15 @@ impl Repository for SqliteRepo {
     }
 
     fn budgets(&self) -> RepoResult<Vec<Budget>> {
-        let mut stmt = self.conn.prepare("SELECT id, name, limit_minor, currency, period, scope, archived FROM budgets ORDER BY id").storage()?;
+        let mut stmt = self.conn.prepare("SELECT id, name, limit_minor, currency, period, scope, income, archived FROM budgets ORDER BY id").storage()?;
         stmt.query_map([], budget_row).storage()?.collect::<rusqlite::Result<_>>().storage()
     }
 
     fn add_budget(&mut self, new: NewBudget) -> RepoResult<Budget> {
         self.conn
             .execute(
-                "INSERT INTO budgets (name, limit_minor, currency, period, scope, archived) VALUES (?1,?2,?3,?4,?5,?6)",
-                params![new.name, new.limit.minor(), new.limit.currency().code(), json_to_text(&new.period), json_to_text(&new.scope), new.archived as i64],
+                "INSERT INTO budgets (name, limit_minor, currency, period, scope, income, archived) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                params![new.name, new.limit.minor(), new.limit.currency().code(), json_to_text(&new.period), json_to_text(&new.scope), new.income as i64, new.archived as i64],
             )
             .storage()?;
         Ok(new.with_id(BudgetId(self.conn.last_insert_rowid())))
@@ -491,8 +493,8 @@ impl Repository for SqliteRepo {
         let changed = self
             .conn
             .execute(
-                "UPDATE budgets SET name = ?1, limit_minor = ?2, currency = ?3, period = ?4, scope = ?5, archived = ?6 WHERE id = ?7",
-                params![b.name, b.limit.minor(), b.limit.currency().code(), json_to_text(&b.period), json_to_text(&b.scope), b.archived as i64, b.id.0],
+                "UPDATE budgets SET name = ?1, limit_minor = ?2, currency = ?3, period = ?4, scope = ?5, income = ?6, archived = ?7 WHERE id = ?8",
+                params![b.name, b.limit.minor(), b.limit.currency().code(), json_to_text(&b.period), json_to_text(&b.scope), b.income as i64, b.archived as i64, b.id.0],
             )
             .storage()?;
         self.expect_changed(changed, "budget")
@@ -504,15 +506,15 @@ impl Repository for SqliteRepo {
     }
 
     fn goals(&self) -> RepoResult<Vec<Goal>> {
-        let mut stmt = self.conn.prepare("SELECT id, name, kind, target_minor, currency, deadline, archived FROM goals ORDER BY id").storage()?;
+        let mut stmt = self.conn.prepare("SELECT id, name, kind, target_minor, currency, deadline, income, archived FROM goals ORDER BY id").storage()?;
         stmt.query_map([], goal_row).storage()?.collect::<rusqlite::Result<_>>().storage()
     }
 
     fn add_goal(&mut self, new: NewGoal) -> RepoResult<Goal> {
         self.conn
             .execute(
-                "INSERT INTO goals (name, kind, target_minor, currency, deadline, archived) VALUES (?1,?2,?3,?4,?5,?6)",
-                params![new.name, enum_to_text(&new.kind), new.target.minor(), new.target.currency().code(), new.deadline.map(date_to_text), new.archived as i64],
+                "INSERT INTO goals (name, kind, target_minor, currency, deadline, income, archived) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                params![new.name, enum_to_text(&new.kind), new.target.minor(), new.target.currency().code(), new.deadline.map(date_to_text), new.income as i64, new.archived as i64],
             )
             .storage()?;
         Ok(new.with_id(GoalId(self.conn.last_insert_rowid())))
@@ -522,8 +524,8 @@ impl Repository for SqliteRepo {
         let changed = self
             .conn
             .execute(
-                "UPDATE goals SET name = ?1, kind = ?2, target_minor = ?3, currency = ?4, deadline = ?5, archived = ?6 WHERE id = ?7",
-                params![g.name, enum_to_text(&g.kind), g.target.minor(), g.target.currency().code(), g.deadline.map(date_to_text), g.archived as i64, g.id.0],
+                "UPDATE goals SET name = ?1, kind = ?2, target_minor = ?3, currency = ?4, deadline = ?5, income = ?6, archived = ?7 WHERE id = ?8",
+                params![g.name, enum_to_text(&g.kind), g.target.minor(), g.target.currency().code(), g.deadline.map(date_to_text), g.income as i64, g.archived as i64, g.id.0],
             )
             .storage()?;
         self.expect_changed(changed, "goal")
@@ -752,10 +754,11 @@ mod tests {
 
         let backups_dir = path.parent().unwrap().join("backups");
         assert!(backups_dir.exists(), "backups directory should be created before migration");
-        let has_pre_v3 = std::fs::read_dir(&backups_dir)
+        let expected_tag = format!("pre-v{}", migrations::MIGRATIONS.len());
+        let has_pre_backup = std::fs::read_dir(&backups_dir)
             .unwrap()
             .filter_map(Result::ok)
-            .any(|e| e.file_name().to_string_lossy().contains("pre-v3"));
-        assert!(has_pre_v3, "expected a pre-v3 backup file in {}", backups_dir.display());
+            .any(|e| e.file_name().to_string_lossy().contains(&expected_tag));
+        assert!(has_pre_backup, "expected a {expected_tag} backup file in {}", backups_dir.display());
     }
 }

@@ -97,6 +97,12 @@ impl DieselRepo {
                 )
                 .map_err(|e| RepoError::Storage(e.to_string()))?;
             }
+            if version >= 4 {
+                conn.batch_execute(
+                    "INSERT OR IGNORE INTO __diesel_schema_migrations (version) VALUES ('20261105000004');",
+                )
+                .map_err(|e| RepoError::Storage(e.to_string()))?;
+            }
         }
         Ok(())
     }
@@ -188,6 +194,7 @@ fn to_budget(r: models::BudgetRow) -> RepoResult<Budget> {
         limit: money_from_parts(r.limit_minor, &r.currency)?,
         period: json_from_text(&r.period)?,
         scope: json_from_text(&r.scope)?,
+        income: r.income,
         archived: r.archived,
     })
 }
@@ -199,6 +206,7 @@ fn to_goal(r: models::GoalRow) -> RepoResult<Goal> {
         kind: enum_from_text(&r.kind)?,
         target: money_from_parts(r.target_minor, &r.currency)?,
         deadline: r.deadline.as_deref().map(date_from_text).transpose()?,
+        income: r.income,
         archived: r.archived,
     })
 }
@@ -521,6 +529,7 @@ impl Repository for DieselRepo {
                 currency: curr_str,
                 period: &period_str,
                 scope: &scope_str,
+                income: new.income,
                 archived: new.archived,
             };
 
@@ -545,6 +554,7 @@ impl Repository for DieselRepo {
                 currency: curr_str,
                 period: &period_str,
                 scope: &scope_str,
+                income: b.income,
                 archived: b.archived,
             };
             let count = diesel::update(budgets.filter(id.eq(b.id.0)))
@@ -592,6 +602,7 @@ impl Repository for DieselRepo {
                 target_minor: new.target.minor(),
                 currency: curr_str,
                 deadline: deadline_str.as_deref(),
+                income: new.income,
                 archived: new.archived,
             };
 
@@ -616,6 +627,7 @@ impl Repository for DieselRepo {
                 target_minor: g.target.minor(),
                 currency: curr_str,
                 deadline: deadline_str.as_deref(),
+                income: g.income,
                 archived: g.archived,
             };
             let count = diesel::update(goals.filter(id.eq(g.id.0)))

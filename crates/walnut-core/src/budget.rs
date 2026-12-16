@@ -90,7 +90,8 @@ impl Budget {
         };
         txs.iter()
             .filter(|t| {
-                t.counts_as_spending()
+                let flow_ok = if self.income { t.counts_as_income() } else { t.counts_as_spending() };
+                flow_ok
                     && t.date >= window.0
                     && t.date <= window.1
                     && match &self.scope {
@@ -127,7 +128,10 @@ impl Budget {
         let spent_minor: i64 = self
             .counted(txs, categories, window)
             .iter()
-            .map(|t| -conv.to_base(t).map_or(0, |m| m.minor()))
+            .map(|t| {
+                let minor = conv.to_base(t).map_or(0, |m| m.minor());
+                if self.income { minor } else { -minor }
+            })
             .sum();
 
         let total_days = (window.1 - window.0).num_days() + 1;
@@ -182,14 +186,17 @@ pub struct GoalProgress {
 }
 
 impl Goal {
-    /// Every transaction linked to the goal is a contribution (its absolute value counts).
+    /// Transactions linked to the goal count toward it according to `income` (inflows vs outflows).
     pub fn progress(&self, txs: &[Transaction], conv: &Converter, today: NaiveDate) -> GoalProgress {
         let target = conv.convert(self.target).unwrap_or(self.target);
         let saved_minor: i64 = txs
             .iter()
             .filter(|t| t.goal == Some(self.id) && t.status == crate::model::TxStatus::Paid)
-            .map(|t| conv.to_base(t).map_or(0, |m| m.minor().abs()))
-            .sum();
+            .map(|t| {
+                conv.to_base(t).map_or(0, |m| if self.income { m.minor() } else { -m.minor() })
+            })
+            .sum::<i64>()
+            .max(0);
         let remaining = (target.minor() - saved_minor).max(0);
         let fraction = if target.minor() == 0 { 1.0 } else { saved_minor as f64 / target.minor() as f64 };
         let monthly_needed = self.deadline.filter(|d| *d > today).map(|d| {
@@ -232,7 +239,7 @@ mod tests {
     fn monthly(limit: i64) -> Budget {
         NewBudget {
             name: "Test".into(), limit: Money::from_minor(limit, Currency::USD),
-            period: Period::Monthly, scope: BudgetScope::AllSpending, archived: false,
+            period: Period::Monthly, scope: BudgetScope::AllSpending, income: false, archived: false,
         }
         .with_id(BudgetId(1))
     }
@@ -267,5 +274,56 @@ mod tests {
         assert_eq!(p.status, BudgetStatus::Over);
         assert_eq!(p.remaining.minor(), -500);
         assert_eq!(p.daily_allowance.minor(), 0);
+    }
+
+    #[test]
+    fn income_budget_and_goal_track_matching_flow_only() {
+        use crate::model::{GoalId, GoalKind, NewGoal};
+
+        let rates = RateTable::new(Currency::USD);
+        let conv = Converter { base: Currency::USD, rates: &rates };
+        let income_tx = NewTransaction {
+            account: AccountId(1), category: None, title: "Salary".into(), note: String::new(),
+            amount: Money::from_minor(40_000, Currency::USD), date: date(5), kind: TxKind::Normal,
+            status: TxStatus::Paid, rate_to_base: None, recurrence: None, tags: vec![], goal: Some(GoalId(1)),
+        }
+        .with_id(TransactionId(10));
+        let mut expense_tx = spend(11, 6, 10_000);
+        expense_tx.goal = Some(GoalId(2));
+
+        let income_budget = NewBudget {
+            name: "Salary Target".into(),
+            limit: Money::from_minor(50_000, Currency::USD),
+            period: Period::Monthly,
+            scope: BudgetScope::AllSpending,
+            income: true,
+            archived: false,
+        }
+        .with_id(BudgetId(2));
+        let bp = income_budget.progress(&[income_tx.clone(), expense_tx.clone()], &[], &conv, date(10));
+        assert_eq!(bp.spent.minor(), 40_000, "income budget should count only positive income");
+        assert_eq!(bp.remaining.minor(), 10_000);
+
+        let income_goal = NewGoal {
+            name: "Save".into(),
+            kind: GoalKind::Saving,
+            target: Money::from_minor(100_000, Currency::USD),
+            deadline: None,
+            income: true,
+            archived: false,
+        }
+        .with_id(GoalId(1));
+        assert_eq!(income_goal.progress(&[income_tx.clone(), expense_tx.clone()], &conv, date(10)).saved.minor(), 40_000);
+
+        let expense_goal = NewGoal {
+            name: "Payoff".into(),
+            kind: GoalKind::Loan,
+            target: Money::from_minor(50_000, Currency::USD),
+            deadline: None,
+            income: false,
+            archived: false,
+        }
+        .with_id(GoalId(2));
+        assert_eq!(expense_goal.progress(&[income_tx, expense_tx], &conv, date(10)).saved.minor(), 10_000);
     }
 }

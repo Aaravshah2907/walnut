@@ -791,6 +791,18 @@ pub fn budget_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form:
                     slot,
                 );
             }
+            crate::form::BudgetField::Flow => {
+                let flow_label = if form.income { "Income" } else { "Expense" };
+                let flow_color = if form.income { theme.good } else { theme.bad };
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![
+                        Span::styled("◀ ", theme.muted()),
+                        Span::styled(flow_label, Style::new().fg(flow_color).add_modifier(Modifier::BOLD)),
+                        Span::styled(" ▶", theme.muted()),
+                    ])),
+                    slot,
+                );
+            }
             crate::form::BudgetField::Archived => {
                 render_archived_radio(frame, slot, theme, form.archived);
             }
@@ -803,6 +815,7 @@ pub fn budget_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form:
                 crate::form::BudgetField::Limit => "Budget limit amount",
                 crate::form::BudgetField::Currency => "← → to cycle currency",
                 crate::form::BudgetField::Period => "← → to cycle period (Monthly, Weekly, ...)",
+                crate::form::BudgetField::Flow => "← → or Space to toggle Expense / Income",
                 crate::form::BudgetField::Archived => "← → or Space to toggle",
             };
             frame.render_widget(Paragraph::new(Span::styled(hint, theme.muted())), under);
@@ -905,6 +918,18 @@ pub fn goal_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form::G
                     slot,
                 );
             }
+            crate::form::GoalField::Flow => {
+                let flow_label = if form.income { "Income" } else { "Expense" };
+                let flow_color = if form.income { theme.good } else { theme.bad };
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![
+                        Span::styled("◀ ", theme.muted()),
+                        Span::styled(flow_label, Style::new().fg(flow_color).add_modifier(Modifier::BOLD)),
+                        Span::styled(" ▶", theme.muted()),
+                    ])),
+                    slot,
+                );
+            }
             crate::form::GoalField::Deadline => {
                 let (shown, col) = form.deadline.view(value_w.saturating_sub(4) as usize);
                 let bg = if focused { theme.selection_bg } else { theme.bg };
@@ -928,6 +953,7 @@ pub fn goal_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form::G
                 crate::form::GoalField::Name => "Goal name (e.g. Vacation)",
                 crate::form::GoalField::Target => "Target saving/spending amount",
                 crate::form::GoalField::Currency => "← → to cycle currency",
+                crate::form::GoalField::Flow => "← → or Space to toggle Income / Expense",
                 crate::form::GoalField::Kind => "← → to cycle kind (Saving, Spending, Loan)",
                 crate::form::GoalField::Deadline => "Target completion date (YYYY-MM-DD or blank)",
                 crate::form::GoalField::Archived => "← → or Space to toggle",

@@ -2038,6 +2038,245 @@ fn bulk_categorize_shortcut_c_is_noop_outside_transactions_tab() {
     assert!(matches!(app.overlay, Overlay::None));
 }
 
+#[test]
+fn status_alerts_budget_thresholds_0_79_80_100_and_archived() {
+    use walnut_core::budget::Period;
+    use walnut_core::currency::Currency;
+    use walnut_core::model::{
+        AccountKind, BudgetScope, Flow, Icon, NewAccount, NewBudget, NewCategory, NewTransaction, Rgb,
+        TxKind, TxStatus,
+    };
+    use walnut_core::money::Money;
+    use walnut_core::repo::Repository;
+
+    let today = demo_today();
+    let mut repo = MemoryRepo::new();
+    let acct = repo
+        .add_account(NewAccount {
+            name: "Checking".into(),
+            kind: AccountKind::Checking,
+            currency: Currency::USD,
+            opening_balance: Money::from_minor(500_000, Currency::USD),
+            archived: false,
+        })
+        .unwrap();
+    let cat = repo
+        .add_category(NewCategory {
+            name: "Groceries".into(),
+            parent: None,
+            flow: Flow::Expense,
+            icon: Icon::new("🛒", '🛒', 'G'),
+            color: Rgb(0x44, 0xaa, 0x88),
+            archived: false,
+        })
+        .unwrap();
+    let budget = repo
+        .add_budget(NewBudget {
+            name: "Groceries".into(),
+            limit: Money::from_minor(10_000, Currency::USD), // $100.00
+            period: Period::Monthly,
+            scope: BudgetScope::Categories(vec![cat.id]),
+            archived: false,
+        })
+        .unwrap();
+
+    let mut app = App::new_with_config(
+        Box::new(repo),
+        today,
+        Keymap::default(),
+        walnut_tui::config::AppConfig::default(),
+    )
+    .unwrap();
+
+    // 0%: no alert
+    assert!(app.budget_alerts().is_empty());
+
+    // Add $79.00 spent (79%) -> still below 80% threshold
+    app.repo
+        .add_transaction(NewTransaction {
+            account: acct.id,
+            category: Some(cat.id),
+            title: "Groceries 79".into(),
+            note: String::new(),
+            amount: Money::from_minor(-7_900, Currency::USD),
+            date: today,
+            kind: TxKind::Normal,
+            status: TxStatus::Paid,
+            rate_to_base: None,
+            recurrence: None,
+            tags: vec![],
+            goal: None,
+        })
+        .unwrap();
+    app.reload();
+    assert!(app.budget_alerts().is_empty(), "79% should not trigger >=80% alert");
+
+    // Add $1.00 spent (80%) -> triggers warning alert (not over)
+    app.repo
+        .add_transaction(NewTransaction {
+            account: acct.id,
+            category: Some(cat.id),
+            title: "Groceries +1".into(),
+            note: String::new(),
+            amount: Money::from_minor(-100, Currency::USD),
+            date: today,
+            kind: TxKind::Normal,
+            status: TxStatus::Paid,
+            rate_to_base: None,
+            recurrence: None,
+            tags: vec![],
+            goal: None,
+        })
+        .unwrap();
+    app.reload();
+    let alerts = app.budget_alerts();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].budget_id, budget.id);
+    assert!(!alerts[0].over);
+    assert!((alerts[0].fraction - 0.80).abs() < 1e-6);
+
+    // Add $25.00 spent (105%) -> triggers over-limit alert
+    app.repo
+        .add_transaction(NewTransaction {
+            account: acct.id,
+            category: Some(cat.id),
+            title: "Groceries +25".into(),
+            note: String::new(),
+            amount: Money::from_minor(-2_500, Currency::USD),
+            date: today,
+            kind: TxKind::Normal,
+            status: TxStatus::Paid,
+            rate_to_base: None,
+            recurrence: None,
+            tags: vec![],
+            goal: None,
+        })
+        .unwrap();
+    app.reload();
+    let alerts = app.budget_alerts();
+    assert_eq!(alerts.len(), 1);
+    assert!(alerts[0].over);
+    assert!((alerts[0].fraction - 1.05).abs() < 1e-6);
+
+    // Archived budget is excluded even at 105%
+    let mut archived_b = app.repo.budgets().unwrap().into_iter().find(|b| b.id == budget.id).unwrap();
+    archived_b.archived = true;
+    app.repo.update_budget(&archived_b).unwrap();
+    app.reload();
+    assert!(app.budget_alerts().is_empty());
+}
+
+#[test]
+fn status_alerts_due_recurring_detection_and_dashboard_surface() {
+    use chrono::Days;
+    use walnut_core::model::{NewTransaction, TxKind, TxStatus};
+    use walnut_core::money::Money;
+
+    let mut app = app();
+    let acct = app.data.accounts[0].id;
+    let base = app.data.settings.base_currency;
+    let today = demo_today();
+
+    // Clear any existing upcoming items <= today so counts are exact
+    for tx in app.data.transactions.clone() {
+        if tx.status == TxStatus::Upcoming && tx.date <= today {
+            app.repo.delete_transaction(tx.id).unwrap();
+        }
+    }
+
+    let add_tx = |app: &mut App, title: &str, date, minor: i64, status: TxStatus| {
+        app.repo
+            .add_transaction(NewTransaction {
+                account: acct,
+                category: None,
+                title: title.into(),
+                note: String::new(),
+                amount: Money::from_minor(minor, base),
+                date,
+                kind: TxKind::Normal,
+                status,
+                rate_to_base: None,
+                recurrence: None,
+                tags: vec![],
+                goal: None,
+            })
+            .unwrap();
+    };
+
+    // 2 due/overdue upcoming items + 1 future upcoming + 1 paid past
+    add_tx(&mut app, "Due Today", today, -2_500, TxStatus::Upcoming);
+    add_tx(&mut app, "Overdue Bill", today - Days::new(3), -4_000, TxStatus::Upcoming);
+    add_tx(&mut app, "Future Bill", today + Days::new(5), -9_900, TxStatus::Upcoming);
+    add_tx(&mut app, "Past Paid", today - Days::new(2), -1_200, TxStatus::Paid);
+    app.reload();
+
+    let due = app.due_recurring_alert().expect("expected 2 due items");
+    assert_eq!(due.count, 2);
+    assert_eq!(due.total.minor(), -6_500);
+
+    let text = screen(&mut app);
+    assert!(text.contains("⚠ 2 due"), "expected header alert badge:\n{text}");
+    assert!(text.contains("⚠ Alerts"), "expected dashboard alert banner:\n{text}");
+    assert!(text.contains("2 due recurring (-$65)"), "expected due count & total:\n{text}");
+    assert!(text.contains("3d late"), "expected overdue indicator in upcoming panel:\n{text}");
+
+    // Privacy mode masks dollar figure in banner
+    app.on_msg(press(KeyCode::Char('P')));
+    let masked = screen(&mut app);
+    assert!(masked.contains("2 due recurring (••••)"), "expected masked total:\n{masked}");
+}
+
+#[test]
+fn jump_due_and_materialize_due_recurring_actions_and_palette() {
+    use chrono::Days;
+    use walnut_core::model::{NewTransaction, TxKind, TxStatus};
+    use walnut_core::money::Money;
+    use walnut_core::recurrence::Recurrence;
+
+    let mut app = app();
+    let acct = app.data.accounts[0].id;
+    let base = app.data.settings.base_currency;
+    let today = demo_today();
+
+    // Add a recurring transaction whose next occurrence is due yesterday
+    let start = today - Days::new(31);
+    app.repo
+        .add_transaction(NewTransaction {
+            account: acct,
+            category: None,
+            title: "Due Monthly Sub".into(),
+            note: String::new(),
+            amount: Money::from_minor(-1_500, base),
+            date: start,
+            kind: TxKind::Normal,
+            status: TxStatus::Paid,
+            rate_to_base: None,
+            recurrence: Some(Recurrence::monthly(start)),
+            tags: vec![],
+            goal: None,
+        })
+        .unwrap();
+    app.reload();
+
+    // 1. Shortcut 'J' jumps to Transactions filtered to Upcoming
+    app.on_msg(press(KeyCode::Char('J')));
+    assert_eq!(app.tab, Tab::Transactions);
+    assert_eq!(app.tx.filter, walnut_tui::app::FlowFilter::Upcoming);
+
+    // 2. Shortcut 'M' materializes due recurring occurrence(s)
+    let before = app.data.transactions.len();
+    app.on_msg(press(KeyCode::Char('M')));
+    assert!(app.data.transactions.len() > before, "expected materialized occurrence");
+    assert!(app.toast.as_ref().is_some_and(|t| t.text.contains("Materialized")));
+
+    // 3. Running 'Materialize due recurring' again via Command Palette reports none left
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, "Materialize due recurring");
+    app.on_msg(press(KeyCode::Enter));
+    assert!(app.toast.as_ref().is_some_and(|t| t.text.contains("No due recurring items")));
+}
+
+
 
 
 

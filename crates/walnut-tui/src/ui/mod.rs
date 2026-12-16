@@ -137,10 +137,31 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &mut App) {
         spans.push(Span::styled(label, style));
         x += width;
     }
+    let alerts = app.status_alerts();
+    let mut alert_parts = Vec::new();
+    if let Some(due) = &alerts.due_recurring {
+        alert_parts.push(format!("{} due", due.count));
+    }
+    if !alerts.budgets.is_empty() {
+        let label = if alerts.budgets.len() == 1 { "budget" } else { "budgets" };
+        alert_parts.push(format!("{} {label}", alerts.budgets.len()));
+    }
+    let alert_badge = if alert_parts.is_empty() {
+        String::new()
+    } else {
+        format!(" ⚠ {} ", alert_parts.join(" · "))
+    };
+    let alert_width = Line::from(alert_badge.as_str()).width();
     let right_width = Line::from(right.as_str()).width();
     let used = Line::from(spans.clone()).width();
-    let gap = (area.width as usize).saturating_sub(used + right_width);
-    spans.push(Span::raw(" ".repeat(gap)));
+    let avail = (area.width as usize).saturating_sub(used + right_width);
+    if !alert_badge.is_empty() && avail > alert_width {
+        spans.push(Span::raw(" ".repeat(avail - alert_width)));
+        let alert_color = if alerts.budgets.iter().any(|b| b.over) { theme.bad } else { theme.warn };
+        spans.push(Span::styled(alert_badge, Style::new().fg(alert_color).add_modifier(Modifier::BOLD)));
+    } else {
+        spans.push(Span::raw(" ".repeat(avail)));
+    }
     spans.push(Span::styled(right, Style::new().fg(theme.text).add_modifier(Modifier::BOLD)));
     frame.render_widget(Paragraph::new(Line::from(spans)).style(theme.panel()), area);
 }

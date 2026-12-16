@@ -19,8 +19,18 @@ use crate::widgets::budget_bar::BudgetBar;
 use crate::widgets::donut::Donut;
 
 pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
-    let [cards, charts, bottom] =
-        Layout::vertical([Constraint::Length(5), Constraint::Length(13), Constraint::Min(7)]).areas(area);
+    let alerts = app.status_alerts();
+    let (cards, charts, bottom) = if alerts.is_empty() {
+        let [cards, charts, bottom] =
+            Layout::vertical([Constraint::Length(5), Constraint::Length(13), Constraint::Min(7)]).areas(area);
+        (cards, charts, bottom)
+    } else {
+        let [banner, cards, charts, bottom] =
+            Layout::vertical([Constraint::Length(1), Constraint::Length(5), Constraint::Length(13), Constraint::Min(7)])
+                .areas(area);
+        alert_banner(frame, banner, app, &alerts);
+        (cards, charts, bottom)
+    };
     accounts(frame, cards, app);
     let [donut_area, bars_area, line_area] = Layout::horizontal([
         Constraint::Percentage(40),
@@ -35,6 +45,42 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &App) {
         Layout::horizontal([Constraint::Percentage(58), Constraint::Percentage(42)]).areas(bottom);
     budgets(frame, budgets_area, app);
     upcoming(frame, upcoming_area, app);
+}
+
+fn alert_banner(frame: &mut Frame, area: Rect, app: &App, alerts: &crate::app::StatusAlerts) {
+    let theme = &app.theme;
+    let has_over = alerts.budgets.iter().any(|b| b.over);
+    let badge_color = if has_over { theme.bad } else { theme.warn };
+    let mut spans = vec![Span::styled(" ⚠ Alerts ", Style::new().fg(badge_color).add_modifier(Modifier::BOLD))];
+    if let Some(due) = &alerts.due_recurring {
+        let total_str = if app.config.ui.privacy_mode {
+            "••••".to_string()
+        } else {
+            compact(due.total)
+        };
+        spans.push(Span::styled("│ ", theme.muted()));
+        spans.push(Span::styled(
+            format!("{} due recurring ({total_str}) ", due.count),
+            Style::new().fg(theme.warn).add_modifier(Modifier::BOLD),
+        ));
+        spans.push(Span::styled("[J view · M materialize] ", theme.muted()));
+    }
+    if !alerts.budgets.is_empty() {
+        spans.push(Span::styled("│ ", theme.muted()));
+        let top: Vec<String> = alerts
+            .budgets
+            .iter()
+            .take(2)
+            .map(|b| format!("{} {:.0}%", ellipsize(&b.name, 14), b.fraction * 100.0))
+            .collect();
+        let extra = alerts.budgets.len().saturating_sub(2);
+        let suffix = if extra > 0 { format!(" (+{extra} more)") } else { String::new() };
+        spans.push(Span::styled(
+            format!("Budgets ≥80%: {}{suffix}", top.join(", ")),
+            Style::new().fg(if has_over { theme.bad } else { theme.warn }),
+        ));
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)).style(theme.panel()), area);
 }
 
 // ANCHOR: accounts
@@ -279,8 +325,14 @@ fn upcoming(frame: &mut Frame, area: Rect, app: &App) {
         .take(inner.height as usize)
         .map(|t| {
             let days = (t.date - data.today).num_days();
-            let when = if days <= 0 { "today".to_string() } else { format!("in {days}d") };
-            let mut left = vec![Span::styled(format!("{when:<7}"), theme.muted())];
+            let (when, when_style) = if days < 0 {
+                (format!("{}d late", days.abs()), Style::new().fg(theme.bad).add_modifier(Modifier::BOLD))
+            } else if days == 0 {
+                ("today".to_string(), Style::new().fg(theme.warn).add_modifier(Modifier::BOLD))
+            } else {
+                (format!("in {days}d"), theme.muted())
+            };
+            let mut left = vec![Span::styled(format!("{when:<8}"), when_style)];
             left.extend(category_spans(theme, data.category(t.category), data.settings.icon_style));
             left.push(Span::raw(format!("  {}", ellipsize(&t.title, 14))));
             split_line(left, vec![Span::styled(t.amount.to_string(), theme.amount(t.amount.minor()))], inner.width as usize)

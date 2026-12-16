@@ -269,6 +269,32 @@ pub enum Command {
 }
 // ANCHOR_END: overlay
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DueAlert {
+    pub count: usize,
+    pub total: Money,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BudgetAlert {
+    pub budget_id: BudgetId,
+    pub name: String,
+    pub fraction: f64,
+    pub over: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StatusAlerts {
+    pub due_recurring: Option<DueAlert>,
+    pub budgets: Vec<BudgetAlert>,
+}
+
+impl StatusAlerts {
+    pub fn is_empty(&self) -> bool {
+        self.due_recurring.is_none() && self.budgets.is_empty()
+    }
+}
+
 pub enum Undo {
     Added(Vec<TransactionId>),
     Deleted(Vec<Transaction>),
@@ -778,6 +804,8 @@ impl App {
                     self.open_picker();
                 }
             }
+            Action::JumpDue => self.jump_to_due(),
+            Action::MaterializeDue => self.materialize_due(),
             Action::Undo => self.undo_last(),
             Action::Yank => self.yank_selected(),
             Action::OpenEditor => self.open_editor_for_note(),
@@ -1258,6 +1286,88 @@ impl App {
         self.tx.marked.clear();
         self.reload();
         self.toast(format!("Marked {n} as paid (press u to undo)"));
+    }
+
+    /// Compute count and base-currency total of due/overdue upcoming items (`date <= today`).
+    pub fn due_recurring_alert(&self) -> Option<DueAlert> {
+        let conv = self.data.converter();
+        let mut count = 0usize;
+        let mut total_minor = 0i64;
+        for tx in &self.data.transactions {
+            if tx.status == TxStatus::Upcoming && tx.date <= self.data.today {
+                count += 1;
+                total_minor += conv.to_base(tx).map(|m| m.minor()).unwrap_or_else(|_| tx.amount.minor());
+            }
+        }
+        if count == 0 {
+            None
+        } else {
+            Some(DueAlert { count, total: Money::from_minor(total_minor, conv.base) })
+        }
+    }
+
+    /// Flag active (non-archived) budgets at >= 80% spent (or over limit), sorted worst-first.
+    pub fn budget_alerts(&self) -> Vec<BudgetAlert> {
+        let conv = self.data.converter();
+        let fiscal = self.config.general.fiscal_year_start.unwrap_or(1);
+        let mut out: Vec<BudgetAlert> = self
+            .data
+            .budgets
+            .iter()
+            .filter(|b| !b.archived)
+            .filter_map(|b| {
+                let p = b.progress_with_fiscal_year(&self.data.transactions, &self.data.categories, &conv, self.data.today, fiscal);
+                let over = p.spent.minor() > p.limit.minor() && p.limit.minor() > 0;
+                if p.limit.minor() > 0 && (p.fraction >= 0.80 || over) {
+                    Some(BudgetAlert {
+                        budget_id: b.id,
+                        name: b.name.clone(),
+                        fraction: p.fraction,
+                        over,
+                    })
+                } else {
+                    None
+                }
+            })
+            .collect();
+        out.sort_by(|a, b| b.fraction.total_cmp(&a.fraction));
+        out
+    }
+
+    pub fn status_alerts(&self) -> StatusAlerts {
+        StatusAlerts {
+            due_recurring: self.due_recurring_alert(),
+            budgets: self.budget_alerts(),
+        }
+    }
+
+    fn jump_to_due(&mut self) {
+        self.tab = Tab::Transactions;
+        self.tx.filter = FlowFilter::Upcoming;
+        self.tx.search.clear();
+        let idx = self
+            .visible_txs()
+            .iter()
+            .position(|t| t.date <= self.data.today)
+            .unwrap_or(0);
+        self.tx.table.select(Some(idx));
+        let due_n = self.due_recurring_alert().map_or(0, |d| d.count);
+        if due_n > 0 {
+            self.toast(format!("{due_n} due/overdue item(s) shown"));
+        } else {
+            self.toast("Showing upcoming items");
+        }
+    }
+
+    fn materialize_due(&mut self) {
+        match walnut_core::scheduler::materialize_recurring(&mut *self.repo, self.data.today) {
+            Ok(0) => self.toast("No due recurring items to materialize"),
+            Ok(n) => {
+                self.reload();
+                self.toast(format!("Materialized {n} due recurring item(s)"));
+            }
+            Err(e) => self.error(e.to_string()),
+        }
     }
 
     fn undo_last(&mut self) {
@@ -2233,9 +2343,11 @@ impl App {
             ("Import / Export ›", PaletteGroup::ImportExport),
         ];
 
-        let direct: [(&str, Command); 19] = [
+        let direct: [(&str, Command); 21] = [
             ("Search transactions", Command::Do(Action::Search)),
             ("Set category for marked", Command::BulkCategory),
+            ("Jump to due / upcoming", Command::Do(Action::JumpDue)),
+            ("Materialize due recurring", Command::Do(Action::MaterializeDue)),
             ("Toggle cashflow forecast / net-worth curve", Command::Do(Action::CycleFilter)),
             ("Backup database now", Command::BackupDb),
             ("Restore database from backup...", Command::BrowseRestoreBackup),

@@ -19,11 +19,11 @@ All web/browser and production server tasks are grouped at the end under **Secti
 
 ## 2. TUI Dashboard & Status Alerts (`crates/walnut-tui`)
 
-- [ ] **Due / Overdue Recurring Detector**: Compute count and total of due/overdue recurring transactions (`status == Upcoming && date <= today`) in `walnut-tui`.
-- [ ] **Budget Warning Detector**: Flag active (non-archived) budgets at ≥ 80% spent (or over limit).
-- [ ] **Dashboard & Status Bar Surface**: Display compact alert badges/lines on the Dashboard (and/or status bar) when alerts exist.
-- [ ] **One-Key Jump / Materialize**: Add a quick shortcut (or Command Palette action) to jump to due recurring items or materialize them.
-- [ ] **Tests**: Cover alert thresholds (0%, 79%, 80%, 100%+) and due-recurring detection.
+- [x] **Due / Overdue Recurring Detector**: Compute count and total of due/overdue recurring transactions (`status == Upcoming && date <= today`) in `walnut-tui`.
+- [x] **Budget Warning Detector**: Flag active (non-archived) budgets at ≥ 80% spent (or over limit).
+- [x] **Dashboard & Status Bar Surface**: Display compact alert badges/lines on the Dashboard (and/or status bar) when alerts exist.
+- [x] **One-Key Jump / Materialize**: Add a quick shortcut (or Command Palette action) to jump to due recurring items or materialize them.
+- [x] **Tests**: Cover alert thresholds (0%, 79%, 80%, 100%+) and due-recurring detection.
 
 ## 3. TUI Saved Filter Presets (`crates/walnut-tui`)
 

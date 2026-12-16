@@ -42,11 +42,13 @@ pub enum Action {
     NewTransfer,
     QuickAdd,
     BulkCategory,
+    JumpDue,
+    MaterializeDue,
 }
 
 impl Action {
     /// Stable names used in the config file (`[keys]` table).
-    pub const NAMED: [(&'static str, Action); 33] = [
+    pub const NAMED: [(&'static str, Action); 35] = [
         ("quit", Action::Quit), ("next_tab", Action::NextTab), ("prev_tab", Action::PrevTab),
         ("up", Action::Up), ("down", Action::Down), ("left", Action::Left), ("right", Action::Right),
         ("top", Action::Top), ("bottom", Action::Bottom), ("page_up", Action::PageUp), ("page_down", Action::PageDown),
@@ -59,6 +61,7 @@ impl Action {
         ("toggle_privacy", Action::TogglePrivacy), ("toggle_archived", Action::ToggleArchived),
         ("cycle_sort", Action::CycleSort), ("new_transfer", Action::NewTransfer), ("quick_add", Action::QuickAdd),
         ("bulk_category", Action::BulkCategory),
+        ("jump_due", Action::JumpDue), ("materialize_due", Action::MaterializeDue),
     ];
 
     pub fn from_name(name: &str) -> Option<Action> {
@@ -103,6 +106,8 @@ impl Action {
             Action::NewTransfer => "Transfer money between accounts",
             Action::QuickAdd => "Quick-add transaction (1-line parser)",
             Action::BulkCategory => "Set category / subcategory for marked or selected",
+            Action::JumpDue => "Jump to due / upcoming transactions",
+            Action::MaterializeDue => "Materialize due recurring transactions",
         }
     }
 }
@@ -216,6 +221,7 @@ impl Default for Keymap {
             ("esc", Action::ClearMarks), ("?", Action::Help), (":", Action::Palette), ("ctrl-p", Action::Palette),
             ("f", Action::CycleFilter), ("t", Action::CycleTheme), ("i", Action::ToggleIcons),
             ("r", Action::RefreshRates), ("p", Action::MarkPaid), ("u", Action::Undo), ("c", Action::BulkCategory),
+            ("J", Action::JumpDue), ("M", Action::MaterializeDue),
             ("y", Action::Yank), ("ctrl-e", Action::OpenEditor),
             ("f2", Action::TogglePrivacy), ("P", Action::TogglePrivacy),
             ("v", Action::ToggleArchived), ("s", Action::CycleSort),

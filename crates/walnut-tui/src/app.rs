@@ -98,6 +98,9 @@ pub enum FlowFilter {
     Income,
     Upcoming,
     Recurring,
+    Uncategorized,
+    ThisMonth,
+    Transfers,
 }
 
 impl FlowFilter {
@@ -107,7 +110,10 @@ impl FlowFilter {
             FlowFilter::Expense => FlowFilter::Income,
             FlowFilter::Income => FlowFilter::Upcoming,
             FlowFilter::Upcoming => FlowFilter::Recurring,
-            FlowFilter::Recurring => FlowFilter::All,
+            FlowFilter::Recurring => FlowFilter::Uncategorized,
+            FlowFilter::Uncategorized => FlowFilter::ThisMonth,
+            FlowFilter::ThisMonth => FlowFilter::Transfers,
+            FlowFilter::Transfers => FlowFilter::All,
         }
     }
 
@@ -118,16 +124,23 @@ impl FlowFilter {
             FlowFilter::Income => "income",
             FlowFilter::Upcoming => "upcoming",
             FlowFilter::Recurring => "recurring",
+            FlowFilter::Uncategorized => "uncategorized",
+            FlowFilter::ThisMonth => "this month",
+            FlowFilter::Transfers => "transfers",
         }
     }
 
-    fn matches(self, tx: &Transaction) -> bool {
+    fn matches(self, tx: &Transaction, today: NaiveDate) -> bool {
+        use chrono::Datelike;
         match self {
             FlowFilter::All => true,
             FlowFilter::Expense => tx.amount.is_negative() && tx.status == TxStatus::Paid,
             FlowFilter::Income => !tx.amount.is_negative() && tx.status == TxStatus::Paid,
             FlowFilter::Upcoming => tx.status == TxStatus::Upcoming,
             FlowFilter::Recurring => tx.recurrence.is_some(),
+            FlowFilter::Uncategorized => tx.category.is_none() && tx.kind != TxKind::Transfer,
+            FlowFilter::ThisMonth => tx.date.year() == today.year() && tx.date.month() == today.month(),
+            FlowFilter::Transfers => tx.kind == TxKind::Transfer,
         }
     }
 }
@@ -607,12 +620,13 @@ impl App {
     // ANCHOR: visible
     /// The transactions the list shows: filter and search applied, newest first.
     pub fn visible_txs(&self) -> Vec<&Transaction> {
+        let today = self.data.today;
         let query = self.tx.search.value().trim();
         if query.is_empty() {
             return self.data
                 .transactions
                 .iter()
-                .filter(|t| self.tx.filter.matches(t))
+                .filter(|t| self.tx.filter.matches(t, today))
                 .collect();
         }
 
@@ -628,7 +642,7 @@ impl App {
                 let mut matched: Vec<&Transaction> = self.data
                     .transactions
                     .iter()
-                    .filter(|t| self.tx.filter.matches(t) && id_order.contains_key(&t.id))
+                    .filter(|t| self.tx.filter.matches(t, today) && id_order.contains_key(&t.id))
                     .collect();
 
                 matched.sort_by_key(|t| id_order.get(&t.id).copied().unwrap_or(usize::MAX));
@@ -640,7 +654,7 @@ impl App {
         self.data
             .transactions
             .iter()
-            .filter(|t| self.tx.filter.matches(t))
+            .filter(|t| self.tx.filter.matches(t, today))
             .filter(|t| {
                 t.title.to_lowercase().contains(&needle)
                     || t.note.to_lowercase().contains(&needle)
@@ -2267,6 +2281,9 @@ impl App {
                 ("Income".into(), Command::Filter(FlowFilter::Income)),
                 ("Upcoming items".into(), Command::Filter(FlowFilter::Upcoming)),
                 ("Recurring schedules".into(), Command::Filter(FlowFilter::Recurring)),
+                ("Uncategorized".into(), Command::Filter(FlowFilter::Uncategorized)),
+                ("This month".into(), Command::Filter(FlowFilter::ThisMonth)),
+                ("Transfers".into(), Command::Filter(FlowFilter::Transfers)),
             ],
             PaletteGroup::Add => vec![
                 ("Transaction".into(), Command::Do(Action::Add)),
@@ -2393,6 +2410,9 @@ impl App {
                 ("Filter: Upcoming items".into(), Command::Filter(FlowFilter::Upcoming)),
                 ("Filter: Expenses".into(), Command::Filter(FlowFilter::Expense)),
                 ("Filter: Income".into(), Command::Filter(FlowFilter::Income)),
+                ("Filter: Uncategorized".into(), Command::Filter(FlowFilter::Uncategorized)),
+                ("Filter: This month".into(), Command::Filter(FlowFilter::ThisMonth)),
+                ("Filter: Transfers".into(), Command::Filter(FlowFilter::Transfers)),
                 ("Add account".into(), Command::AddAccount),
                 ("Add category".into(), Command::AddCategory),
                 ("Add budget".into(), Command::AddBudget),

@@ -40,9 +40,22 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     let [bar, table_area] = Layout::vertical([Constraint::Length(1), Constraint::Min(2)]).areas(inner);
 
     // filter / search / counts line
+    let filter_chip = if app.tx.filter == crate::app::FlowFilter::All {
+        Span::styled(app.tx.filter.label(), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD))
+    } else if theme.colour {
+        Span::styled(
+            format!(" {} ", app.tx.filter.label()),
+            Style::new().fg(theme.bg).bg(theme.accent).add_modifier(Modifier::BOLD),
+        )
+    } else {
+        Span::styled(
+            format!("[{}]", app.tx.filter.label()),
+            Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD),
+        )
+    };
     let mut spans = vec![
         Span::styled(" filter ", theme.muted()),
-        Span::styled(app.tx.filter.label(), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)),
+        filter_chip,
         Span::styled("  │  search ", theme.muted()),
     ];
     let search_text = app.tx.search.value().to_string();

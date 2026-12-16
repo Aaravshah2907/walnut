@@ -1114,7 +1114,13 @@ fn recurring_filter_and_palette_commands() {
         assert!(t.recurrence.is_some(), "all visible txs in recurring filter must have recurrence");
     }
 
-    // Cycling filter loops through All -> Expense -> Income -> Upcoming -> Recurring -> All
+    // Cycling filter loops through All -> Expense -> Income -> Upcoming -> Recurring -> Uncategorized -> ThisMonth -> Transfers -> All
+    app.on_msg(press(KeyCode::Char('f')));
+    assert_eq!(app.tx.filter, walnut_tui::app::FlowFilter::Uncategorized);
+    app.on_msg(press(KeyCode::Char('f')));
+    assert_eq!(app.tx.filter, walnut_tui::app::FlowFilter::ThisMonth);
+    app.on_msg(press(KeyCode::Char('f')));
+    assert_eq!(app.tx.filter, walnut_tui::app::FlowFilter::Transfers);
     app.on_msg(press(KeyCode::Char('f')));
     assert_eq!(app.tx.filter, walnut_tui::app::FlowFilter::All);
     app.on_msg(press(KeyCode::Char('f')));
@@ -2275,6 +2281,292 @@ fn jump_due_and_materialize_due_recurring_actions_and_palette() {
     app.on_msg(press(KeyCode::Enter));
     assert!(app.toast.as_ref().is_some_and(|t| t.text.contains("No due recurring items")));
 }
+
+#[test]
+fn status_alerts_dashboard_renders_budget_warnings_and_header_badges() {
+    use walnut_core::budget::Period;
+    use walnut_core::currency::Currency;
+    use walnut_core::model::{
+        AccountKind, BudgetScope, Flow, Icon, NewAccount, NewBudget, NewCategory, NewTransaction, Rgb,
+        TxKind, TxStatus,
+    };
+    use walnut_core::money::Money;
+    use walnut_core::repo::Repository;
+
+    let today = demo_today();
+    let mut repo = MemoryRepo::new();
+    let acct = repo
+        .add_account(NewAccount {
+            name: "Checking".into(),
+            kind: AccountKind::Checking,
+            currency: Currency::USD,
+            opening_balance: Money::from_minor(500_000, Currency::USD),
+            archived: false,
+        })
+        .unwrap();
+    let cat = repo
+        .add_category(NewCategory {
+            name: "Dining".into(),
+            parent: None,
+            flow: Flow::Expense,
+            icon: Icon::new("🍜", '🍜', 'D'),
+            color: Rgb(0xcc, 0x66, 0x44),
+            archived: false,
+        })
+        .unwrap();
+    repo.add_budget(NewBudget {
+        name: "Dining".into(),
+        limit: Money::from_minor(10_000, Currency::USD),
+        period: Period::Monthly,
+        scope: BudgetScope::Categories(vec![cat.id]),
+        archived: false,
+    })
+    .unwrap();
+    repo.add_transaction(NewTransaction {
+        account: acct.id,
+        category: Some(cat.id),
+        title: "Ramen".into(),
+        note: String::new(),
+        amount: Money::from_minor(-9_000, Currency::USD),
+        date: today,
+        kind: TxKind::Normal,
+        status: TxStatus::Paid,
+        rate_to_base: None,
+        recurrence: None,
+        tags: vec![],
+        goal: None,
+    })
+    .unwrap();
+
+    let mut app = App::new_with_config(
+        Box::new(repo),
+        today,
+        Keymap::default(),
+        walnut_tui::config::AppConfig::default(),
+    )
+    .unwrap();
+
+    let text = screen(&mut app);
+    assert!(text.contains("⚠ 1 budget"), "expected singular header badge:\n{text}");
+    assert!(text.contains("Budgets ≥80%: Dining 90%"), "expected budget warning in banner:\n{text}");
+
+    // Add a second budget over 100% -> plural badge
+    let b2 = app
+        .repo
+        .add_budget(NewBudget {
+            name: "AllSpend".into(),
+            limit: Money::from_minor(5_000, Currency::USD),
+            period: Period::Monthly,
+            scope: BudgetScope::AllSpending,
+            archived: false,
+        })
+        .unwrap();
+    app.reload();
+    let text2 = screen(&mut app);
+    assert!(text2.contains("⚠ 2 budgets"), "expected plural header badge:\n{text2}");
+    assert!(text2.contains("AllSpend 180%"), "expected worst budget sorted first:\n{text2}");
+    assert!(app.budget_alerts().iter().any(|b| b.budget_id == b2.id && b.over));
+}
+
+#[test]
+fn jump_due_selects_first_due_item_over_future_upcoming() {
+    use chrono::Days;
+    use walnut_core::model::{NewTransaction, TxKind, TxStatus};
+    use walnut_core::money::Money;
+
+    let mut app = app();
+    let acct = app.data.accounts[0].id;
+    let base = app.data.settings.base_currency;
+    let today = demo_today();
+
+    for tx in app.data.transactions.clone() {
+        if tx.status == TxStatus::Upcoming {
+            app.repo.delete_transaction(tx.id).unwrap();
+        }
+    }
+    app.repo
+        .add_transaction(NewTransaction {
+            account: acct,
+            category: None,
+            title: "Future Only".into(),
+            note: String::new(),
+            amount: Money::from_minor(-2_000, base),
+            date: today + Days::new(10),
+            kind: TxKind::Normal,
+            status: TxStatus::Upcoming,
+            rate_to_base: None,
+            recurrence: None,
+            tags: vec![],
+            goal: None,
+        })
+        .unwrap();
+    let due = app
+        .repo
+        .add_transaction(NewTransaction {
+            account: acct,
+            category: None,
+            title: "Due Item".into(),
+            note: String::new(),
+            amount: Money::from_minor(-1_000, base),
+            date: today - Days::new(1),
+            kind: TxKind::Normal,
+            status: TxStatus::Upcoming,
+            rate_to_base: None,
+            recurrence: None,
+            tags: vec![],
+            goal: None,
+        })
+        .unwrap();
+    app.reload();
+
+    app.on_msg(press(KeyCode::Char('J')));
+    assert_eq!(app.tab, Tab::Transactions);
+    assert_eq!(app.tx.filter, walnut_tui::app::FlowFilter::Upcoming);
+    assert_eq!(app.selected_tx().map(|t| t.id), Some(due.id));
+}
+
+#[test]
+fn flow_filter_cycles_all_presets_including_uncategorized_this_month_and_transfers() {
+    use walnut_tui::app::FlowFilter;
+
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('2')));
+    assert_eq!(app.tx.filter, FlowFilter::All);
+
+    let expected = [
+        FlowFilter::Expense,
+        FlowFilter::Income,
+        FlowFilter::Upcoming,
+        FlowFilter::Recurring,
+        FlowFilter::Uncategorized,
+        FlowFilter::ThisMonth,
+        FlowFilter::Transfers,
+        FlowFilter::All,
+    ];
+    for f in expected {
+        app.on_msg(press(KeyCode::Char('f')));
+        assert_eq!(app.tx.filter, f);
+    }
+}
+
+#[test]
+fn flow_filter_uncategorized_this_month_and_transfers_filter_correctly() {
+    use chrono::Months;
+    use walnut_core::model::{NewTransaction, TxKind, TxStatus};
+    use walnut_core::money::Money;
+    use walnut_tui::app::FlowFilter;
+
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('2')));
+    let acct1 = app.data.accounts[0].id;
+    let cat = app.data.categories[0].id;
+    let base = app.data.settings.base_currency;
+    let today = demo_today();
+    let prev_month = today - Months::new(2);
+
+    // Clear existing transactions so assertions are exact
+    for tx in app.data.transactions.clone() {
+        app.repo.delete_transaction(tx.id).unwrap();
+    }
+
+    let uncat = app
+        .repo
+        .add_transaction(NewTransaction {
+            account: acct1,
+            category: None,
+            title: "Mystery Charge".into(),
+            note: String::new(),
+            amount: Money::from_minor(-1_200, base),
+            date: today,
+            kind: TxKind::Normal,
+            status: TxStatus::Paid,
+            rate_to_base: None,
+            recurrence: None,
+            tags: vec![],
+            goal: None,
+        })
+        .unwrap();
+    let cat_old = app
+        .repo
+        .add_transaction(NewTransaction {
+            account: acct1,
+            category: Some(cat),
+            title: "Old Categorized".into(),
+            note: String::new(),
+            amount: Money::from_minor(-3_000, base),
+            date: prev_month,
+            kind: TxKind::Normal,
+            status: TxStatus::Paid,
+            rate_to_base: None,
+            recurrence: None,
+            tags: vec![],
+            goal: None,
+        })
+        .unwrap();
+    let transfer = app
+        .repo
+        .add_transaction(NewTransaction {
+            account: acct1,
+            category: None,
+            title: "Move Savings".into(),
+            note: String::new(),
+            amount: Money::from_minor(-5_000, base),
+            date: today,
+            kind: TxKind::Transfer,
+            status: TxStatus::Paid,
+            rate_to_base: None,
+            recurrence: None,
+            tags: vec![],
+            goal: None,
+        })
+        .unwrap();
+    app.reload();
+
+    // Uncategorized excludes transfers and categorized items
+    app.tx.filter = FlowFilter::Uncategorized;
+    let uncat_ids: Vec<_> = app.visible_txs().iter().map(|t| t.id).collect();
+    assert_eq!(uncat_ids, vec![uncat.id]);
+
+    // ThisMonth includes today's items, excludes prev_month
+    app.tx.filter = FlowFilter::ThisMonth;
+    let month_ids: Vec<_> = app.visible_txs().iter().map(|t| t.id).collect();
+    assert!(month_ids.contains(&uncat.id));
+    assert!(month_ids.contains(&transfer.id));
+    assert!(!month_ids.contains(&cat_old.id));
+
+    // Transfers includes only TxKind::Transfer
+    app.tx.filter = FlowFilter::Transfers;
+    let transfer_ids: Vec<_> = app.visible_txs().iter().map(|t| t.id).collect();
+    assert_eq!(transfer_ids, vec![transfer.id]);
+}
+
+#[test]
+fn flow_filter_palette_submenu_and_active_chip_render() {
+    use walnut_tui::app::{FlowFilter, PaletteGroup};
+
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('2')));
+
+    // Open Command Palette -> Filter › -> choose "Uncategorized"
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, "Filter");
+    app.on_msg(press(KeyCode::Enter));
+    let Overlay::Palette(p) = &app.overlay else { panic!("expected Filter submenu") };
+    assert_eq!(p.scope, Some(PaletteGroup::Filter));
+
+    type_text(&mut app, "Uncategorized");
+    app.on_msg(press(KeyCode::Enter));
+    assert_eq!(app.tx.filter, FlowFilter::Uncategorized);
+    assert!(screen(&mut app).contains("uncategorized"));
+
+    // Flattened palette search directly finds "Filter: This month" and "Filter: Transfers"
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, "Filter: Transfers");
+    app.on_msg(press(KeyCode::Enter));
+    assert_eq!(app.tx.filter, FlowFilter::Transfers);
+    assert!(screen(&mut app).contains("transfers"));
+}
+
 
 
 

@@ -27,10 +27,10 @@ All web/browser and production server tasks are grouped at the end under **Secti
 
 ## 3. TUI Saved Filter Presets (`crates/walnut-tui`)
 
-- [ ] **Filter Variants**: Extend `FlowFilter` in `crates/walnut-tui/src/app.rs` with `Uncategorized`, `ThisMonth`, and `Transfers` alongside `All`, `Expense`, `Income`, `Upcoming`, and `Recurring`.
-- [ ] **Keybinding & Palette**: Cycle all presets cleanly with `f` and expose each preset in the Command Palette `Filter ›` submenu.
-- [ ] **UI Chips**: Show active filter chip/label clearly in the Transactions filter bar.
-- [ ] **Tests**: Add `app_flow` tests verifying `Uncategorized`, `ThisMonth`, and `Transfers` filtering.
+- [x] **Filter Variants**: Extend `FlowFilter` in `crates/walnut-tui/src/app.rs` with `Uncategorized`, `ThisMonth`, and `Transfers` alongside `All`, `Expense`, `Income`, `Upcoming`, and `Recurring`.
+- [x] **Keybinding & Palette**: Cycle all presets cleanly with `f` and expose each preset in the Command Palette `Filter ›` submenu.
+- [x] **UI Chips**: Show active filter chip/label clearly in the Transactions filter bar.
+- [x] **Tests**: Add `app_flow` tests verifying `Uncategorized`, `ThisMonth`, and `Transfers` filtering.
 
 ## 4. Budgets & Goals Income/Expense Flow (`walnut-core`, `walnut-sqlite`, `walnut-diesel`, `walnut-tui`)
 

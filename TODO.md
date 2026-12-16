@@ -1,7 +1,7 @@
 # Walnut Todo
 
 Pending tasks for Walnut (`walnut-core`, `walnut-sqlite`, `walnut-tui`, and release tooling).
-All web/browser and production server tasks are grouped at the end under **Section 6 (Optional)**.
+All web/browser and production server tasks are grouped at the end under **Section 7 (Optional)**.
 
 > **Cross-cutting rules:**
 > - Keep `cargo clippy --workspace --all-targets` at **0 warnings**.
@@ -32,7 +32,15 @@ All web/browser and production server tasks are grouped at the end under **Secti
 - [ ] **UI Chips**: Show active filter chip/label clearly in the Transactions filter bar.
 - [ ] **Tests**: Add `app_flow` tests verifying `Uncategorized`, `ThisMonth`, and `Transfers` filtering.
 
-## 4. Install Command, Shell Integration & Homebrew Release
+## 4. Budgets & Goals Income/Expense Flow (`walnut-core`, `walnut-sqlite`, `walnut-diesel`, `walnut-tui`)
+
+- [ ] **Core Model & Progress Calculation (`walnut-core`)**: Add `income: bool` (or `Flow`) to `Budget`, `NewBudget`, `Goal`, and `NewGoal`, and update budget/goal progress calculations so Expense items track outflows while Income items track inflows.
+- [ ] **DB Auto-Migration (`walnut-sqlite` & `walnut-diesel`)**: Add migration v4 (`income INTEGER NOT NULL DEFAULT 0` on `budgets` and `goals`) with pre-migration auto-backup.
+- [ ] **Cashew Import & Update (`crates/walnut-sqlite/src/cashew.rs`)**: Read the `"income"` column (`0`/`1`) from Cashew `budgets` and `objectives` tables during both fresh import and `--update` merge.
+- [ ] **TUI Forms & Display (`walnut-tui`)**: Add an `Income / Expense` selector to `BudgetForm` and `GoalForm`, show the flow label/badge on Budgets and Goals views, and update any `walnut-server` initializers.
+- [ ] **Tests**: Cover Income vs Expense budget/goal tracking, v3→v4 migration, and Cashew `budgets.income` / `objectives.income` import & `--update`.
+
+## 5. Install Command, Shell Integration & Homebrew Release
 
 - [x] **Streamline `setup.sh` Install UX**:
   - [x] Detect OS/arch (`macOS arm64/x86_64`, `Linux x86_64`) and offer pre-built binary download/install before falling back to `cargo install`.
@@ -42,17 +50,17 @@ All web/browser and production server tasks are grouped at the end under **Secti
   - [ ] Consider adding `linux-arm64` pre-built binary target to `.github/workflows/release.yml`, `scripts/release.sh`, and `Formula/walnut.rb`.
 - [ ] **Release Pipeline Verification**: Verify `scripts/release.sh` syncs multi-arch pre-built binary URLs/SHA256s to the Homebrew tap so end users never rebuild from source.
 
-## 5. TUI Snapshot Tests & Reference Materials
+## 6. TUI Snapshot Tests & Reference Materials
 
 - [ ] **7.3** — Reconcile TUI snapshot tests with the current screens before adopting them.
 
 ---
 
-## 6. Web, Browser & Production Deployment (Optional)
+## 7. Web, Browser & Production Deployment (Optional)
 
 *(Consolidated pending web/browser/server tasks from [`STATUS.md`](STATUS.md). Optional for TUI-only milestones.)*
 
-### 6.1 Local Web Runner & Build Verification (Optional)
+### 7.1 Local Web Runner & Build Verification (Optional)
 - [ ] A8 — Test API port already occupied: report startup failure clearly without attaching to an unrelated service.
 - [ ] A9 — Test browser port already occupied: report the Trunk failure and shut down the API child.
 - [ ] A10 — Test API child exits before readiness: stop polling and return its status promptly.
@@ -73,7 +81,7 @@ All web/browser and production server tasks are grouped at the end under **Secti
 - [ ] E5 — Confirm old pre-reset verification links remain invalid after re-registration and the new token works only once.
 - [ ] E6 — Confirm local account cleanup does not run from normal startup, `walnut web`, or setup without explicit user action.
 
-### 6.2 Browser Visual, Accessibility & E2E QA (Optional)
+### 7.2 Browser Visual, Accessibility & E2E QA (Optional)
 - [ ] F6 — Add browser interaction tests for transaction create/edit/delete, confirmation cancel/confirm, validation recovery, and pagination/filter state.
 - [ ] Q1 — Re-verify WCAG contrast ratios for `nord-light` (`--accent: #436186`) and `solarized-light` (`--accent: #1A6BA8`).
 - [ ] Q2 — Extend `scripts/web_e2e.py` to exercise `Transfer` (paired + fee, `9.1.8`), `RecurringPanel` (`9.2.8`), safe delete dialogs, and transaction filter/pagination (`F6`).
@@ -89,14 +97,14 @@ All web/browser and production server tasks are grouped at the end under **Secti
 - [ ] 9.8.8 — Review screenshot diffs after each shared CSS/token change and update baselines only for intentional changes.
 - [ ] 9.8.9 — Verify interactive controls render at least 44px high at mobile and desktop viewports.
 
-### 6.3 Opt-In Local TUI Database Mode for Web (Optional)
+### 7.3 Opt-In Local TUI Database Mode for Web (Optional)
 - [ ] 10.1–10.5 — Define explicit local-file mode flag, DB path precedence (`--db` > configured path), direct SQLite targeting without copying to `data/user-{id}.db`, shared v1 DTOs/validation, and isolated local identity.
 - [ ] 10.6–10.10 — Show “Open local Walnut data” only when enabled, display mode/write-access banner, reject browser-supplied filesystem paths, bind loopback-only, and handle TUI/browser concurrent SQLite busy/refresh states.
 - [ ] 10.11–10.15 — Preserve account/category safety rules, document backup expectations, update `WEB_API_CONTRACT.md`, ship read-only preview first, then explicitly enabled edit mode.
 - [ ] 11.1–11.8 — Verify local-mode disabled/enabled isolation, TUI↔browser round-trips, `--db` precedence errors, and path-disclosure/traversal protections.
 - [ ] 11.9–11.16 — Verify loopback-only bind, `user-{id}.db` isolation, concurrent TUI/browser reads/writes, mode-switch session isolation, backup/restore, and read-only immutability.
 
-### 6.4 Web Feature Parity & Acceptance Matrix (Optional)
+### 7.4 Web Feature Parity & Acceptance Matrix (Optional)
 - [ ] 5.1–5.2 — Add budget & goal API list/create/update/delete and progress summaries.
 - [ ] 5.3–5.4 — Add CSV/JSON import preview, validation report, atomic commit, and filtered export.
 - [ ] 5.5–5.7 — Add reports (balances, net worth, category spending, cashflow), exchange-rate read/refresh, and analytics (forecast, runway, subscription audit, anomalies).
@@ -107,11 +115,11 @@ All web/browser and production server tasks are grouped at the end under **Secti
 - [ ] 9.4.1–9.4.8 — Reports & analytics API + browser acceptance checks (core parity, boundary cases, isolation, chart/total matching).
 - [ ] 9.5.1–9.5.8 — Import, export, settings & exchange-rate API + browser acceptance checks (preview/atomic commit, duplicate handling, CSV escaping, offline fallback).
 
-### 6.5 Production Operations, Security & Hardening (Optional)
+### 7.5 Production Operations, Security & Hardening (Optional)
 - [ ] 6.1–6.4 — Replace `LogMailer`, encrypt TOTP secrets at rest with rotation/recovery, define CSRF/origin & rate-limit policies, and formalize DB permissions/migrations/backup-restore procedures.
 - [ ] 6.5–6.8 — Add production secret validation, review HTTPS proxy cookie `Secure`/`SameSite` settings, add health checks/volumes/env docs, and validate backup restoration.
 - [ ] 9.6.1–9.6.6 — Production regression tests (mailer/token non-disclosure, throttling/CSRF, session/TOTP replay, migration recovery, backup restore, proxy health/cookies).
 
-### 6.6 Optional Project Materials (Optional)
+### 7.6 Optional Project Materials (Optional)
 - [ ] 7.1 — Add the Rust notes and builder independently from runtime crates.
 - [ ] 7.2 — Keep the Leptos and SQLx examples in separate workspaces where native/WASM dependencies require it.

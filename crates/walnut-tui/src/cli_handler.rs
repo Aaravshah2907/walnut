@@ -1272,7 +1272,7 @@ fn handle_budget(repo: &mut dyn Repository, args: BudgetArgs) -> Result<()> {
                 limit,
                 period,
                 scope: BudgetScope::AllSpending,
-                income: false,
+                income: args.flow.is_some_and(crate::cli::CliBudgetFlow::is_income),
                 archived: false,
             };
             let created = repo.add_budget(new_budget)?;
@@ -1304,6 +1304,11 @@ fn handle_budget(repo: &mut dyn Repository, args: BudgetArgs) -> Result<()> {
 
             if let Some(p) = args.period {
                 updated.period = p.into();
+                changed = true;
+            }
+
+            if let Some(f) = args.flow {
+                updated.income = f.is_income();
                 changed = true;
             }
 
@@ -1409,7 +1414,7 @@ fn handle_goal(repo: &mut dyn Repository, args: GoalArgs) -> Result<()> {
                 kind,
                 target,
                 deadline,
-                income: kind == GoalKind::Saving,
+                income: args.flow.map_or(kind == GoalKind::Saving, crate::cli::CliBudgetFlow::is_income),
                 archived: false,
             };
             let created = repo.add_goal(new_goal)?;
@@ -1441,6 +1446,11 @@ fn handle_goal(repo: &mut dyn Repository, args: GoalArgs) -> Result<()> {
 
             if let Some(k) = args.kind {
                 updated.kind = k.into();
+                changed = true;
+            }
+
+            if let Some(f) = args.flow {
+                updated.income = f.is_income();
                 changed = true;
             }
 

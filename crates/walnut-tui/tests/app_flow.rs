@@ -2696,9 +2696,166 @@ fn editing_budget_and_goal_flow_updates_progress_calculation() {
     ));
 }
 
+#[test]
+fn budget_form_category_scope_picker_create_edit_and_preserves_multi_category() {
+    use walnut_core::model::{BudgetScope, NewBudget};
+    use walnut_core::budget::Period;
+    use walnut_core::money::Money;
 
+    let mut app = app();
+    let first_cat = app.data.categories.iter().find(|c| !c.archived).unwrap().clone();
 
+    // 1. Create a budget scoped to the first active category via BudgetForm
+    app.on_msg(press(KeyCode::Char('5'))); // Budgets tab
+    app.on_msg(press(KeyCode::Char('a')));
+    let Overlay::BudgetForm(_) = &app.overlay else { panic!("expected BudgetForm") };
+    type_text(&mut app, "Scoped Dining");
+    app.on_msg(press(KeyCode::Tab)); // Limit
+    type_text(&mut app, "300");
+    app.on_msg(press(KeyCode::Tab)); // Currency
+    app.on_msg(press(KeyCode::Tab)); // Period
+    app.on_msg(press(KeyCode::Tab)); // Flow
+    app.on_msg(press(KeyCode::Tab)); // Scope
+    app.on_msg(press(KeyCode::Right)); // All -> first active category
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
 
+    let created = app.data.budgets.iter().find(|b| b.name == "Scoped Dining").unwrap();
+    assert_eq!(created.scope, BudgetScope::Categories(vec![first_cat.id]));
 
+    // 2. Multi-category budget edited without touching Scope preserves all categories
+    let cats: Vec<_> = app.data.categories.iter().filter(|c| !c.archived).take(2).map(|c| c.id).collect();
+    assert_eq!(cats.len(), 2);
+    let base = app.data.settings.base_currency;
+    let multi = app
+        .repo
+        .add_budget(NewBudget {
+            name: "Multi Scope".into(),
+            limit: Money::from_minor(50_000, base),
+            period: Period::Monthly,
+            scope: BudgetScope::Categories(cats.clone()),
+            income: false,
+            archived: false,
+        })
+        .unwrap();
+    app.reload();
+    let idx = app.visible_budgets().iter().position(|b| b.id == multi.id).unwrap();
+    app.budget_sel = idx;
+    app.on_msg(press(KeyCode::Char('e')));
+    app.on_msg(press(KeyCode::Enter)); // save immediately without changing Scope
+    let reloaded = app.data.budgets.iter().find(|b| b.id == multi.id).unwrap();
+    assert_eq!(reloaded.scope, BudgetScope::Categories(cats));
+}
 
+#[test]
+fn transaction_form_goal_picker_links_and_unlinks_goal() {
+    use walnut_tui::form::Field;
+
+    let mut app = app();
+    let goal = app.data.goals.iter().find(|g| !g.archived).unwrap().clone();
+
+    // Open New transaction form and fill Amount + Title + Goal
+    app.on_msg(press(KeyCode::Char('a')));
+    let Overlay::Form(_) = &app.overlay else { panic!("expected Form") };
+    type_text(&mut app, "45.00");
+    // Advance focus to Title
+    for _ in 0..20 {
+        if let Overlay::Form(f) = &app.overlay && f.field == Field::Title {
+            break;
+        }
+        app.on_msg(press(KeyCode::Tab));
+    }
+    assert!(matches!(&app.overlay, Overlay::Form(f) if f.field == Field::Title), "expected focus on Title");
+    type_text(&mut app, "Goal Contribution");
+    // Advance focus to Goal
+    for _ in 0..20 {
+        if let Overlay::Form(f) = &app.overlay && f.field == Field::Goal {
+            break;
+        }
+        app.on_msg(press(KeyCode::Tab));
+    }
+    assert!(matches!(&app.overlay, Overlay::Form(f) if f.field == Field::Goal), "expected focus on Goal");
+    app.on_msg(press(KeyCode::Right)); // (none) -> first active goal
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+
+    let added = app.data.transactions.iter().find(|t| t.title == "Goal Contribution").unwrap().clone();
+    assert_eq!(added.goal, Some(goal.id));
+
+    // Switch to Transactions tab so 'e' edits the selected transaction
+    app.on_msg(press(KeyCode::Char('2')));
+    assert_eq!(app.selected_tx().map(|t| t.id), Some(added.id));
+    app.on_msg(press(KeyCode::Char('e')));
+    for _ in 0..20 {
+        if let Overlay::Form(f) = &app.overlay && f.field == Field::Goal {
+            break;
+        }
+        app.on_msg(press(KeyCode::Tab));
+    }
+    assert!(matches!(&app.overlay, Overlay::Form(f) if f.field == Field::Goal), "expected focus on Goal in edit");
+    app.on_msg(press(KeyCode::Left)); // first active goal -> (none)
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+
+    let updated = app.data.transactions.iter().find(|t| t.id == added.id).unwrap();
+    assert_eq!(updated.goal, None);
+}
+
+#[test]
+fn cli_budget_and_goal_flow_flags_create_and_edit() {
+    use clap::Parser;
+    use walnut_core::repo::Repository;
+    use walnut_core::sample::populate;
+    use walnut_sqlite::SqliteRepo;
+    use walnut_tui::cli::Cli;
+    use walnut_tui::cli_handler::handle_command;
+    use walnut_tui::config::AppConfig;
+
+    let tmp = std::env::temp_dir().join(format!(
+        "walnut_test_budget_goal_flow_{}.db",
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    ));
+    {
+        let mut repo = SqliteRepo::open(&tmp).unwrap();
+        populate(&mut repo, demo_today(), 7).unwrap();
+    }
+    let mut cfg = AppConfig::default();
+
+    // budget add --flow income -> edit --flow expense
+    let cli_add_b = Cli::try_parse_from([
+        "walnut", "budget", "add", "--name", "Bonus Target", "--limit", "1000", "--flow", "income",
+    ])
+    .unwrap();
+    handle_command(cli_add_b.command.unwrap(), Box::new(SqliteRepo::open(&tmp).unwrap()), None, &mut cfg, None).unwrap();
+    let repo_check = SqliteRepo::open(&tmp).unwrap();
+    let b = repo_check.budgets().unwrap().into_iter().find(|b| b.name == "Bonus Target").unwrap();
+    assert!(b.income);
+
+    let cli_edit_b = Cli::try_parse_from([
+        "walnut", "budget", "edit", "Bonus Target", "--flow", "expense",
+    ])
+    .unwrap();
+    handle_command(cli_edit_b.command.unwrap(), Box::new(SqliteRepo::open(&tmp).unwrap()), None, &mut cfg, None).unwrap();
+    let b2 = repo_check.budgets().unwrap().into_iter().find(|b| b.name == "Bonus Target").unwrap();
+    assert!(!b2.income);
+
+    // goal add --flow expense -> edit --flow income
+    let cli_add_g = Cli::try_parse_from([
+        "walnut", "goal", "add", "--name", "Loan Paydown", "--target", "2500", "--kind", "loan", "--flow", "expense",
+    ])
+    .unwrap();
+    handle_command(cli_add_g.command.unwrap(), Box::new(SqliteRepo::open(&tmp).unwrap()), None, &mut cfg, None).unwrap();
+    let g = repo_check.goals().unwrap().into_iter().find(|g| g.name == "Loan Paydown").unwrap();
+    assert!(!g.income);
+
+    let cli_edit_g = Cli::try_parse_from([
+        "walnut", "goal", "edit", "Loan Paydown", "--flow", "income",
+    ])
+    .unwrap();
+    handle_command(cli_edit_g.command.unwrap(), Box::new(SqliteRepo::open(&tmp).unwrap()), None, &mut cfg, None).unwrap();
+    let g2 = repo_check.goals().unwrap().into_iter().find(|g| g.name == "Loan Paydown").unwrap();
+    assert!(g2.income);
+
+    let _ = std::fs::remove_file(&tmp);
+}
 

@@ -766,7 +766,8 @@ impl App {
                         self.overlay = Overlay::CategoryForm(Box::new(form));
                     }
                     Tab::Budgets => {
-                        let form = crate::form::BudgetForm::new_create(self.data.settings.base_currency);
+                        let form = crate::form::BudgetForm::new_create(self.data.settings.base_currency)
+                            .with_categories(&self.data.categories);
                         self.overlay = Overlay::BudgetForm(Box::new(form));
                     }
                     Tab::Goals => {
@@ -1001,7 +1002,8 @@ impl App {
             }
             Tab::Budgets => {
                 if let Some(b) = self.visible_budgets().get(self.budget_sel).copied().cloned() {
-                    let form = crate::form::BudgetForm::new_edit(b);
+                    let form = crate::form::BudgetForm::new_edit(b)
+                        .with_categories(&self.data.categories);
                     self.overlay = Overlay::BudgetForm(Box::new(form));
                 }
             }
@@ -1513,6 +1515,7 @@ impl App {
                     Field::Category => form.cycle_category(&self.data, delta),
                     Field::Subcategory => form.cycle_subcategory(&self.data, delta),
                     Field::Recurrence => form.cycle_recurrence(delta),
+                    Field::Goal => form.cycle_goal(&self.data, delta),
                     _ => {
                         if let Some(input) = form.input_mut() {
                             if delta < 0 { input.left() } else { input.right() }
@@ -1521,6 +1524,7 @@ impl App {
                 }
             }
             KeyCode::Char(' ') if field == Field::Recurrence => form.cycle_recurrence(1),
+            KeyCode::Char(' ') if field == Field::Goal => form.cycle_goal(&self.data, 1),
             KeyCode::Char('e') if ctrl => {
                 self.overlay = Overlay::Form(form);
                 self.open_editor_for_note();
@@ -1588,6 +1592,7 @@ impl App {
         if !form.needs_rate(&self.data) {
             new.rate_to_base = None;
         }
+        new.goal = form.goal;
         let is_transfer = form.is_transfer(&self.data);
         let source_account = form.selected_account(&self.data).cloned();
         let dest_account = form.selected_transfer_account(&self.data).cloned();
@@ -1665,7 +1670,6 @@ impl App {
             Some(old) => {
                 new.kind = if is_transfer { walnut_core::model::TxKind::Transfer } else { old.kind };
                 new.tags = old.tags.clone();
-                new.goal = old.goal;
 
                 // When editing a recurring transaction, preserve/materialize prior occurrences
                 // up to `new.date - 1` as frozen one-offs with the old amount so past history is unaffected.
@@ -2061,6 +2065,7 @@ impl App {
                         updated.limit = limit;
                         updated.period = period;
                         updated.income = form.income;
+                        updated.scope = form.scope.clone();
                         updated.archived = form.archived;
                         match self.repo.update_budget(&updated) {
                             Ok(()) => {
@@ -2078,7 +2083,7 @@ impl App {
                             name: name.clone(),
                             limit,
                             period,
-                            scope: BudgetScope::AllSpending,
+                            scope: form.scope.clone(),
                             income: form.income,
                             archived: false,
                         };
@@ -2110,6 +2115,7 @@ impl App {
                         if delta < 0 { form.limit.left(); } else { form.limit.right(); }
                     }
                     crate::form::BudgetField::Flow => form.income = !form.income,
+                    crate::form::BudgetField::Scope => form.cycle_scope(delta),
                     crate::form::BudgetField::Archived => form.archived = !form.archived,
                 }
             }
@@ -2611,12 +2617,14 @@ impl App {
                             }
                         }
                         Command::AddBudget => {
-                            let form = crate::form::BudgetForm::new_create(self.data.settings.base_currency);
+                            let form = crate::form::BudgetForm::new_create(self.data.settings.base_currency)
+                                .with_categories(&self.data.categories);
                             self.overlay = Overlay::BudgetForm(Box::new(form));
                         }
                         Command::EditBudget(id) => {
                             if let Some(b) = self.data.budgets.iter().find(|b| b.id == id).cloned() {
-                                let form = crate::form::BudgetForm::new_edit(b);
+                                let form = crate::form::BudgetForm::new_edit(b)
+                                    .with_categories(&self.data.categories);
                                 self.overlay = Overlay::BudgetForm(Box::new(form));
                             } else {
                                 self.error("No budget found to edit");

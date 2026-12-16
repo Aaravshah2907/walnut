@@ -168,6 +168,22 @@ pub struct BudgetAddArgs {
     /// Period: daily, weekly, monthly, yearly
     #[arg(short, long, value_enum)]
     pub period: Option<CliPeriod>,
+
+    /// Flow: income or expense (defaults to expense)
+    #[arg(long, value_enum)]
+    pub flow: Option<CliBudgetFlow>,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum CliBudgetFlow {
+    Expense,
+    Income,
+}
+
+impl CliBudgetFlow {
+    pub fn is_income(self) -> bool {
+        matches!(self, CliBudgetFlow::Income)
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -206,6 +222,10 @@ pub struct BudgetEditArgs {
     /// New period
     #[arg(short, long, value_enum)]
     pub period: Option<CliPeriod>,
+
+    /// Change flow: income or expense
+    #[arg(long, value_enum)]
+    pub flow: Option<CliBudgetFlow>,
 }
 
 #[derive(Debug, Args)]
@@ -254,6 +274,10 @@ pub struct GoalAddArgs {
     /// Optional deadline date (YYYY-MM-DD)
     #[arg(short, long)]
     pub deadline: Option<String>,
+
+    /// Flow: income or expense (defaults to income for saving, expense otherwise)
+    #[arg(long, value_enum)]
+    pub flow: Option<CliBudgetFlow>,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -294,6 +318,10 @@ pub struct GoalEditArgs {
     /// Change deadline (YYYY-MM-DD, or "none" to clear)
     #[arg(short, long)]
     pub deadline: Option<String>,
+
+    /// Change flow: income or expense
+    #[arg(long, value_enum)]
+    pub flow: Option<CliBudgetFlow>,
 }
 
 #[derive(Debug, Args)]

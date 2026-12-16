@@ -373,6 +373,18 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
                 };
                 text_input(&form.recurrence_end, Span::styled(hint, theme.muted()));
             }
+            Field::Goal => {
+                let mut spans = vec![Span::styled("◀ ", theme.muted())];
+                if let Some(goal) = form.selected_goal(data) {
+                    let flow = if goal.income { "Income" } else { "Expense" };
+                    spans.push(Span::styled(goal.name.clone(), Style::new().add_modifier(Modifier::BOLD)));
+                    spans.push(Span::styled(format!(" [{flow}]"), theme.muted()));
+                } else {
+                    spans.push(Span::styled("(none)", theme.muted()));
+                }
+                spans.push(Span::styled(" ▶", theme.muted()));
+                frame.render_widget(Paragraph::new(Line::from(spans)), slot);
+            }
         }
         // error (red) or a hint (muted) under the field
         let under = Rect::new(value_x, y + 1, inner.width.saturating_sub(16), 1);
@@ -388,6 +400,7 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
                     }
                 }
                 Field::Account | Field::TransferTo | Field::TransferFeeCategory | Field::Recurrence => "← → to change",
+                Field::Goal => "← → or Space to link/unlink a goal (optional)",
                 Field::Category => "← → to change (auto-fills Type)",
                 Field::Subcategory => {
                     if form.available_subcategories(data).is_empty() {
@@ -803,6 +816,36 @@ pub fn budget_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form:
                     slot,
                 );
             }
+            crate::form::BudgetField::Scope => {
+                let scope_label = match &form.scope {
+                    walnut_core::model::BudgetScope::AllSpending => {
+                        if form.income { "All income".to_string() } else { "All spending".to_string() }
+                    }
+                    walnut_core::model::BudgetScope::Categories(ids) => {
+                        if ids.len() == 1 {
+                            form.scope_options
+                                .iter()
+                                .find(|(id, _)| *id == ids[0])
+                                .map(|(_, name)| name.clone())
+                                .or_else(|| app.data.category(Some(ids[0])).map(|c| c.name.clone()))
+                                .unwrap_or_else(|| "1 category".to_string())
+                        } else {
+                            format!("{} categories", ids.len())
+                        }
+                    }
+                    walnut_core::model::BudgetScope::Added(ids) => {
+                        format!("{} transactions", ids.len())
+                    }
+                };
+                frame.render_widget(
+                    Paragraph::new(Line::from(vec![
+                        Span::styled("◀ ", theme.muted()),
+                        Span::styled(scope_label, Style::new().add_modifier(Modifier::BOLD)),
+                        Span::styled(" ▶", theme.muted()),
+                    ])),
+                    slot,
+                );
+            }
             crate::form::BudgetField::Archived => {
                 render_archived_radio(frame, slot, theme, form.archived);
             }
@@ -816,6 +859,7 @@ pub fn budget_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form:
                 crate::form::BudgetField::Currency => "← → to cycle currency",
                 crate::form::BudgetField::Period => "← → to cycle period (Monthly, Weekly, ...)",
                 crate::form::BudgetField::Flow => "← → or Space to toggle Expense / Income",
+                crate::form::BudgetField::Scope => "← → to pick All or a category",
                 crate::form::BudgetField::Archived => "← → or Space to toggle",
             };
             frame.render_widget(Paragraph::new(Span::styled(hint, theme.muted())), under);

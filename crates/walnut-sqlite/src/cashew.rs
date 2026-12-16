@@ -566,11 +566,6 @@ fn load(path: &Path) -> RepoResult<CashewData> {
             {
                 dropped.push("custom transaction filters".to_string());
             }
-            if income {
-                warnings.push(format!(
-                    "Budget {name:?} is an income budget, unsupported by Walnut, so it was skipped."
-                ));
-            }
             let category_ids = if let Some(json) = cats {
                 serde_json::from_str::<Vec<String>>(&json).map_err(|e| {
                     invalid(format!("budget {name:?} category list is invalid: {e}"))

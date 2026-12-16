@@ -171,7 +171,7 @@ if [[ -n "$ORIGIN_URL" ]]; then
     X64_SHA=$(curl -fsSL "${X64_URL}.sha256" 2>/dev/null | awk '{print $1}' || true)
     LINUX_SHA=$(curl -fsSL "${LINUX_URL}.sha256" 2>/dev/null | awk '{print $1}' || true)
     LINUX_ARM64_SHA=$(curl -fsSL "${LINUX_ARM64_URL}.sha256" 2>/dev/null | awk '{print $1}' || true)
-    if [[ ${#ARM64_SHA} -eq 64 && ${#X64_SHA} -eq 64 && ${#LINUX_SHA} -eq 64 ]]; then
+    if [[ ${#ARM64_SHA} -eq 64 && ${#X64_SHA} -eq 64 && ${#LINUX_SHA} -eq 64 && ${#LINUX_ARM64_SHA} -eq 64 ]]; then
       ready=true
       break
     fi
@@ -179,7 +179,7 @@ if [[ -n "$ORIGIN_URL" ]]; then
     sleep 10
   done
   [[ "$ready" == "true" ]] || die "Timed out waiting for GitHub Actions release assets at ${BASE_DL}"
-  success "Fetched SHA256 checksums for all 3 pre-built binaries"
+  success "Fetched SHA256 checksums for all 4 pre-built binaries"
 else
   info "No git remote 'origin' found — packaging local pre-built binary tarball ..."
   mkdir -p .releases
@@ -197,6 +197,9 @@ else
   elif [[ "$(uname -s)" == "Darwin" ]]; then
     X64_URL="$LOCAL_URL"
     X64_SHA="$LOCAL_SHA"
+  elif [[ "$(uname -m)" == "aarch64" || "$(uname -m)" == "arm64" ]]; then
+    LINUX_ARM64_URL="$LOCAL_URL"
+    LINUX_ARM64_SHA="$LOCAL_SHA"
   else
     LINUX_URL="$LOCAL_URL"
     LINUX_SHA="$LOCAL_SHA"
@@ -235,12 +238,27 @@ if lin_u and lin_s:
     )
 
 if larm_u and larm_s:
-    text = re.sub(
-        r'(on_linux do\s*\n(?:.*?\n)*?\s*on_arm do\s*\n\s*url ")[^"]*("\s*\n\s*sha256 ")[a-f0-9]{64}(")',
-        rf'\g<1>{larm_u}\g<2>{larm_s}\g<3>',
-        text,
-        count=1,
-    )
+    if re.search(r'on_linux do\s*\n(?:.*?\n)*?\s*on_arm do', text):
+        text = re.sub(
+            r'(on_linux do\s*\n(?:.*?\n)*?\s*on_arm do\s*\n\s*url ")[^"]*("\s*\n\s*sha256 ")[a-f0-9]{64}(")',
+            rf'\g<1>{larm_u}\g<2>{larm_s}\g<3>',
+            text,
+            count=1,
+        )
+    else:
+        # Insert on_arm block under on_linux when absent (e.g. upgrading from v0.1.9 formula)
+        arm_block = (
+            f'    on_arm do\n'
+            f'      url "{larm_u}"\n'
+            f'      sha256 "{larm_s}"\n'
+            f'    end\n'
+        )
+        text = re.sub(
+            r'(on_linux do\s*\n)',
+            rf'\g<1>{arm_block}',
+            text,
+            count=1,
+        )
 
 p.write_text(text, encoding="utf-8")
 PY
@@ -279,7 +297,13 @@ else
   warn "No local homebrew-walnut tap found."
 fi
 
-# ── Step 7: Clean up older release builds ─────────────────────────────────────
+# ── Step 7: Clean up older release builds & target files ──────────────────────
+
+if [[ -d "target" ]]; then
+  info "Removing target/ build artifacts ..."
+  rm -rf target
+  success "Removed target/"
+fi
 
 if [[ -d ".releases" ]]; then
   info "Removing older local release tarballs ..."

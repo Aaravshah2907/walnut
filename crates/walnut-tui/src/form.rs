@@ -28,6 +28,7 @@ pub enum Field {
     Subcategory,
     Recurrence,
     RecurrenceEnd,
+    Goal,
     Note,
     Rate,
 }
@@ -47,6 +48,7 @@ impl Field {
             Field::Subcategory => "Subcategory",
             Field::Recurrence => "Repeat",
             Field::RecurrenceEnd => "Until / Count",
+            Field::Goal => "Goal",
             Field::Note => "Note",
             Field::Rate => "Rate to base",
         }
@@ -67,6 +69,7 @@ impl Field {
             Field::Subcategory => "category",
             Field::Recurrence => "recurrence",
             Field::RecurrenceEnd => "recurrence_end",
+            Field::Goal => "goal",
             Field::Note => "note",
             Field::Rate => "rate",
         }
@@ -174,6 +177,7 @@ pub struct Form {
     pub category_auto: bool,
     pub recurrence: RecurrenceFreq,
     pub recurrence_end: InputState,
+    pub goal: Option<walnut_core::model::GoalId>,
     pub amount: InputState,
     pub date: InputState,
     pub title: InputState,
@@ -284,6 +288,7 @@ impl Form {
             category_auto: false,
             recurrence: RecurrenceFreq::None,
             recurrence_end: InputState::default(),
+            goal: None,
             amount: InputState::default(),
             date: InputState::new(&data.today.format("%Y-%m-%d").to_string()),
             title: InputState::new(&title_text),
@@ -331,6 +336,7 @@ impl Form {
             category_auto: false,
             recurrence: RecurrenceFreq::from_recurrence(tx.recurrence.as_ref()),
             recurrence_end: InputState::new(&rec_end),
+            goal: tx.goal,
             amount: InputState::new(&amount),
             date: InputState::new(&tx.date.format("%Y-%m-%d").to_string()),
             title: InputState::new(&tx.title),
@@ -462,6 +468,9 @@ impl Form {
             ];
             if self.recurrence != RecurrenceFreq::None {
                 f.push(Field::RecurrenceEnd);
+            }
+            if !self.active_goals(data).is_empty() || self.goal.is_some() {
+                f.push(Field::Goal);
             }
             f.push(Field::Note);
             if self.needs_rate(data) {
@@ -635,6 +644,34 @@ impl Form {
         self.category_auto = false;
         self.sync_kind_from_category(data);
         self.apply_smart_account(data);
+    }
+
+    pub fn active_goals<'a>(&self, data: &'a Dataset) -> Vec<&'a walnut_core::model::Goal> {
+        data.goals
+            .iter()
+            .filter(|g| !g.archived || self.goal == Some(g.id))
+            .collect()
+    }
+
+    pub fn selected_goal<'a>(&self, data: &'a Dataset) -> Option<&'a walnut_core::model::Goal> {
+        let gid = self.goal?;
+        data.goals.iter().find(|g| g.id == gid)
+    }
+
+    pub fn cycle_goal(&mut self, data: &Dataset, delta: i32) {
+        let goals = self.active_goals(data);
+        if goals.is_empty() {
+            self.goal = None;
+            return;
+        }
+        // Index 0 = (none); 1..=goals.len() = goals[i - 1]
+        let cur = match self.goal {
+            None => 0,
+            Some(gid) => goals.iter().position(|g| g.id == gid).map_or(0, |p| p + 1),
+        };
+        let total = (goals.len() + 1) as i32;
+        let next = (cur as i32 + delta).rem_euclid(total) as usize;
+        self.goal = if next == 0 { None } else { Some(goals[next - 1].id) };
     }
 
     pub fn to_input(&self, data: &Dataset) -> TransactionInput {
@@ -1233,6 +1270,7 @@ pub enum BudgetField {
     Currency,
     Period,
     Flow,
+    Scope,
     Archived,
 }
 
@@ -1244,6 +1282,7 @@ impl BudgetField {
             BudgetField::Currency => "Currency",
             BudgetField::Period => "Period",
             BudgetField::Flow => "Flow",
+            BudgetField::Scope => "Scope",
             BudgetField::Archived => "Archived",
         }
     }
@@ -1257,6 +1296,10 @@ pub struct BudgetForm {
     pub currency_idx: usize,
     pub period_idx: usize,
     pub income: bool,
+    pub scope: walnut_core::model::BudgetScope,
+    pub scope_options: Vec<(CategoryId, String)>,
+    /// 0 = All spending/income; 1..=scope_options.len() = single category
+    pub scope_cursor: usize,
     pub archived: bool,
     pub error: Option<String>,
 }
@@ -1280,6 +1323,9 @@ impl BudgetForm {
             currency_idx: curr_idx,
             period_idx: 0,
             income: false,
+            scope: walnut_core::model::BudgetScope::AllSpending,
+            scope_options: Vec::new(),
+            scope_cursor: 0,
             archived: false,
             error: None,
         }
@@ -1299,16 +1345,41 @@ impl BudgetForm {
             currency_idx: curr_idx,
             period_idx,
             income: b.income,
+            scope: b.scope,
+            scope_options: Vec::new(),
+            scope_cursor: 0,
             archived: b.archived,
             error: None,
         }
     }
 
+    /// Populate selectable categories for `BudgetField::Scope` and align the cursor with `self.scope`.
+    pub fn with_categories(mut self, categories: &[walnut_core::model::Category]) -> Self {
+        self.scope_options = categories
+            .iter()
+            .filter(|c| !c.archived)
+            .map(|c| {
+                let label = match c.parent.and_then(|pid| categories.iter().find(|p| p.id == pid)) {
+                    Some(parent) => format!("{} › {}", parent.name, c.name),
+                    None => c.name.clone(),
+                };
+                (c.id, label)
+            })
+            .collect();
+        if let walnut_core::model::BudgetScope::Categories(ids) = &self.scope
+            && ids.len() == 1
+            && let Some(pos) = self.scope_options.iter().position(|(id, _)| *id == ids[0])
+        {
+            self.scope_cursor = pos + 1;
+        }
+        self
+    }
+
     pub fn fields(&self) -> Vec<BudgetField> {
         if self.editing.is_some() {
-            vec![BudgetField::Name, BudgetField::Limit, BudgetField::Period, BudgetField::Flow, BudgetField::Archived]
+            vec![BudgetField::Name, BudgetField::Limit, BudgetField::Period, BudgetField::Flow, BudgetField::Scope, BudgetField::Archived]
         } else {
-            vec![BudgetField::Name, BudgetField::Limit, BudgetField::Currency, BudgetField::Period, BudgetField::Flow]
+            vec![BudgetField::Name, BudgetField::Limit, BudgetField::Currency, BudgetField::Period, BudgetField::Flow, BudgetField::Scope]
         }
     }
 
@@ -1334,6 +1405,16 @@ impl BudgetForm {
     pub fn cycle_currency(&mut self, delta: i32) {
         let n = walnut_core::Currency::all().count() as i32;
         self.currency_idx = (self.currency_idx as i32 + delta).rem_euclid(n) as usize;
+    }
+
+    pub fn cycle_scope(&mut self, delta: i32) {
+        let total = (1 + self.scope_options.len()) as i32;
+        self.scope_cursor = (self.scope_cursor as i32 + delta).rem_euclid(total) as usize;
+        self.scope = if self.scope_cursor == 0 {
+            walnut_core::model::BudgetScope::AllSpending
+        } else {
+            walnut_core::model::BudgetScope::Categories(vec![self.scope_options[self.scope_cursor - 1].0])
+        };
     }
 }
 

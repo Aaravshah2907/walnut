@@ -33,10 +33,11 @@ detect_prebuilt_asset() {
     os="$(uname -s)"
     arch="$(uname -m)"
     case "$os/$arch" in
-        Darwin/arm64)          echo "walnut-macos-arm64.tar.gz" ;;
-        Darwin/x86_64)         echo "walnut-macos-x86_64.tar.gz" ;;
+        Darwin/arm64)             echo "walnut-macos-arm64.tar.gz" ;;
+        Darwin/x86_64)            echo "walnut-macos-x86_64.tar.gz" ;;
         Linux/x86_64|Linux/amd64) echo "walnut-linux-x86_64.tar.gz" ;;
-        *)                     echo "" ;;
+        Linux/aarch64|Linux/arm64) echo "walnut-linux-arm64.tar.gz" ;;
+        *)                        echo "" ;;
     esac
 }
 

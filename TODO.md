@@ -45,10 +45,10 @@ All web/browser and production server tasks are grouped at the end under **Secti
 - [x] **Streamline `setup.sh` Install UX**:
   - [x] Detect OS/arch (`macOS arm64/x86_64`, `Linux x86_64`) and offer pre-built binary download/install before falling back to `cargo install`.
   - [x] Make prompts clearer and non-destructive for fresh environments (no Homebrew/GNU assumptions on Linux).
-- [ ] **Update `README.md` & `Formula/walnut.rb`**:
-  - [ ] Document the simplified install command and `walnut import <cashew.db> --update` workflow.
-  - [ ] Consider adding `linux-arm64` pre-built binary target to `.github/workflows/release.yml`, `scripts/release.sh`, and `Formula/walnut.rb`.
-- [ ] **Release Pipeline Verification**: Verify `scripts/release.sh` syncs multi-arch pre-built binary URLs/SHA256s to the Homebrew tap so end users never rebuild from source.
+- [x] **Update `README.md` & `Formula/walnut.rb`**:
+  - [x] Document the simplified install command and `walnut import <cashew.db> --update` workflow.
+  - [x] Consider adding `linux-arm64` pre-built binary target to `.github/workflows/release.yml`, `scripts/release.sh`, and `Formula/walnut.rb`.
+- [x] **Release Pipeline Verification**: Verify `scripts/release.sh` syncs multi-arch pre-built binary URLs/SHA256s to the Homebrew tap so end users never rebuild from source.
 
 ## 6. TUI Snapshot Tests & Reference Materials
 

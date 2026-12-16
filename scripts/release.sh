@@ -148,6 +148,8 @@ X64_URL=""
 X64_SHA=""
 LINUX_URL=""
 LINUX_SHA=""
+LINUX_ARM64_URL=""
+LINUX_ARM64_SHA=""
 
 if [[ -n "$ORIGIN_URL" ]]; then
   info "Pushing $BRANCH and tags to origin ..."
@@ -160,6 +162,7 @@ if [[ -n "$ORIGIN_URL" ]]; then
   ARM64_URL="${BASE_DL}/walnut-macos-arm64.tar.gz"
   X64_URL="${BASE_DL}/walnut-macos-x86_64.tar.gz"
   LINUX_URL="${BASE_DL}/walnut-linux-x86_64.tar.gz"
+  LINUX_ARM64_URL="${BASE_DL}/walnut-linux-arm64.tar.gz"
 
   info "Waiting for GitHub Actions release binaries and checksums ..."
   ready=false
@@ -167,6 +170,7 @@ if [[ -n "$ORIGIN_URL" ]]; then
     ARM64_SHA=$(curl -fsSL "${ARM64_URL}.sha256" 2>/dev/null | awk '{print $1}' || true)
     X64_SHA=$(curl -fsSL "${X64_URL}.sha256" 2>/dev/null | awk '{print $1}' || true)
     LINUX_SHA=$(curl -fsSL "${LINUX_URL}.sha256" 2>/dev/null | awk '{print $1}' || true)
+    LINUX_ARM64_SHA=$(curl -fsSL "${LINUX_ARM64_URL}.sha256" 2>/dev/null | awk '{print $1}' || true)
     if [[ ${#ARM64_SHA} -eq 64 && ${#X64_SHA} -eq 64 && ${#LINUX_SHA} -eq 64 ]]; then
       ready=true
       break
@@ -203,12 +207,12 @@ fi
 # ── Step 5: Update Formula/walnut.rb ──────────────────────────────────────────
 
 info "Updating Formula/walnut.rb ..."
-python3 - "$NEW_VERSION" "$ARM64_URL" "$ARM64_SHA" "$X64_URL" "$X64_SHA" "$LINUX_URL" "$LINUX_SHA" <<'PY'
+python3 - "$NEW_VERSION" "$ARM64_URL" "$ARM64_SHA" "$X64_URL" "$X64_SHA" "$LINUX_URL" "$LINUX_SHA" "$LINUX_ARM64_URL" "$LINUX_ARM64_SHA" <<'PY'
 import re
 import sys
 from pathlib import Path
 
-new_v, arm_u, arm_s, x64_u, x64_s, lin_u, lin_s = sys.argv[1:8]
+new_v, arm_u, arm_s, x64_u, x64_s, lin_u, lin_s, larm_u, larm_s = sys.argv[1:10]
 p = Path("Formula/walnut.rb")
 text = p.read_text(encoding="utf-8")
 text = re.sub(r'version ".*"', f'version "{new_v}"', text, count=1)
@@ -226,6 +230,14 @@ if lin_u and lin_s:
     text = re.sub(
         r'(on_linux do\s*\n\s*on_intel do\s*\n\s*url ")[^"]*("\s*\n\s*sha256 ")[a-f0-9]{64}(")',
         rf'\g<1>{lin_u}\g<2>{lin_s}\g<3>',
+        text,
+        count=1,
+    )
+
+if larm_u and larm_s:
+    text = re.sub(
+        r'(on_linux do\s*\n(?:.*?\n)*?\s*on_arm do\s*\n\s*url ")[^"]*("\s*\n\s*sha256 ")[a-f0-9]{64}(")',
+        rf'\g<1>{larm_u}\g<2>{larm_s}\g<3>',
         text,
         count=1,
     )

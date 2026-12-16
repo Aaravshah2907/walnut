@@ -761,4 +761,43 @@ mod tests {
             .any(|e| e.file_name().to_string_lossy().contains(&expected_tag));
         assert!(has_pre_backup, "expected a {expected_tag} backup file in {}", backups_dir.display());
     }
+
+    #[test]
+    fn v3_to_v4_migration_backs_up_and_adds_income_columns() {
+        let path = temp_db("migrate-v3-v4");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            for (index, (_name, sql)) in migrations::MIGRATIONS.iter().take(3).enumerate() {
+                let tx = conn.transaction().unwrap();
+                tx.execute_batch(sql).unwrap();
+                tx.pragma_update(None, "user_version", index as i64 + 1).unwrap();
+                tx.commit().unwrap();
+            }
+            conn.execute(
+                "INSERT INTO budgets (name, limit_minor, currency, period, scope, archived) VALUES ('Food', 50000, 'USD', '\"Monthly\"', '\"AllSpending\"', 0)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO goals (name, kind, target_minor, currency, deadline, archived) VALUES ('Laptop', 'Saving', 200000, 'USD', NULL, 0)",
+                [],
+            )
+            .unwrap();
+            assert_eq!(migrations::schema_version(&conn).unwrap(), 3);
+        }
+
+        let repo = SqliteRepo::open(&path).unwrap();
+        assert_eq!(repo.schema_version().unwrap(), 4);
+        assert!(!repo.budgets().unwrap()[0].income);
+        assert!(!repo.goals().unwrap()[0].income);
+
+        let backups_dir = path.parent().unwrap().join("backups");
+        assert!(
+            std::fs::read_dir(&backups_dir)
+                .unwrap()
+                .filter_map(Result::ok)
+                .any(|e| e.file_name().to_string_lossy().contains("pre-v4")),
+            "expected pre-v4 backup"
+        );
+    }
 }

@@ -77,26 +77,33 @@ The harness builds with Cargo offline, chooses free loopback ports, and uses a t
 
 ## Quick Start & Setup Wizard
 
-Run the interactive onboarding setup script to test the workspace, configure preferences, pick a database mode, and set up your shell aliases and autocompletions:
+Install Walnut via **Homebrew** (pre-built multi-arch binaries — no Rust compilation required):
+
+```bash
+brew install Aaravshah2907/walnut/walnut
+```
+
+Or run the streamlined onboarding wizard (auto-detects macOS `arm64`/`x86_64` and Linux `x86_64`/`arm64`, downloads the pre-built binary before falling back to `cargo install`, configures preferences, initializes or imports your database, and sets up shell completions):
 
 ```bash
 ./setup.sh
 ```
 
-Or run it via the installed CLI:
+Or run setup via an already-installed CLI:
 ```bash
 walnut setup
 ```
 
 The setup script walks through:
-1. **Toolchain check**: Verifies `cargo` and C compilers.
-2. **Build and test check**: Builds the native workspace and browser bundle, then runs the workspace tests.
-3. **Preferences**: Lets you choose a color theme, base currency, number format (`1,234.56`, `1.234,56`, `1,23,456.78`), and date format.
-4. **Database Mode**:
-   - `Clean / Fresh`: Real personal database (`walnut.db`) pre-seeded with starter categories and zero accounts/transactions.
+1. **Binary setup**: Uses an existing/Homebrew binary, downloads the matching pre-built release tarball to `~/.local/bin/walnut`, or builds from source (`cargo build --release -p walnut-tui`).
+2. **Preferences**: Lets you choose a color theme, base currency, number format (`1,234.56`, `1.234,56`, `1,23,456.78`), and date format.
+3. **Database Mode**:
+   - `Clean Starter Template`: Real personal database (`walnut.db`) pre-seeded with 5 standard accounts, categories, and starter budget/goal templates with zero dummy transactions.
    - `Demo Data`: Full year of deterministic sample accounts, budgets, goals, and transactions.
    - `In-Memory`: Temporary non-persistent exploration session.
-5. **CLI & Autocompletions**: Configures aliases (`~/.config/shell/aliases.sh`, `~/.zshrc`, `~/.bashrc`) and generates completion scripts into `~/.config/shell/completions/`.
+   - `Import from Cashew`: Fresh import or incremental `--update` merge from a Cashew SQLite backup.
+4. **Shell Integration & Autocompletions**: Adds `~/.local/bin` to `PATH` (or configures aliases) and generates completion scripts into `~/.config/shell/completions/`.
+5. **Keymap Guide & Launch**: Displays quick keybindings and optionally launches Walnut immediately.
 
 ---
 

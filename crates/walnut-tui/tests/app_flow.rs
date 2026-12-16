@@ -2617,6 +2617,85 @@ fn budget_and_goal_income_expense_flow_in_tui() {
     assert!(g_screen.contains("Expense"), "expected Expense label on Goals tab:\n{g_screen}");
 }
 
+#[test]
+fn editing_budget_and_goal_flow_updates_progress_calculation() {
+    use walnut_core::model::{NewTransaction, TxKind, TxStatus};
+    use walnut_core::money::Money;
+
+    let mut app = app();
+    let acct = app.data.accounts[0].id;
+    let base = app.data.settings.base_currency;
+    let today = demo_today();
+
+    // Edit the first budget ("Monthly spending") from Expense -> Income
+    app.on_msg(press(KeyCode::Char('5')));
+    app.on_msg(press(KeyCode::Char('e')));
+    assert!(matches!(app.overlay, Overlay::BudgetForm(_)));
+    // Edit fields: Name, Limit, Period, Flow, Archived -> 3 Tabs to Flow
+    app.on_msg(press(KeyCode::Tab));
+    app.on_msg(press(KeyCode::Tab));
+    app.on_msg(press(KeyCode::Tab));
+    app.on_msg(press(KeyCode::Char(' '))); // Expense -> Income
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+
+    let edited_budget = app.visible_budgets()[app.budget_sel];
+    assert!(edited_budget.income);
+    let conv = app.data.converter();
+    let income_prog = edited_budget.progress(&app.data.transactions, &app.data.categories, &conv, today);
+    let expected_income_total: i64 = app
+        .data
+        .transactions
+        .iter()
+        .filter(|t| t.counts_as_income() && t.date >= income_prog.window.0 && t.date <= income_prog.window.1)
+        .map(|t| conv.to_base(t).map_or(0, |m| m.minor()))
+        .sum();
+    assert_eq!(income_prog.spent.minor(), expected_income_total);
+
+    // Edit the first goal from Income -> Expense and link an expense transaction to it
+    app.on_msg(press(KeyCode::Char('6')));
+    let goal_id = app.visible_goals()[app.goal_sel].id;
+    app.repo
+        .add_transaction(NewTransaction {
+            account: acct,
+            category: None,
+            title: "Goal Outflow".into(),
+            note: String::new(),
+            amount: Money::from_minor(-2_500, base),
+            date: today,
+            kind: TxKind::Normal,
+            status: TxStatus::Paid,
+            rate_to_base: None,
+            recurrence: None,
+            tags: vec![],
+            goal: Some(goal_id),
+        })
+        .unwrap();
+    app.reload();
+
+    app.on_msg(press(KeyCode::Char('e')));
+    assert!(matches!(app.overlay, Overlay::GoalForm(_)));
+    // Edit fields: Name, Target, Kind, Flow, Deadline, Archived -> 3 Tabs to Flow
+    app.on_msg(press(KeyCode::Tab));
+    app.on_msg(press(KeyCode::Tab));
+    app.on_msg(press(KeyCode::Tab));
+    app.on_msg(press(KeyCode::Right)); // Income -> Expense
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+
+    let edited_goal = app.visible_goals()[app.goal_sel];
+    assert!(!edited_goal.income);
+    // Outflow (-2500) now counts positively toward Expense goal (capped >= 0 net)
+    let conv = app.data.converter();
+    let gp = edited_goal.progress(&app.data.transactions, &conv, today);
+    assert_eq!(gp.saved.minor(), 0.max(
+        app.data.transactions.iter()
+            .filter(|t| t.goal == Some(goal_id) && t.status == TxStatus::Paid)
+            .map(|t| -conv.to_base(t).map_or(0, |m| m.minor()))
+            .sum::<i64>()
+    ));
+}
+
 
 
 

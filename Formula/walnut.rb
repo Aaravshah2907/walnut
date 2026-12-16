@@ -1,28 +1,28 @@
 class Walnut < Formula
   desc "Multi-currency expense tracker with a terminal UI, built in Rust"
   homepage "https://github.com/Aaravshah2907/walnut"
-  version "0.1.10"
+  version "0.1.11"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/Aaravshah2907/walnut/releases/download/v0.1.10/walnut-macos-arm64.tar.gz"
-      sha256 "6a58ad472018db93151e7b146ff684e7cdebdd0ca255de7c20cd6e5e05bd5326"
+      url "https://github.com/Aaravshah2907/walnut/releases/download/v0.1.11/walnut-macos-arm64.tar.gz"
+      sha256 "769f6b233b9f760a6dac01303fcdbb5ed26166a3523a8532cf7d5699b83aa1f2"
     end
     on_intel do
-      url "https://github.com/Aaravshah2907/walnut/releases/download/v0.1.10/walnut-macos-x86_64.tar.gz"
-      sha256 "1fb8857be58bd77dad90aaf7d9e2d06dfeba3cc494cf9c4d497f49a15a94b630"
+      url "https://github.com/Aaravshah2907/walnut/releases/download/v0.1.11/walnut-macos-x86_64.tar.gz"
+      sha256 "53b719644b58b6826ba9eaa5d55d98e79bdd1aa373d565b3a4ddb2642c8dcd12"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/Aaravshah2907/walnut/releases/download/v0.1.10/walnut-linux-arm64.tar.gz"
-      sha256 "f370752b961cb4922f0bd747e81489040b6616ae36437e0237c3b45951b80466"
+      url "https://github.com/Aaravshah2907/walnut/releases/download/v0.1.11/walnut-linux-arm64.tar.gz"
+      sha256 "9e803b522ca92a353c676d1593ca577a9e1261bad738e09d84011e768c13d119"
     end
     on_intel do
-      url "https://github.com/Aaravshah2907/walnut/releases/download/v0.1.10/walnut-linux-x86_64.tar.gz"
-      sha256 "b27e2af8282c4271b22ac9fe33cc6c0fb24bdd86a919ae7dd5854d4379dc7efa"
+      url "https://github.com/Aaravshah2907/walnut/releases/download/v0.1.11/walnut-linux-x86_64.tar.gz"
+      sha256 "7d0f02dcca9257e93171b827b478f229e8a365d154c72f07d316c2b715e90844"
     end
   end
 

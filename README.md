@@ -114,24 +114,27 @@ The setup script walks through:
 | `1` - `8` | Switch Tabs: `Dashboard`, `Transactions`, `Budgets`, `Goals`, `Accounts`, `Categories`, `Reports`, `Settings` |
 | `j` / `k` or `↓` / `↑` | Navigate down / up in tables, lists, and settings rows |
 | `h` / `l` or `←` / `→` | Adjust value (cycle setting options, report timeframes, or sort orders) |
-| `a` | Add new entry (Transaction in Dashboard/Tx views, Account on Tab 5, Category on Tab 6, Budget on Tab 3, Goal on Tab 4) |
+| `a` | Add new entry (Transaction in Dashboard/Tx views, Account on Tab 3, Category on Tab 4, Budget on Tab 5, Goal on Tab 6) |
+| `A` | Quick-add 1-line transaction (`"4.50 Coffee"` / `"250 Groceries Checking"`) |
 | `e` or `Enter` | Edit selected entry or drill into details |
-| `d` | Delete selected entry (with confirmation dialog; undoable via `u`) |
-| `Space` or `x` | Mark / unmark transaction for multi-select, or fold/unfold category branches |
+| `d` | Delete selected entry or all marked transactions (with confirmation; single-step undo via `u`) |
+| `Space` or `x` | Mark / unmark transactions for bulk actions, or fold/unfold category branches |
+| `c` | Bulk-assign category or subcategory for marked (or selected) transactions |
 | `F2` or `P` | **Privacy Mode**: Mask sensitive balances and net worth with `••••••` |
 | `s` | **Sort Order**: Cycle account sort order (Default, Balance, Kind, Alphabetical) |
-| `v` | **Toggle Archived**: Show or hide archived accounts in Accounts view |
+| `v` | **Toggle Archived**: Show or hide archived accounts, categories, budgets, and goals |
 | `Esc` | Clear marks, exit search, or cancel open modal |
 | `/` | Live full-text search (BM25 ranked with SQLite FTS5) |
-| `f` | Cycle transaction filters (`all`, `expenses`, `income`, `upcoming`) |
-| `p` | Mark selected upcoming transaction as `paid` |
-| `u` | Undo last transaction addition, modification, or deletion |
+| `f` | Cycle transaction filters (`all`, `expenses`, `income`, `upcoming`, `recurring`, `uncategorized`, `this month`, `transfers`) or forecast mode |
+| `p` | Mark selected (or all marked) upcoming transaction(s) as `paid` |
+| `J` / `M` | Jump to due/overdue upcoming items / Materialize due recurring items |
+| `u` | Undo last transaction addition, modification, bulk edit, or deletion |
 | `y` | **Yank**: Copy selected transaction details directly to system clipboard |
 | `Ctrl-e` | **External $EDITOR**: Open `$EDITOR` on transaction note (both in list & form) |
 | `t` | Cycle theme preset across all installed themes |
 | `i` | Cycle icon set (`emoji`, `Nerd Font`, `symbol`) |
 | `r` | Refresh currency exchange rates |
-| `:` or `Ctrl-p` | Command palette |
+| `:` or `Ctrl-p` | Command palette (grouped drilldown, fuzzy search, mouse scroll) |
 | `?` | Help screen overlay |
 | `q` or `Ctrl-c` | Quit application |
 

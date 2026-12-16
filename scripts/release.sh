@@ -150,6 +150,8 @@ LINUX_URL=""
 LINUX_SHA=""
 LINUX_ARM64_URL=""
 LINUX_ARM64_SHA=""
+LOCAL_URL=""
+LOCAL_SHA=""
 
 if [[ -n "$ORIGIN_URL" ]]; then
   info "Pushing $BRANCH and tags to origin ..."
@@ -220,31 +222,22 @@ p = Path("Formula/walnut.rb")
 text = p.read_text(encoding="utf-8")
 text = re.sub(r'version ".*"', f'version "{new_v}"', text, count=1)
 
-def replace_block(src: str, marker: str, url: str, sha: str) -> str:
+def replace_os_block(src: str, os_marker: str, arch_marker: str, url: str, sha: str) -> str:
     if not url or not sha:
         return src
-    pattern = rf'({re.escape(marker)}\s*\n\s*url ")[^"]*("\s*\n\s*sha256 ")[a-f0-9]{{64}}(")'
+    pattern = (
+        rf'({re.escape(os_marker)}\s*\n(?:.*?\n)*?\s*{re.escape(arch_marker)}'
+        rf'\s*\n\s*url ")[^"]*("\s*\n\s*sha256 ")[a-f0-9]{{64}}(")'
+    )
     return re.sub(pattern, rf'\g<1>{url}\g<2>{sha}\g<3>', src, count=1)
 
-text = replace_block(text, "on_arm do", arm_u, arm_s)
-text = replace_block(text, "on_intel do", x64_u, x64_s)
-# Update the second on_intel block (inside on_linux) explicitly
-if lin_u and lin_s:
-    text = re.sub(
-        r'(on_linux do\s*\n\s*on_intel do\s*\n\s*url ")[^"]*("\s*\n\s*sha256 ")[a-f0-9]{64}(")',
-        rf'\g<1>{lin_u}\g<2>{lin_s}\g<3>',
-        text,
-        count=1,
-    )
+text = replace_os_block(text, "on_macos do", "on_arm do", arm_u, arm_s)
+text = replace_os_block(text, "on_macos do", "on_intel do", x64_u, x64_s)
+text = replace_os_block(text, "on_linux do", "on_intel do", lin_u, lin_s)
 
 if larm_u and larm_s:
     if re.search(r'on_linux do\s*\n(?:.*?\n)*?\s*on_arm do', text):
-        text = re.sub(
-            r'(on_linux do\s*\n(?:.*?\n)*?\s*on_arm do\s*\n\s*url ")[^"]*("\s*\n\s*sha256 ")[a-f0-9]{64}(")',
-            rf'\g<1>{larm_u}\g<2>{larm_s}\g<3>',
-            text,
-            count=1,
-        )
+        text = replace_os_block(text, "on_linux do", "on_arm do", larm_u, larm_s)
     else:
         # Insert on_arm block under on_linux when absent (e.g. upgrading from v0.1.9 formula)
         arm_block = (

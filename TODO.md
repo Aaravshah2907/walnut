@@ -52,7 +52,7 @@ All web/browser and production server tasks are grouped at the end under **Secti
 
 ## 6. TUI Snapshot Tests & Reference Materials
 
-- [ ] **7.3** — Reconcile TUI snapshot tests with the current screens before adopting them.
+- [x] **7.3** — Reconcile TUI snapshot tests with the current screens before adopting them.
 
 ---
 

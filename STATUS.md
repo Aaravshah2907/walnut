@@ -563,7 +563,7 @@ These are acceptance-test notes, not claims that the listed features already exi
 
 - [ ] 7.1 — Add the Rust notes and builder independently from runtime crates.
 - [ ] 7.2 — Keep the Leptos and SQLx examples in separate workspaces where native/WASM dependencies require it.
-- [ ] 7.3 — Reconcile TUI snapshot tests with the original project's current screens before adopting them.
+- [x] 7.3 — Reconcile TUI snapshot tests with the original project's current screens before adopting them.
 
 ### Deferred QA and E2E follow-ups (from Steps 3–4)
 

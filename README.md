@@ -111,7 +111,7 @@ The setup script walks through:
 
 | Key | Action |
 | :--- | :--- |
-| `1` - `8` | Switch Tabs: `Dashboard`, `Transactions`, `Budgets`, `Goals`, `Accounts`, `Categories`, `Reports`, `Settings` |
+| `1` - `8` | Switch Tabs: `Dashboard`, `Transactions`, `Accounts`, `Categories`, `Budgets`, `Goals`, `Reports`, `Settings` |
 | `j` / `k` or `↓` / `↑` | Navigate down / up in tables, lists, and settings rows |
 | `h` / `l` or `←` / `→` | Adjust value (cycle setting options, report timeframes, or sort orders) |
 | `a` | Add new entry (Transaction in Dashboard/Tx views, Account on Tab 3, Category on Tab 4, Budget on Tab 5, Goal on Tab 6) |
@@ -236,7 +236,7 @@ walnut export --format csv --output ~/Desktop/txs.csv
 walnut export --format json --output ~/Desktop/txs.json --account "Savings"
 
 # Import from CSV or JSON
-walnut import --file ~/Desktop/txs.csv
+walnut import ~/Desktop/txs.csv
 ```
 
 ### 9. Atomic Live Database Backup
@@ -300,7 +300,7 @@ Walnut features a completely file-based theme engine. All themes are read direct
 
 ## Running Tests
 
-All 103 tests across all workspace crates run cleanly with:
+All 211 tests across all workspace crates run cleanly with:
 ```bash
 cargo test --workspace
 ```

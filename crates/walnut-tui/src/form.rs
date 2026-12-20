@@ -518,6 +518,18 @@ impl Form {
             .nth(self.transfer_fee_category)
     }
 
+    /// Step the transaction date by `days` (falling back to `today` if the current text is not a valid date).
+    pub fn step_date(&mut self, days: i64, today: chrono::NaiveDate) {
+        let base = chrono::NaiveDate::parse_from_str(self.date.value().trim(), "%Y-%m-%d").unwrap_or(today);
+        let next = base.checked_add_signed(chrono::Duration::days(days)).unwrap_or(base);
+        self.date = InputState::new(&next.format("%Y-%m-%d").to_string());
+    }
+
+    /// Set the transaction date to `today`.
+    pub fn set_date_today(&mut self, today: chrono::NaiveDate) {
+        self.date = InputState::new(&today.format("%Y-%m-%d").to_string());
+    }
+
     /// Characters a field accepts: amounts and dates are filtered while typing.
     pub fn accepts(&self, c: char) -> bool {
         match self.field {
@@ -1300,6 +1312,7 @@ pub struct BudgetForm {
     pub scope_options: Vec<(CategoryId, String)>,
     /// 0 = All spending/income; 1..=scope_options.len() = single category
     pub scope_cursor: usize,
+    pub scope_multi: bool,
     pub archived: bool,
     pub error: Option<String>,
 }
@@ -1326,6 +1339,7 @@ impl BudgetForm {
             scope: walnut_core::model::BudgetScope::AllSpending,
             scope_options: Vec::new(),
             scope_cursor: 0,
+            scope_multi: false,
             archived: false,
             error: None,
         }
@@ -1345,6 +1359,7 @@ impl BudgetForm {
             currency_idx: curr_idx,
             period_idx,
             income: b.income,
+            scope_multi: matches!(&b.scope, walnut_core::model::BudgetScope::Categories(ids) if ids.len() > 1),
             scope: b.scope,
             scope_options: Vec::new(),
             scope_cursor: 0,
@@ -1410,11 +1425,46 @@ impl BudgetForm {
     pub fn cycle_scope(&mut self, delta: i32) {
         let total = (1 + self.scope_options.len()) as i32;
         self.scope_cursor = (self.scope_cursor as i32 + delta).rem_euclid(total) as usize;
+        if self.scope_multi {
+            return;
+        }
         self.scope = if self.scope_cursor == 0 {
             walnut_core::model::BudgetScope::AllSpending
         } else {
             walnut_core::model::BudgetScope::Categories(vec![self.scope_options[self.scope_cursor - 1].0])
         };
+    }
+
+    pub fn toggle_scope(&mut self) {
+        if self.scope_cursor == 0 {
+            self.scope = walnut_core::model::BudgetScope::AllSpending;
+            self.scope_multi = false;
+            return;
+        }
+        let Some(&(cat_id, _)) = self.scope_options.get(self.scope_cursor - 1) else {
+            return;
+        };
+        if !self.scope_multi {
+            self.scope_multi = true;
+            self.scope = walnut_core::model::BudgetScope::Categories(vec![cat_id]);
+            return;
+        }
+        match &mut self.scope {
+            walnut_core::model::BudgetScope::Categories(ids) => {
+                if let Some(pos) = ids.iter().position(|id| *id == cat_id) {
+                    ids.remove(pos);
+                    if ids.is_empty() {
+                        self.scope = walnut_core::model::BudgetScope::AllSpending;
+                        self.scope_multi = false;
+                    }
+                } else {
+                    ids.push(cat_id);
+                }
+            }
+            _ => {
+                self.scope = walnut_core::model::BudgetScope::Categories(vec![cat_id]);
+            }
+        }
     }
 }
 

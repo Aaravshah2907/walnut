@@ -39,25 +39,80 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
     frame.render_widget(block, area);
     let [bar, table_area] = Layout::vertical([Constraint::Length(1), Constraint::Min(2)]).areas(inner);
 
-    // filter / search / counts line
-    let filter_chip = if app.tx.filter == crate::app::FlowFilter::All {
-        Span::styled(app.tx.filter.label(), Style::new().fg(theme.accent).add_modifier(Modifier::BOLD))
-    } else if theme.colour {
-        Span::styled(
-            format!(" {} ", app.tx.filter.label()),
-            Style::new().fg(theme.bg).bg(theme.accent).add_modifier(Modifier::BOLD),
-        )
-    } else {
-        Span::styled(
-            format!("[{}]", app.tx.filter.label()),
-            Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD),
-        )
+    // filter / sort / search / counts line
+    let chip_style = |active: bool| -> Style {
+        if !active {
+            Style::new().fg(theme.accent).add_modifier(Modifier::BOLD)
+        } else if theme.colour {
+            Style::new().fg(theme.bg).bg(theme.accent).add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+        }
     };
-    let mut spans = vec![
-        Span::styled(" filter ", theme.muted()),
-        filter_chip,
-        Span::styled("  │  search ", theme.muted()),
-    ];
+    let make_chip = |label: String, active: bool| -> Span<'static> {
+        let text = if active && theme.colour {
+            format!(" {label} ")
+        } else if active {
+            format!("[{label}]")
+        } else {
+            label
+        };
+        Span::styled(text, chip_style(active))
+    };
+
+    let mut spans = vec![Span::styled(" filter ", theme.muted())];
+    let mut chip_hits: Vec<(u16, u16, crate::app::TxChipKind)> = Vec::new();
+    let mut push_chip = |spans: &mut Vec<Span<'static>>, label: String, active: bool, kind: crate::app::TxChipKind| {
+        let start_x = bar.x + Line::from(spans.clone()).width() as u16;
+        let sp = make_chip(label, active);
+        let w = sp.width() as u16;
+        spans.push(sp);
+        if w > 0 {
+            chip_hits.push((start_x, w, kind));
+        }
+    };
+
+    let flow_active = app.tx.filter != crate::app::FlowFilter::All;
+    push_chip(&mut spans, app.tx.filter.label().to_string(), flow_active, crate::app::TxChipKind::Flow);
+
+    if let Some(aid) = app.tx.account_filter {
+        spans.push(Span::raw(" "));
+        let name = app.data.account(aid).map_or("account", |a| a.name.as_str());
+        push_chip(&mut spans, format!("acct:{name} ×"), true, crate::app::TxChipKind::Account);
+    }
+    if !app.tx.category_filter.is_empty() {
+        spans.push(Span::raw(" "));
+        let label = if app.tx.category_filter.len() == 1 {
+            let name = app.data.category(Some(app.tx.category_filter[0])).map_or("cat", |c| c.name.as_str());
+            format!("cat:{name} ×")
+        } else {
+            format!("cats:{} ×", app.tx.category_filter.len())
+        };
+        push_chip(&mut spans, label, true, crate::app::TxChipKind::Category);
+    }
+    if let Some(gid) = app.tx.goal_filter {
+        spans.push(Span::raw(" "));
+        let name = app.data.goals.iter().find(|g| g.id == gid).map_or("goal", |g| g.name.as_str());
+        push_chip(&mut spans, format!("goal:{name} ×"), true, crate::app::TxChipKind::Goal);
+    }
+    if let Some((start, end)) = app.tx.date_range {
+        spans.push(Span::raw(" "));
+        push_chip(&mut spans, format!("{start}..{end} ×"), true, crate::app::TxChipKind::DateRange);
+    }
+    if let Some(ids) = &app.tx.tx_id_filter {
+        spans.push(Span::raw(" "));
+        push_chip(&mut spans, format!("txs:{} ×", ids.len()), true, crate::app::TxChipKind::TxIds);
+    }
+
+    spans.push(Span::styled(" │ ", theme.muted()));
+    push_chip(
+        &mut spans,
+        app.tx.sort.label().to_string(),
+        app.tx.sort != crate::app::TxSort::DateDesc,
+        crate::app::TxChipKind::Sort,
+    );
+
+    spans.push(Span::styled(" │ search ", theme.muted()));
     let search_text = app.tx.search.value().to_string();
     let cursor_x = bar.x + Line::from(spans.clone()).width() as u16 + app.tx.search.view(30).1 as u16;
     spans.push(Span::styled(
@@ -65,13 +120,18 @@ fn draw_list(frame: &mut Frame, area: Rect, app: &mut App) {
         if app.tx.searching { Style::new().add_modifier(Modifier::UNDERLINED) } else { Style::new() },
     ));
     let marked = app.tx.marked.len();
-    spans.push(Span::styled(format!("  │  {} of {total}", rows_data.len()), theme.muted()));
+    spans.push(Span::styled(format!(" │ {} of {total}", rows_data.len()), theme.muted()));
     if marked > 0 {
         spans.push(Span::styled(
-            format!("  │  {marked} marked"),
+            format!(" │ {marked} marked"),
             Style::new().fg(theme.accent).add_modifier(Modifier::BOLD),
         ));
         spans.push(Span::styled(" (Esc)", theme.muted()));
+    }
+    for (x, w, kind) in chip_hits {
+        if x < bar.right() {
+            app.hits.tx_chips.push((Rect::new(x, bar.y, w.min(bar.right() - x), 1), kind));
+        }
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), bar);
     if app.tx.searching {

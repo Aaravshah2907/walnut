@@ -145,12 +145,102 @@ impl FlowFilter {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TxSort {
+    #[default]
+    DateDesc,
+    DateAsc,
+    AmountDesc,
+    AmountAsc,
+    TitleAsc,
+    TitleDesc,
+}
+
+impl TxSort {
+    pub fn next(self) -> TxSort {
+        match self {
+            TxSort::DateDesc => TxSort::DateAsc,
+            TxSort::DateAsc => TxSort::AmountDesc,
+            TxSort::AmountDesc => TxSort::AmountAsc,
+            TxSort::AmountAsc => TxSort::TitleAsc,
+            TxSort::TitleAsc => TxSort::TitleDesc,
+            TxSort::TitleDesc => TxSort::DateDesc,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TxSort::DateDesc => "date ↓",
+            TxSort::DateAsc => "date ↑",
+            TxSort::AmountDesc => "amount ↓",
+            TxSort::AmountAsc => "amount ↑",
+            TxSort::TitleAsc => "title A-Z",
+            TxSort::TitleDesc => "title Z-A",
+        }
+    }
+}
+
 pub struct TxView {
     pub table: TableState,
     pub search: InputState,
     pub searching: bool,
     pub filter: FlowFilter,
+    pub sort: TxSort,
+    pub account_filter: Option<AccountId>,
+    pub category_filter: Vec<CategoryId>,
+    pub goal_filter: Option<GoalId>,
+    pub date_range: Option<(NaiveDate, NaiveDate)>,
+    pub tx_id_filter: Option<Vec<TransactionId>>,
     pub marked: HashSet<TransactionId>,
+}
+
+impl TxView {
+    pub fn has_scoped_filters(&self) -> bool {
+        self.account_filter.is_some()
+            || !self.category_filter.is_empty()
+            || self.goal_filter.is_some()
+            || self.date_range.is_some()
+            || self.tx_id_filter.is_some()
+    }
+
+    pub fn clear_all_filters(&mut self) {
+        self.search.clear();
+        self.filter = FlowFilter::All;
+        self.account_filter = None;
+        self.category_filter.clear();
+        self.goal_filter = None;
+        self.date_range = None;
+        self.tx_id_filter = None;
+    }
+
+    fn matches_scoped(&self, tx: &Transaction) -> bool {
+        if let Some(aid) = self.account_filter
+            && tx.account != aid
+        {
+            return false;
+        }
+        if !self.category_filter.is_empty()
+            && !tx.category.is_some_and(|cid| self.category_filter.contains(&cid))
+        {
+            return false;
+        }
+        if let Some(gid) = self.goal_filter
+            && tx.goal != Some(gid)
+        {
+            return false;
+        }
+        if let Some((start, end)) = self.date_range
+            && (tx.date < start || tx.date > end)
+        {
+            return false;
+        }
+        if let Some(ids) = &self.tx_id_filter
+            && !ids.contains(&tx.id)
+        {
+            return false;
+        }
+        true
+    }
 }
 
 // ANCHOR: overlay
@@ -260,11 +350,16 @@ pub enum Command {
     Group(PaletteGroup),
     Do(Action),
     Filter(FlowFilter),
+    FilterAccount(AccountId),
+    FilterCategory(CategoryId),
+    FilterGoal(GoalId),
     BulkCategory,
     BrowseImportCsv,
     BrowseImportJson,
     BrowseExportCsv,
     BrowseExportJson,
+    QuickExportCsv,
+    QuickExportJson,
     BrowseImportCashew,
     BrowseRestoreBackup,
     BackupDb,
@@ -327,11 +422,23 @@ pub struct Toast {
     pub ttl: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TxChipKind {
+    Flow,
+    Account,
+    Category,
+    Goal,
+    DateRange,
+    TxIds,
+    Sort,
+}
+
 /// Where things were drawn last frame, so mouse clicks can be mapped back to them.
 #[derive(Default)]
 pub struct Hits {
     pub tabs: Vec<(Rect, Tab)>,
     pub tx_rows: Option<Rect>,
+    pub tx_chips: Vec<(Rect, TxChipKind)>,
 }
 
 // ANCHOR: app
@@ -423,6 +530,12 @@ impl App {
                 search: InputState::default(),
                 searching: false,
                 filter: FlowFilter::All,
+                sort: TxSort::DateDesc,
+                account_filter: None,
+                category_filter: Vec::new(),
+                goal_filter: None,
+                date_range: None,
+                tx_id_filter: None,
                 marked: HashSet::new(),
             },
             account_sel: 0,
@@ -618,49 +731,69 @@ impl App {
     }
 
     // ANCHOR: visible
-    /// The transactions the list shows: filter and search applied, newest first.
+    /// The transactions the list shows: filter, scoped chips, search, and sort applied.
     pub fn visible_txs(&self) -> Vec<&Transaction> {
         let today = self.data.today;
         let query = self.tx.search.value().trim();
-        if query.is_empty() {
-            return self.data
+        let mut matched: Vec<&Transaction> = if query.is_empty() {
+            self.data
                 .transactions
                 .iter()
-                .filter(|t| self.tx.filter.matches(t, today))
+                .filter(|t| self.tx.filter.matches(t, today) && self.tx.matches_scoped(t))
+                .collect()
+        } else if let Ok(matching_ids) = self.repo.search(query, 1000)
+            && !matching_ids.is_empty()
+        {
+            let id_order: std::collections::HashMap<TransactionId, usize> = matching_ids
+                .iter()
+                .enumerate()
+                .map(|(idx, &id)| (id, idx))
                 .collect();
+
+            let mut hits: Vec<&Transaction> = self
+                .data
+                .transactions
+                .iter()
+                .filter(|t| {
+                    self.tx.filter.matches(t, today)
+                        && self.tx.matches_scoped(t)
+                        && id_order.contains_key(&t.id)
+                })
+                .collect();
+
+            hits.sort_by_key(|t| id_order.get(&t.id).copied().unwrap_or(usize::MAX));
+            hits
+        } else {
+            let needle = query.to_lowercase();
+            self.data
+                .transactions
+                .iter()
+                .filter(|t| self.tx.filter.matches(t, today) && self.tx.matches_scoped(t))
+                .filter(|t| {
+                    t.title.to_lowercase().contains(&needle)
+                        || t.note.to_lowercase().contains(&needle)
+                        || self.data.category(t.category).is_some_and(|c| c.name.to_lowercase().contains(&needle))
+                })
+                .collect()
+        };
+
+        match self.tx.sort {
+            TxSort::DateDesc => {}
+            TxSort::DateAsc => matched.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.id.0.cmp(&b.id.0))),
+            TxSort::AmountDesc => matched.sort_by(|a, b| {
+                b.amount.abs().minor().cmp(&a.amount.abs().minor()).then_with(|| b.date.cmp(&a.date))
+            }),
+            TxSort::AmountAsc => matched.sort_by(|a, b| {
+                a.amount.abs().minor().cmp(&b.amount.abs().minor()).then_with(|| b.date.cmp(&a.date))
+            }),
+            TxSort::TitleAsc => matched.sort_by(|a, b| {
+                a.title.to_lowercase().cmp(&b.title.to_lowercase()).then_with(|| b.date.cmp(&a.date))
+            }),
+            TxSort::TitleDesc => matched.sort_by(|a, b| {
+                b.title.to_lowercase().cmp(&a.title.to_lowercase()).then_with(|| b.date.cmp(&a.date))
+            }),
         }
-
-        // Fast path: use repository search (SQLite FTS5 if available)
-        if let Ok(matching_ids) = self.repo.search(query, 1000)
-            && !matching_ids.is_empty() {
-                let id_order: std::collections::HashMap<TransactionId, usize> = matching_ids
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, &id)| (id, idx))
-                    .collect();
-
-                let mut matched: Vec<&Transaction> = self.data
-                    .transactions
-                    .iter()
-                    .filter(|t| self.tx.filter.matches(t, today) && id_order.contains_key(&t.id))
-                    .collect();
-
-                matched.sort_by_key(|t| id_order.get(&t.id).copied().unwrap_or(usize::MAX));
-                return matched;
-            }
-
-        // Fallback: substring matching (useful for category name queries or in-memory partials)
-        let needle = query.to_lowercase();
-        self.data
-            .transactions
-            .iter()
-            .filter(|t| self.tx.filter.matches(t, today))
-            .filter(|t| {
-                t.title.to_lowercase().contains(&needle)
-                    || t.note.to_lowercase().contains(&needle)
-                    || self.data.category(t.category).is_some_and(|c| c.name.to_lowercase().contains(&needle))
-            })
-            .collect()
+        matched
     }
     // ANCHOR_END: visible
 
@@ -788,13 +921,13 @@ impl App {
             Action::QuickAdd => {
                 self.overlay = Overlay::QuickAdd(InputState::default());
             }
-            Action::Edit | Action::Confirm => self.activate(),
+            Action::Edit => self.activate(),
+            Action::Confirm => self.confirm_selected(),
             Action::Delete => self.ask_delete(),
             Action::ToggleMark => self.toggle_mark(),
             Action::ClearMarks | Action::Cancel => {
                 self.tx.marked.clear();
-                self.tx.search.clear();
-                self.tx.filter = FlowFilter::All;
+                self.tx.clear_all_filters();
             }
             Action::Help => self.overlay = Overlay::Help,
             Action::Palette => {
@@ -837,7 +970,11 @@ impl App {
                 let _ = self.config.save(None);
             }
             Action::CycleSort => {
-                if self.tab == Tab::Accounts {
+                if self.tab == Tab::Transactions {
+                    self.tx.sort = self.tx.sort.next();
+                    self.tx.table.select(Some(0));
+                    self.toast(format!("Sort: {}", self.tx.sort.label()));
+                } else if self.tab == Tab::Accounts {
                     self.account_sort = match self.account_sort {
                         AccountSort::Default => AccountSort::BalanceDesc,
                         AccountSort::BalanceDesc => AccountSort::Kind,
@@ -964,6 +1101,50 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    fn confirm_selected(&mut self) {
+        match self.tab {
+            Tab::Budgets => self.drill_down_budget(),
+            Tab::Goals => self.drill_down_goal(),
+            _ => self.activate(),
+        }
+    }
+
+    fn drill_down_budget(&mut self) {
+        let Some(budget) = self.visible_budgets().get(self.budget_sel).copied().cloned() else {
+            return;
+        };
+        self.tx.clear_all_filters();
+        let (start, end) = budget
+            .period
+            .window_with_fiscal_year(self.data.today, self.config.general.fiscal_year_start.unwrap_or(1));
+        self.tx.date_range = Some((start, end));
+        self.tx.filter = if budget.income { FlowFilter::Income } else { FlowFilter::Expense };
+        match budget.scope {
+            walnut_core::model::BudgetScope::AllSpending => {}
+            walnut_core::model::BudgetScope::Categories(ids) => {
+                self.tx.category_filter = ids;
+            }
+            walnut_core::model::BudgetScope::Added(ids) => {
+                self.tx.filter = FlowFilter::All;
+                self.tx.tx_id_filter = Some(ids);
+            }
+        }
+        self.tab = Tab::Transactions;
+        self.tx.table.select(Some(0));
+        self.toast(format!("Budget: {} ({}..{})", budget.name, start, end));
+    }
+
+    fn drill_down_goal(&mut self) {
+        let Some(goal) = self.visible_goals().get(self.goal_sel).copied().cloned() else {
+            return;
+        };
+        self.tx.clear_all_filters();
+        self.tx.goal_filter = Some(goal.id);
+        self.tab = Tab::Transactions;
+        self.tx.table.select(Some(0));
+        self.toast(format!("Goal: {}", goal.name));
     }
 
     fn activate(&mut self) {
@@ -1525,6 +1706,9 @@ impl App {
             }
             KeyCode::Char(' ') if field == Field::Recurrence => form.cycle_recurrence(1),
             KeyCode::Char(' ') if field == Field::Goal => form.cycle_goal(&self.data, 1),
+            KeyCode::Char('+' | ']') if !ctrl && field == Field::Date => form.step_date(1, self.data.today),
+            KeyCode::Char('[') if !ctrl && field == Field::Date => form.step_date(-1, self.data.today),
+            KeyCode::Char('t') if !ctrl && field == Field::Date => form.set_date_today(self.data.today),
             KeyCode::Char('e') if ctrl => {
                 self.overlay = Overlay::Form(form);
                 self.open_editor_for_note();
@@ -2119,11 +2303,19 @@ impl App {
                     crate::form::BudgetField::Archived => form.archived = !form.archived,
                 }
             }
-            KeyCode::Char(' ') if matches!(field, crate::form::BudgetField::Archived | crate::form::BudgetField::Flow) => {
-                if field == crate::form::BudgetField::Flow {
-                    form.income = !form.income;
-                } else {
-                    form.archived = !form.archived;
+            KeyCode::Char(' ')
+                if matches!(
+                    field,
+                    crate::form::BudgetField::Archived
+                        | crate::form::BudgetField::Flow
+                        | crate::form::BudgetField::Scope
+                ) =>
+            {
+                match field {
+                    crate::form::BudgetField::Flow => form.income = !form.income,
+                    crate::form::BudgetField::Scope => form.toggle_scope(),
+                    crate::form::BudgetField::Archived => form.archived = !form.archived,
+                    _ => {}
                 }
             }
             KeyCode::Backspace => {
@@ -2295,16 +2487,29 @@ impl App {
                 .enumerate()
                 .map(|(i, t)| (t.title().to_string(), Command::Do(Action::GotoTab(i))))
                 .collect(),
-            PaletteGroup::Filter => vec![
-                ("All transactions".into(), Command::Filter(FlowFilter::All)),
-                ("Expenses".into(), Command::Filter(FlowFilter::Expense)),
-                ("Income".into(), Command::Filter(FlowFilter::Income)),
-                ("Upcoming items".into(), Command::Filter(FlowFilter::Upcoming)),
-                ("Recurring schedules".into(), Command::Filter(FlowFilter::Recurring)),
-                ("Uncategorized".into(), Command::Filter(FlowFilter::Uncategorized)),
-                ("This month".into(), Command::Filter(FlowFilter::ThisMonth)),
-                ("Transfers".into(), Command::Filter(FlowFilter::Transfers)),
-            ],
+            PaletteGroup::Filter => {
+                let mut items = vec![
+                    ("All transactions".into(), Command::Filter(FlowFilter::All)),
+                    ("Expenses".into(), Command::Filter(FlowFilter::Expense)),
+                    ("Income".into(), Command::Filter(FlowFilter::Income)),
+                    ("Upcoming items".into(), Command::Filter(FlowFilter::Upcoming)),
+                    ("Recurring schedules".into(), Command::Filter(FlowFilter::Recurring)),
+                    ("Uncategorized".into(), Command::Filter(FlowFilter::Uncategorized)),
+                    ("This month".into(), Command::Filter(FlowFilter::ThisMonth)),
+                    ("Transfers".into(), Command::Filter(FlowFilter::Transfers)),
+                    ("Clear all filters".into(), Command::Do(Action::ClearMarks)),
+                ];
+                for a in self.data.accounts.iter().filter(|a| !a.archived) {
+                    items.push((format!("Account: {}", a.name), Command::FilterAccount(a.id)));
+                }
+                for c in self.data.categories.iter().filter(|c| !c.archived) {
+                    items.push((format!("Category: {}", c.name), Command::FilterCategory(c.id)));
+                }
+                for g in self.data.goals.iter().filter(|g| !g.archived) {
+                    items.push((format!("Goal: {}", g.name), Command::FilterGoal(g.id)));
+                }
+                items
+            }
             PaletteGroup::Add => vec![
                 ("Transaction".into(), Command::Do(Action::Add)),
                 ("Quick add transaction".into(), Command::Do(Action::QuickAdd)),
@@ -2354,6 +2559,10 @@ impl App {
                 ("Import CSV (browse files...)".into(), Command::BrowseImportCsv),
                 ("Import JSON (browse files...)".into(), Command::BrowseImportJson),
                 ("Import Cashew backup (.db)...".into(), Command::BrowseImportCashew),
+                ("Export CSV (quick save)".into(), Command::QuickExportCsv),
+                ("Export JSON (quick save)".into(), Command::QuickExportJson),
+                ("Export CSV (quick save)".into(), Command::QuickExportCsv),
+                ("Export JSON (quick save)".into(), Command::QuickExportJson),
                 ("Export CSV (browse folder...)".into(), Command::BrowseExportCsv),
                 ("Export JSON (browse folder...)".into(), Command::BrowseExportJson),
             ],
@@ -2440,9 +2649,20 @@ impl App {
                 ("Import CSV (browse files...)".into(), Command::BrowseImportCsv),
                 ("Import JSON (browse files...)".into(), Command::BrowseImportJson),
                 ("Import Cashew backup (.db)...".into(), Command::BrowseImportCashew),
+                ("Export CSV (quick save)".into(), Command::QuickExportCsv),
+                ("Export JSON (quick save)".into(), Command::QuickExportJson),
                 ("Export CSV (browse folder...)".into(), Command::BrowseExportCsv),
                 ("Export JSON (browse folder...)".into(), Command::BrowseExportJson),
             ]);
+            for a in self.data.accounts.iter().filter(|a| !a.archived) {
+                all.push((format!("Account: {}", a.name), Command::FilterAccount(a.id)));
+            }
+            for c in self.data.categories.iter().filter(|c| !c.archived) {
+                all.push((format!("Category: {}", c.name), Command::FilterCategory(c.id)));
+            }
+            for g in self.data.goals.iter().filter(|g| !g.archived) {
+                all.push((format!("Goal: {}", g.name), Command::FilterGoal(g.id)));
+            }
             for a in &self.data.accounts {
                 all.push((format!("Edit account: {}", a.name), Command::EditAccount(a.id)));
             }
@@ -2537,8 +2757,32 @@ impl App {
                         Command::Filter(f) => {
                             self.tab = Tab::Transactions;
                             self.tx.filter = f;
+                            self.tx.table.select(Some(0));
                             self.toast(format!("Filter: {}", f.label()));
                         }
+                        Command::FilterAccount(id) => {
+                            self.tab = Tab::Transactions;
+                            self.tx.account_filter = Some(id);
+                            self.tx.table.select(Some(0));
+                            let name = self.data.account(id).map_or("account", |a| a.name.as_str()).to_string();
+                            self.toast(format!("Account filter: {name}"));
+                        }
+                        Command::FilterCategory(id) => {
+                            self.tab = Tab::Transactions;
+                            self.tx.category_filter = vec![id];
+                            self.tx.table.select(Some(0));
+                            let name = self.data.category(Some(id)).map_or("category", |c| c.name.as_str()).to_string();
+                            self.toast(format!("Category filter: {name}"));
+                        }
+                        Command::FilterGoal(id) => {
+                            self.tab = Tab::Transactions;
+                            self.tx.goal_filter = Some(id);
+                            self.tx.table.select(Some(0));
+                            let name = self.data.goals.iter().find(|g| g.id == id).map_or("goal", |g| g.name.as_str()).to_string();
+                            self.toast(format!("Goal filter: {name}"));
+                        }
+                        Command::QuickExportCsv => self.quick_export("csv"),
+                        Command::QuickExportJson => self.quick_export("json"),
                         Command::BulkCategory => self.open_picker(),
                         Command::BrowseImportCsv => {
                             let fp = crate::widgets::file_picker::FilePickerState::new(
@@ -2911,6 +3155,32 @@ impl App {
         }
     }
 
+    fn quick_export(&mut self, fmt: &str) {
+        let stamp = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S");
+        let dir = self
+            .db_path
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map(|p| p.join("exports"))
+            .unwrap_or_else(|| std::path::PathBuf::from("exports"));
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return self.error(format!("Export dir error: {e}"));
+        }
+        let dest = dir.join(format!("walnut-{stamp}.{fmt}"));
+        let filter = walnut_core::repo::TxFilter::default();
+        let res = match fmt {
+            "json" => walnut_core::impex::export_json(self.repo.as_ref(), &filter),
+            _ => walnut_core::impex::export_csv(self.repo.as_ref(), &filter),
+        };
+        match res {
+            Ok(content) => match std::fs::write(&dest, content) {
+                Ok(()) => self.toast(format!("Exported: {}", dest.display())),
+                Err(e) => self.error(format!("Export write error: {e}")),
+            },
+            Err(e) => self.error(format!("Export error: {e}")),
+        }
+    }
+
     fn check_db_integrity(&mut self) {
         let Some(sqlite) = self
             .repo
@@ -2992,6 +3262,22 @@ impl App {
                 let pos = ratatui::layout::Position::new(m.column, m.row);
                 if let Some((_, tab)) = self.hits.tabs.iter().find(|(r, _)| r.contains(pos)) {
                     self.tab = *tab;
+                } else if self.tab == Tab::Transactions
+                    && let Some((_, kind)) = self.hits.tx_chips.iter().find(|(r, _)| r.contains(pos))
+                {
+                    match kind {
+                        TxChipKind::Flow => self.tx.filter = FlowFilter::All,
+                        TxChipKind::Account => self.tx.account_filter = None,
+                        TxChipKind::Category => self.tx.category_filter.clear(),
+                        TxChipKind::Goal => self.tx.goal_filter = None,
+                        TxChipKind::DateRange => self.tx.date_range = None,
+                        TxChipKind::TxIds => self.tx.tx_id_filter = None,
+                        TxChipKind::Sort => {
+                            self.tx.sort = self.tx.sort.next();
+                            self.toast(format!("Sort: {}", self.tx.sort.label()));
+                        }
+                    }
+                    self.tx.table.select(Some(0));
                 } else if let (Tab::Transactions, Some(rows)) = (self.tab, self.hits.tx_rows)
                     && rows.contains(pos) {
                         let index = self.tx.table.offset() + (m.row - rows.y) as usize;

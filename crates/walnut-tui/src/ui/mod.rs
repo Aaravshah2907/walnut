@@ -76,6 +76,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
     draw_header(frame, header, app);
     app.hits.tx_rows = None;
+    app.hits.tx_chips.clear();
     match app.tab {
         Tab::Dashboard => dashboard::draw(frame, body, app),
         Tab::Transactions => transactions::draw(frame, body, app),

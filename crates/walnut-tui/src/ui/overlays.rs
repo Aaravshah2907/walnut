@@ -412,7 +412,7 @@ pub fn form(frame: &mut Frame, area: Rect, app: &App, form: &Form) {
                 Field::RecurrenceEnd => "optional end date (YYYY-MM-DD) or count (e.g. 24x); empty for ongoing",
                 Field::Amount => "e.g. 12.50 (no sign needed)",
                 Field::TransferFee => "optional positive fee, logged as an expense",
-                Field::Date => "YYYY-MM-DD; a future date makes it an upcoming item",
+                Field::Date => "YYYY-MM-DD ([ / ] or + to step day, t for today)",
                 Field::Title => "known titles pick a category & type for you",
                 Field::Rate => "leave empty to use today's rate",
                 Field::Note => "optional",
@@ -817,12 +817,20 @@ pub fn budget_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form:
                 );
             }
             crate::form::BudgetField::Scope => {
+                let all_label = if form.income { "All income" } else { "All spending" };
                 let scope_label = match &form.scope {
-                    walnut_core::model::BudgetScope::AllSpending => {
-                        if form.income { "All income".to_string() } else { "All spending".to_string() }
-                    }
+                    walnut_core::model::BudgetScope::AllSpending => all_label.to_string(),
                     walnut_core::model::BudgetScope::Categories(ids) => {
-                        if ids.len() == 1 {
+                        if form.scope_multi || ids.len() > 1 {
+                            if form.scope_cursor == 0 {
+                                format!("{all_label} (Space to reset; {} selected)", ids.len())
+                            } else if let Some((id, name)) = form.scope_options.get(form.scope_cursor - 1) {
+                                let mark = if ids.contains(id) { "✓" } else { " " };
+                                format!("[{mark}] {name} ({} selected)", ids.len())
+                            } else {
+                                format!("{} categories", ids.len())
+                            }
+                        } else if ids.len() == 1 {
                             form.scope_options
                                 .iter()
                                 .find(|(id, _)| *id == ids[0])
@@ -830,7 +838,7 @@ pub fn budget_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form:
                                 .or_else(|| app.data.category(Some(ids[0])).map(|c| c.name.clone()))
                                 .unwrap_or_else(|| "1 category".to_string())
                         } else {
-                            format!("{} categories", ids.len())
+                            all_label.to_string()
                         }
                     }
                     walnut_core::model::BudgetScope::Added(ids) => {
@@ -859,7 +867,7 @@ pub fn budget_form(frame: &mut Frame, area: Rect, app: &App, form: &crate::form:
                 crate::form::BudgetField::Currency => "← → to cycle currency",
                 crate::form::BudgetField::Period => "← → to cycle period (Monthly, Weekly, ...)",
                 crate::form::BudgetField::Flow => "← → or Space to toggle Expense / Income",
-                crate::form::BudgetField::Scope => "← → to pick All or a category",
+                crate::form::BudgetField::Scope => "← → to browse, Space to toggle multiple categories",
                 crate::form::BudgetField::Archived => "← → or Space to toggle",
             };
             frame.render_widget(Paragraph::new(Span::styled(hint, theme.muted())), under);

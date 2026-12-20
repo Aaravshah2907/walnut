@@ -300,7 +300,7 @@ Walnut features a completely file-based theme engine. All themes are read direct
 
 ## Running Tests
 
-All 211 tests across all workspace crates run cleanly with:
+All 219 tests across all workspace crates run cleanly with:
 ```bash
 cargo test --workspace
 ```

@@ -2859,3 +2859,488 @@ fn cli_budget_and_goal_flow_flags_create_and_edit() {
     let _ = std::fs::remove_file(&tmp);
 }
 
+#[test]
+fn budget_form_multi_category_scope_toggle_and_reset() {
+    use walnut_core::model::BudgetScope;
+    use walnut_tui::form::BudgetField;
+
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('5'))); // Tab::Budgets
+    app.on_msg(press(KeyCode::Char('a'))); // Add budget
+    assert!(matches!(app.overlay, Overlay::BudgetForm(_)));
+
+    type_text(&mut app, "Food & Transit");
+    app.on_msg(press(KeyCode::Tab)); // Limit
+    type_text(&mut app, "500");
+    for _ in 0..8 {
+        if let Overlay::BudgetForm(f) = &app.overlay
+            && f.field == BudgetField::Scope
+        {
+            break;
+        }
+        app.on_msg(press(KeyCode::Tab));
+    }
+    let (cat1, cat2) = {
+        let Overlay::BudgetForm(f) = &app.overlay else { panic!("expected BudgetForm") };
+        assert_eq!(f.field, BudgetField::Scope);
+        assert_eq!(f.scope, BudgetScope::AllSpending);
+        assert!(f.scope_options.len() >= 2);
+        (f.scope_options[0].0, f.scope_options[1].0)
+    };
+
+    // Right -> cursor 1 (cat1), Space -> enters multi-select
+    app.on_msg(press(KeyCode::Right));
+    app.on_msg(press(KeyCode::Char(' ')));
+    {
+        let Overlay::BudgetForm(f) = &app.overlay else { panic!("expected BudgetForm") };
+        assert!(f.scope_multi);
+        assert_eq!(f.scope, BudgetScope::Categories(vec![cat1]));
+    }
+
+    // Right -> cursor 2 (cat2) WITHOUT clobbering cat1; Space -> adds cat2
+    app.on_msg(press(KeyCode::Right));
+    {
+        let Overlay::BudgetForm(f) = &app.overlay else { panic!("expected BudgetForm") };
+        assert_eq!(f.scope_cursor, 2);
+        assert_eq!(f.scope, BudgetScope::Categories(vec![cat1]));
+    }
+    app.on_msg(press(KeyCode::Char(' ')));
+    {
+        let Overlay::BudgetForm(f) = &app.overlay else { panic!("expected BudgetForm") };
+        assert_eq!(f.scope, BudgetScope::Categories(vec![cat1, cat2]));
+    }
+    let ui = screen(&mut app);
+    assert!(ui.contains("[✓]") && ui.contains("(2 selected)"), "expected multi-select UI:\n{ui}");
+
+    // Unchecking cat2 then cat1 falls back to AllSpending and clears scope_multi
+    app.on_msg(press(KeyCode::Char(' ')));
+    app.on_msg(press(KeyCode::Left));
+    app.on_msg(press(KeyCode::Char(' ')));
+    {
+        let Overlay::BudgetForm(f) = &app.overlay else { panic!("expected BudgetForm") };
+        assert!(!f.scope_multi);
+        assert_eq!(f.scope, BudgetScope::AllSpending);
+    }
+
+    // Re-select cat1 + cat2, test Space at cursor 0 resets, then re-select and submit
+    app.on_msg(press(KeyCode::Right));
+    app.on_msg(press(KeyCode::Char(' ')));
+    app.on_msg(press(KeyCode::Right));
+    app.on_msg(press(KeyCode::Char(' ')));
+    app.on_msg(press(KeyCode::Left));
+    app.on_msg(press(KeyCode::Left));
+    app.on_msg(press(KeyCode::Left)); // cursor 0
+    app.on_msg(press(KeyCode::Char(' ')));
+    {
+        let Overlay::BudgetForm(f) = &app.overlay else { panic!("expected BudgetForm") };
+        assert!(!f.scope_multi);
+        assert_eq!(f.scope, BudgetScope::AllSpending);
+    }
+
+    app.on_msg(press(KeyCode::Right));
+    app.on_msg(press(KeyCode::Char(' ')));
+    app.on_msg(press(KeyCode::Right));
+    app.on_msg(press(KeyCode::Char(' ')));
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+    let saved = app.data.budgets.iter().find(|b| b.name == "Food & Transit").unwrap();
+    assert_eq!(saved.scope, BudgetScope::Categories(vec![cat1, cat2]));
+}
+
+#[test]
+fn transaction_date_stepper_and_typing_edge_cases() {
+    use walnut_tui::form::Field;
+
+    let mut app = app();
+    let today = app.data.today;
+    app.on_msg(press(KeyCode::Char('a')));
+    app.on_msg(press(KeyCode::Tab)); // Field::Date
+    {
+        let Overlay::Form(f) = &app.overlay else { panic!("expected Form") };
+        assert_eq!(f.field, Field::Date);
+        assert_eq!(f.date.value(), today.format("%Y-%m-%d").to_string());
+    }
+
+    // ] and + step forward 1 day; [ steps back 1 day; t resets to today
+    app.on_msg(press(KeyCode::Char(']')));
+    app.on_msg(press(KeyCode::Char('+')));
+    {
+        let Overlay::Form(f) = &app.overlay else { panic!("expected Form") };
+        assert_eq!(f.date.value(), (today + chrono::Duration::days(2)).format("%Y-%m-%d").to_string());
+    }
+    app.on_msg(press(KeyCode::Char('[')));
+    {
+        let Overlay::Form(f) = &app.overlay else { panic!("expected Form") };
+        assert_eq!(f.date.value(), (today + chrono::Duration::days(1)).format("%Y-%m-%d").to_string());
+    }
+    app.on_msg(press(KeyCode::Char('t')));
+    {
+        let Overlay::Form(f) = &app.overlay else { panic!("expected Form") };
+        assert_eq!(f.date.value(), today.format("%Y-%m-%d").to_string());
+    }
+
+    // Clear date -> invalid/empty falls back to today before stepping
+    for _ in 0..10 {
+        app.on_msg(press(KeyCode::Backspace));
+    }
+    app.on_msg(press(KeyCode::Char('[')));
+    {
+        let Overlay::Form(f) = &app.overlay else { panic!("expected Form") };
+        assert_eq!(f.date.value(), (today - chrono::Duration::days(1)).format("%Y-%m-%d").to_string());
+    }
+
+    // Typing YYYY-MM-DD with '-' still works without stepping
+    for _ in 0..10 {
+        app.on_msg(press(KeyCode::Backspace));
+    }
+    type_text(&mut app, "2026-01-31");
+    {
+        let Overlay::Form(f) = &app.overlay else { panic!("expected Form") };
+        assert_eq!(f.date.value(), "2026-01-31");
+    }
+    // Stepping across month boundary
+    app.on_msg(press(KeyCode::Char(']')));
+    {
+        let Overlay::Form(f) = &app.overlay else { panic!("expected Form") };
+        assert_eq!(f.date.value(), "2026-02-01");
+    }
+}
+
+#[test]
+fn transactions_tab_custom_sort_orders_and_chip_click() {
+    use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use walnut_tui::app::{TxChipKind, TxSort};
+
+    let mut app = app();
+    app.on_msg(press(KeyCode::Char('2'))); // Tab::Transactions
+    assert_eq!(app.tx.sort, TxSort::DateDesc);
+
+    // DateAsc
+    app.on_msg(press(KeyCode::Char('s')));
+    assert_eq!(app.tx.sort, TxSort::DateAsc);
+    let txs = app.visible_txs();
+    assert!(txs.windows(2).all(|w| w[0].date <= w[1].date));
+    assert!(screen(&mut app).contains("date ↑"));
+
+    // AmountDesc
+    app.on_msg(press(KeyCode::Char('s')));
+    assert_eq!(app.tx.sort, TxSort::AmountDesc);
+    let txs = app.visible_txs();
+    assert!(txs.windows(2).all(|w| w[0].amount.abs().minor() >= w[1].amount.abs().minor()));
+    assert!(screen(&mut app).contains("amount ↓"));
+
+    // AmountAsc
+    app.on_msg(press(KeyCode::Char('s')));
+    assert_eq!(app.tx.sort, TxSort::AmountAsc);
+    let txs = app.visible_txs();
+    assert!(txs.windows(2).all(|w| w[0].amount.abs().minor() <= w[1].amount.abs().minor()));
+
+    // TitleAsc
+    app.on_msg(press(KeyCode::Char('s')));
+    assert_eq!(app.tx.sort, TxSort::TitleAsc);
+    let txs = app.visible_txs();
+    assert!(txs.windows(2).all(|w| w[0].title.to_lowercase() <= w[1].title.to_lowercase()));
+
+    // TitleDesc
+    app.on_msg(press(KeyCode::Char('s')));
+    assert_eq!(app.tx.sort, TxSort::TitleDesc);
+    let txs = app.visible_txs();
+    assert!(txs.windows(2).all(|w| w[0].title.to_lowercase() >= w[1].title.to_lowercase()));
+
+    // Clicking the Sort chip cycles back to DateDesc
+    let sort_rect = app
+        .hits
+        .tx_chips
+        .iter()
+        .find(|(_, k)| *k == TxChipKind::Sort)
+        .map(|(r, _)| *r)
+        .expect("sort chip rect recorded");
+    app.on_msg(Msg::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: sort_rect.x,
+        row: sort_rect.y,
+        modifiers: KeyModifiers::NONE,
+    }));
+    assert_eq!(app.tx.sort, TxSort::DateDesc);
+}
+
+#[test]
+fn transactions_tab_scoped_filter_chips_palette_and_mouse_clear() {
+    use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use walnut_tui::app::TxChipKind;
+
+    let mut app = app();
+    let acct = app.data.accounts[0].clone();
+    let cat = app.data.categories[0].clone();
+    let goal = app.data.goals[0].clone();
+    // Link a transaction to the goal so goal filter has results
+    let mut linked = app.data.transactions[0].clone();
+    linked.goal = Some(goal.id);
+    app.repo.update_transaction(&linked).unwrap();
+    app.reload();
+
+    // Filter by Account via Command Palette
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, &format!("Account: {}", acct.name));
+    app.on_msg(press(KeyCode::Enter));
+    assert_eq!(app.tab, Tab::Transactions);
+    assert_eq!(app.tx.account_filter, Some(acct.id));
+    assert!(app.visible_txs().iter().all(|t| t.account == acct.id));
+
+    // Filter by Category via Command Palette
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, &format!("Category: {}", cat.name));
+    app.on_msg(press(KeyCode::Enter));
+    assert_eq!(app.tx.category_filter, vec![cat.id]);
+
+    // Filter by Goal via Command Palette
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, &format!("Goal: {}", goal.name));
+    app.on_msg(press(KeyCode::Enter));
+    assert_eq!(app.tx.goal_filter, Some(goal.id));
+
+    let ui = screen(&mut app);
+    assert!(ui.contains(&format!("acct:{}", acct.name)));
+    assert!(ui.contains(&format!("cat:{}", cat.name)));
+    assert!(ui.contains(&format!("goal:{}", goal.name)));
+
+    // Clicking the Account chip clears only account_filter
+    let acct_rect = app
+        .hits
+        .tx_chips
+        .iter()
+        .find(|(_, k)| *k == TxChipKind::Account)
+        .map(|(r, _)| *r)
+        .expect("account chip rect recorded");
+    app.on_msg(Msg::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: acct_rect.x,
+        row: acct_rect.y,
+        modifiers: KeyModifiers::NONE,
+    }));
+    assert_eq!(app.tx.account_filter, None);
+    assert_eq!(app.tx.category_filter, vec![cat.id]);
+    assert_eq!(app.tx.goal_filter, Some(goal.id));
+
+    // Esc clears all remaining scoped filters
+    app.on_msg(press(KeyCode::Esc));
+    assert!(!app.tx.has_scoped_filters());
+}
+
+#[test]
+fn budget_and_goal_drill_down_on_enter_and_edit_on_e() {
+    use walnut_tui::app::FlowFilter;
+
+    let mut app = app();
+    let budget = app.data.budgets.iter().find(|b| !b.archived).unwrap().clone();
+    let (start, end) = budget
+        .period
+        .window_with_fiscal_year(app.data.today, app.config.general.fiscal_year_start.unwrap_or(1));
+
+    // Budgets tab: Enter drills down into Transactions
+    app.on_msg(press(KeyCode::Char('5')));
+    app.on_msg(press(KeyCode::Enter));
+    assert_eq!(app.tab, Tab::Transactions);
+    assert_eq!(app.tx.date_range, Some((start, end)));
+    assert_eq!(
+        app.tx.filter,
+        if budget.income { FlowFilter::Income } else { FlowFilter::Expense }
+    );
+    assert!(app.visible_txs().iter().all(|t| t.date >= start && t.date <= end));
+
+    // Budgets tab: 'e' still opens BudgetForm
+    app.on_msg(press(KeyCode::Char('5')));
+    app.on_msg(press(KeyCode::Char('e')));
+    assert!(matches!(app.overlay, Overlay::BudgetForm(_)));
+    app.on_msg(press(KeyCode::Esc));
+
+    // Goals tab: link a transaction to first goal, Enter drills down
+    let goal = app.data.goals.iter().find(|g| !g.archived).unwrap().clone();
+    let mut tx = app.data.transactions[0].clone();
+    tx.goal = Some(goal.id);
+    app.repo.update_transaction(&tx).unwrap();
+    app.reload();
+
+    app.on_msg(press(KeyCode::Char('6'))); // Tab::Goals
+    app.on_msg(press(KeyCode::Enter));
+    assert_eq!(app.tab, Tab::Transactions);
+    assert_eq!(app.tx.goal_filter, Some(goal.id));
+    assert!(app.visible_txs().iter().any(|t| t.id == tx.id));
+    assert!(app.visible_txs().iter().all(|t| t.goal == Some(goal.id)));
+
+    // Goals tab: 'e' still opens GoalForm
+    app.on_msg(press(KeyCode::Char('6')));
+    app.on_msg(press(KeyCode::Char('e')));
+    assert!(matches!(app.overlay, Overlay::GoalForm(_)));
+}
+
+#[test]
+fn command_palette_quick_export_csv_json_and_backup() {
+    use walnut_core::repo::Repository;
+    use walnut_sqlite::SqliteRepo;
+
+    let nonce = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+    let tmp_dir = std::env::temp_dir().join(format!("walnut_test_palette_export_{nonce}"));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let tmp_db = tmp_dir.join("walnut.db");
+    {
+        let mut repo = SqliteRepo::open(&tmp_db).unwrap();
+        populate(&mut repo, demo_today(), 7).unwrap();
+    }
+    let repo = SqliteRepo::open(&tmp_db).unwrap();
+    let mut app = App::new_with_config(
+        Box::new(repo),
+        demo_today(),
+        Keymap::default(),
+        walnut_tui::config::AppConfig::default(),
+    )
+    .unwrap();
+    app.db_path = Some(tmp_db.clone());
+
+    // Quick export CSV
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, "Export CSV (quick save)");
+    app.on_msg(press(KeyCode::Enter));
+    let csv_file = std::fs::read_dir(tmp_dir.join("exports"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|e| e.path().extension().is_some_and(|ext| ext == "csv"))
+        .expect("quick csv export created");
+    let csv_text = std::fs::read_to_string(csv_file.path()).unwrap();
+    assert!(csv_text.lines().count() > 5);
+
+    // Quick export JSON
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, "Export JSON (quick save)");
+    app.on_msg(press(KeyCode::Enter));
+    let json_file = std::fs::read_dir(tmp_dir.join("exports"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|e| e.path().extension().is_some_and(|ext| ext == "json"))
+        .expect("quick json export created");
+    let json_text = std::fs::read_to_string(json_file.path()).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&json_text).unwrap();
+    assert!(parsed.as_array().is_some_and(|a| !a.is_empty()));
+
+    // Backup database now
+    app.on_msg(press(KeyCode::Char(':')));
+    type_text(&mut app, "Backup database now");
+    app.on_msg(press(KeyCode::Enter));
+    let bak_file = std::fs::read_dir(tmp_dir.join("backups"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|e| e.path().extension().is_some_and(|ext| ext == "db"))
+        .expect("backup db created");
+    let bak_repo = SqliteRepo::open(&bak_file.path()).unwrap();
+    assert!(bak_repo.integrity_ok().unwrap());
+    assert!(!bak_repo.transactions(&Default::default()).unwrap().is_empty());
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn transaction_form_goal_link_and_unlink_roundtrip() {
+    use walnut_tui::form::Field;
+
+    let mut app = app();
+    let goal = app.data.goals.iter().find(|g| !g.archived).unwrap().clone();
+
+    // Create tx linked to goal
+    app.on_msg(press(KeyCode::Char('a')));
+    type_text(&mut app, "25.00");
+    app.on_msg(press(KeyCode::Tab)); // Date
+    app.on_msg(press(KeyCode::Tab)); // Title
+    type_text(&mut app, "Goal Contribution");
+    for _ in 0..10 {
+        if let Overlay::Form(f) = &app.overlay
+            && f.field == Field::Goal
+        {
+            break;
+        }
+        app.on_msg(press(KeyCode::Tab));
+    }
+    app.on_msg(press(KeyCode::Right));
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+
+    let created = app
+        .data
+        .transactions
+        .iter()
+        .find(|t| t.title == "Goal Contribution")
+        .unwrap()
+        .clone();
+    assert_eq!(created.goal, Some(goal.id));
+
+    // Edit tx to unlink goal -> None
+    app.on_msg(press(KeyCode::Char('2'))); // Transactions
+    let idx = app.visible_txs().iter().position(|t| t.id == created.id).unwrap();
+    app.tx.table.select(Some(idx));
+    app.on_msg(press(KeyCode::Char('e')));
+    for _ in 0..10 {
+        if let Overlay::Form(f) = &app.overlay
+            && f.field == Field::Goal
+        {
+            break;
+        }
+        app.on_msg(press(KeyCode::Tab));
+    }
+    app.on_msg(press(KeyCode::Left)); // back to (none)
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+    let updated = app
+        .data
+        .transactions
+        .iter()
+        .find(|t| t.id == created.id)
+        .unwrap();
+    assert_eq!(updated.goal, None);
+}
+
+#[test]
+fn budget_form_preserves_added_scope_when_editing_other_fields() {
+    use walnut_core::model::{BudgetScope, NewBudget};
+    use walnut_core::money::Money;
+    use walnut_core::budget::Period;
+    use walnut_tui::form::BudgetField;
+
+    let mut app = app();
+    let tx_ids = vec![app.data.transactions[0].id, app.data.transactions[1].id];
+    let added_budget = NewBudget {
+        name: "Custom Added".into(),
+        limit: Money::from_minor(30000, app.data.settings.base_currency),
+        period: Period::Monthly,
+        scope: BudgetScope::Added(tx_ids.clone()),
+        income: false,
+        archived: false,
+    };
+    app.repo.add_budget(added_budget).unwrap();
+    app.reload();
+
+    app.on_msg(press(KeyCode::Char('5'))); // Budgets
+    let pos = app
+        .visible_budgets()
+        .iter()
+        .position(|b| b.name == "Custom Added")
+        .unwrap();
+    app.budget_sel = pos;
+    app.on_msg(press(KeyCode::Char('e')));
+    for _ in 0..5 {
+        if let Overlay::BudgetForm(f) = &app.overlay
+            && f.field == BudgetField::Limit
+        {
+            break;
+        }
+        app.on_msg(press(KeyCode::Tab));
+    }
+    for _ in 0..6 {
+        app.on_msg(press(KeyCode::Backspace));
+    }
+    type_text(&mut app, "450");
+    app.on_msg(press(KeyCode::Enter));
+    assert!(matches!(app.overlay, Overlay::None));
+    let saved = app.data.budgets.iter().find(|b| b.name == "Custom Added").unwrap();
+    assert_eq!(saved.scope, BudgetScope::Added(tx_ids));
+    assert_eq!(saved.limit.to_decimal().to_string(), "450.00");
+}
+

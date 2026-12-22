@@ -4,29 +4,80 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::{Deserialize, Serialize};
 
-const WEB_THEMES: &[&str] = &[
-    "dark",
-    "light",
-    "kaladin-sylphrena",
-    "sylphrena-kaladin",
-    "catppuccin-mocha",
-    "catppuccin-latte",
-    "nord",
-    "nord-light",
-    "dracula",
-    "solarized-dark",
-    "solarized-light",
-    "tokyo-night",
-    "tokyo-night-day",
-    "gruvbox-dark",
-    "gruvbox-light",
-    "contrast",
-    "mono",
+const WEB_THEMES: &[(&str, &str)] = &[
+    ("dark", "Dark"),
+    ("light", "Light"),
+    ("sylphrena-kaladin", "Sylphrena / Kaladin"),
+    ("nord-light", "Nord Light"),
+    ("contrast", "High Contrast"),
+    ("mono", "Monochrome"),
+    ("acotar-light", "ACOTAR (Dawn Court)"),
+    ("acotar", "ACOTAR (Night Court)"),
+    ("ayu-dark", "Ayu Dark"),
+    ("ayu-mirage", "Ayu Mirage"),
+    ("catppuccin-frappe", "Catppuccin Frappé"),
+    ("catppuccin-latte", "Catppuccin Latte"),
+    ("catppuccin-macchiato", "Catppuccin Macchiato"),
+    ("catppuccin-mocha", "Catppuccin Mocha"),
+    ("cosmere-novellas-light", "Cosmere Novellas (Light)"),
+    ("cosmere-novellas", "Cosmere Novellas"),
+    ("cyberdream", "Cyberdream"),
+    ("dracula", "Dracula"),
+    ("dune-light", "Dune (Arrakis Daylight)"),
+    ("dune", "Dune (Arrakis)"),
+    ("everforest-dark", "Everforest Dark"),
+    ("everforest-light", "Everforest Light"),
+    ("fourth-wing-light", "Fourth Wing (Light)"),
+    ("fourth-wing", "Fourth Wing"),
+    ("game-of-thrones-light", "Game of Thrones (Light)"),
+    ("game-of-thrones", "Game of Thrones"),
+    ("github-dark", "GitHub Dark"),
+    ("github-light", "GitHub Light"),
+    ("gruvbox-dark", "Gruvbox Dark"),
+    ("gruvbox-light", "Gruvbox Light"),
+    ("harry-potter-light", "Harry Potter (Light)"),
+    ("harry-potter", "Harry Potter"),
+    ("horizon-dark", "Horizon Dark"),
+    ("hunger-games-light", "The Hunger Games (Light)"),
+    ("hunger-games", "The Hunger Games"),
+    ("kaladin-sylphrena-light", "Kaladin & Sylphrena (Light)"),
+    ("kaladin-sylphrena", "Kaladin & Sylphrena"),
+    ("kanagawa-dragon", "Kanagawa Dragon"),
+    ("kanagawa-lotus", "Kanagawa Lotus"),
+    ("kanagawa-wave", "Kanagawa Wave"),
+    ("lord-of-the-rings-light", "Lord of the Rings (Light)"),
+    ("lord-of-the-rings", "Lord of the Rings"),
+    ("material-ocean", "Material Ocean"),
+    ("mistborn-light", "Mistborn (Light)"),
+    ("mistborn", "Mistborn (Preservation & Ruin)"),
+    ("monokai-classic", "Monokai Classic"),
+    ("monokai-pro", "Monokai Pro"),
+    ("night-owl", "Night Owl"),
+    ("nord", "Nord"),
+    ("one-dark", "One Dark"),
+    ("oxocarbon-dark", "Oxocarbon Dark"),
+    ("palenight", "Palenight"),
+    ("percy-jackson-light", "Percy Jackson (Light)"),
+    ("percy-jackson", "Percy Jackson"),
+    ("poimandres", "Poimandres"),
+    ("rose-pine-dawn", "Rosé Pine Dawn"),
+    ("rose-pine-moon", "Rosé Pine Moon"),
+    ("rose-pine", "Rosé Pine"),
+    ("solarized-dark", "Solarized Dark"),
+    ("solarized-light", "Solarized Light"),
+    ("stormlight-archive-light", "Stormlight Archive (Light)"),
+    ("stormlight-archive", "Stormlight Archive"),
+    ("throne-of-glass-light", "Throne of Glass (Light)"),
+    ("throne-of-glass", "Throne of Glass"),
+    ("tokyo-night-day", "Tokyo Night Day"),
+    ("tokyo-night-storm", "Tokyo Night Storm"),
+    ("tokyo-night", "Tokyo Night"),
+    ("vesper", "Vesper"),
 ];
 const DEFAULT_WEB_THEME: &str = "kaladin-sylphrena";
 
 fn supported_theme(name: &str) -> bool {
-    WEB_THEMES.contains(&name)
+    WEB_THEMES.iter().any(|(id, _)| *id == name)
 }
 
 fn apply_web_theme(name: &str) {
@@ -2489,23 +2540,7 @@ fn App() -> impl IntoView {
                     apply_web_theme(&selected);
                 }
             }>
-                <option value="dark">"Dark"</option>
-                <option value="light">"Light"</option>
-                <option value="kaladin-sylphrena">"Kaladin / Sylphrena"</option>
-                <option value="sylphrena-kaladin">"Sylphrena / Kaladin"</option>
-                <option value="catppuccin-mocha">"Catppuccin Mocha"</option>
-                <option value="catppuccin-latte">"Catppuccin Latte"</option>
-                <option value="nord">"Nord"</option>
-                <option value="nord-light">"Nord Light"</option>
-                <option value="dracula">"Dracula"</option>
-                <option value="solarized-dark">"Solarized Dark"</option>
-                <option value="solarized-light">"Solarized Light"</option>
-                <option value="tokyo-night">"Tokyo Night"</option>
-                <option value="tokyo-night-day">"Tokyo Night Day"</option>
-                <option value="gruvbox-dark">"Gruvbox Dark"</option>
-                <option value="gruvbox-light">"Gruvbox Light"</option>
-                <option value="contrast">"High Contrast"</option>
-                <option value="mono">"Monochrome"</option>
+                {WEB_THEMES.iter().map(|(id, label)| view! { <option value=*id>{*label}</option> }).collect_view()}
             </select>
             <p class="theme-note">"Choose the same named theme as your TUI. This browser remembers the choice on this device."</p>
             <Show when=move || notice.get().is_some()>

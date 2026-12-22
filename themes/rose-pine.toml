@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/rose-pine.toml (Rosé Pine)
+name = "rose-pine"
+bg = "#1F1D2E"
+surface = "#26233A"
+border = "#524F67"
+text = "#E0DEF4"
+muted = "#7D7996"
+accent = "#C4A7E7"
+good = "#9CCFD8"
+warn = "#F6C177"
+bad = "#EB6F92"
+income = "#9CCFD8"
+expense = "#EB6F92"
+selection_bg = "#403D52"
+colour = true

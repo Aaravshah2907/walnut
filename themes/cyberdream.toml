@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/cyberdream.toml (Cyberdream)
+name = "cyberdream"
+bg = "#101214"
+surface = "#1E2124"
+border = "#3C4048"
+text = "#FFFFFF"
+muted = "#7B8496"
+accent = "#5EA1FF"
+good = "#5EFF6C"
+warn = "#F1FF5E"
+bad = "#FF6E5E"
+income = "#5EFF6C"
+expense = "#FF6E5E"
+selection_bg = "#2E3236"
+colour = true

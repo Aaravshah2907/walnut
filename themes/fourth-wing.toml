@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/fourth-wing.toml (Fourth Wing)
+name = "fourth-wing"
+bg = "#1A181F"
+surface = "#26232D"
+border = "#4B4559"
+text = "#EFECE8"
+muted = "#8D8696"
+accent = "#EAB308"
+good = "#76B87A"
+warn = "#F7CC45"
+bad = "#E65A5A"
+income = "#76B87A"
+expense = "#E65A5A"
+selection_bg = "#353140"
+colour = true

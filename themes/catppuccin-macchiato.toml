@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/catppuccin-macchiato.toml (Catppuccin Macchiato)
+name = "catppuccin-macchiato"
+bg = "#1E2030"
+surface = "#363A4F"
+border = "#5B6078"
+text = "#CAD3F5"
+muted = "#8087A2"
+accent = "#8AADF4"
+good = "#A6DA95"
+warn = "#EED49F"
+bad = "#ED8796"
+income = "#A6DA95"
+expense = "#ED8796"
+selection_bg = "#494D64"
+colour = true

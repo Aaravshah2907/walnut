@@ -1,10 +1,10 @@
-# Nord Dark Theme
+# Generated from ~/.config/themes/palettes/nord.toml (Nord)
 name = "nord"
-bg = "#2E3440"
+bg = "#242933"
 surface = "#3B4252"
 border = "#4C566A"
 text = "#ECEFF4"
-muted = "#D8DEE9"
+muted = "#8892A5"
 accent = "#88C0D0"
 good = "#A3BE8C"
 warn = "#EBCB8B"

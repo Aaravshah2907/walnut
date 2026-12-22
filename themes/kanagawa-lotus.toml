@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/kanagawa-lotus.toml (Kanagawa Lotus)
+name = "kanagawa-lotus"
+bg = "#E7DBA0"
+surface = "#DCD5AC"
+border = "#B5CBD2"
+text = "#545464"
+muted = "#716E61"
+accent = "#4D699B"
+good = "#6F894E"
+warn = "#77713F"
+bad = "#C84053"
+income = "#6F894E"
+expense = "#C84053"
+selection_bg = "#CFC695"
+colour = true

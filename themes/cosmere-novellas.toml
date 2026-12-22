@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/cosmere-novellas.toml (Cosmere Novellas)
+name = "cosmere-novellas"
+bg = "#1C1826"
+surface = "#282236"
+border = "#4D4266"
+text = "#F2ECF8"
+muted = "#8F82A6"
+accent = "#F4A261"
+good = "#6CD49B"
+warn = "#F5D073"
+bad = "#E76F7F"
+income = "#6CD49B"
+expense = "#E76F7F"
+selection_bg = "#372F4A"
+colour = true

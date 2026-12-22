@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/monokai-pro.toml (Monokai Pro)
+name = "monokai-pro"
+bg = "#221F22"
+surface = "#403E41"
+border = "#727072"
+text = "#FCFCFA"
+muted = "#939293"
+accent = "#FFD866"
+good = "#A9DC76"
+warn = "#FFD866"
+bad = "#FF6188"
+income = "#A9DC76"
+expense = "#FF6188"
+selection_bg = "#5B595C"
+colour = true

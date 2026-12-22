@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/poimandres.toml (Poimandres)
+name = "poimandres"
+bg = "#161822"
+surface = "#252936"
+border = "#506477"
+text = "#E4F0FB"
+muted = "#8697B2"
+accent = "#5DE4C7"
+good = "#5DE4C7"
+warn = "#FFFAC2"
+bad = "#D0679D"
+income = "#5DE4C7"
+expense = "#D0679D"
+selection_bg = "#303340"
+colour = true

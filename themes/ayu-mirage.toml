@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/ayu-mirage.toml (Ayu Mirage)
+name = "ayu-mirage"
+bg = "#171B24"
+surface = "#272D3B"
+border = "#424B60"
+text = "#CCCAC2"
+muted = "#7C8596"
+accent = "#FFCC66"
+good = "#D5FF80"
+warn = "#FFD173"
+bad = "#F28779"
+income = "#D5FF80"
+expense = "#F28779"
+selection_bg = "#333A4B"
+colour = true

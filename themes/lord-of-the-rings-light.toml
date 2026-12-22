@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/lord-of-the-rings-light.toml (Lord of the Rings (Light))
+name = "lord-of-the-rings-light"
+bg = "#E9EAE1"
+surface = "#DADCD0"
+border = "#A2A792"
+text = "#19221B"
+muted = "#536355"
+accent = "#875E0A"
+good = "#246B38"
+warn = "#7D5D06"
+bad = "#AD2821"
+income = "#246B38"
+expense = "#AD2821"
+selection_bg = "#C8CBB9"
+colour = true

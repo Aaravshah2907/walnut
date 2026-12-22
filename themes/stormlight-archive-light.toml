@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/stormlight-archive-light.toml (Stormlight Archive (Light))
+name = "stormlight-archive-light"
+bg = "#E4EEF5"
+surface = "#D5E4EF"
+border = "#9BB8D0"
+text = "#09223B"
+muted = "#44627E"
+accent = "#0369A1"
+good = "#15703A"
+warn = "#855E00"
+bad = "#B52142"
+income = "#15703A"
+expense = "#B52142"
+selection_bg = "#C4D8E8"
+colour = true

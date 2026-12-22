@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/harry-potter-light.toml (Harry Potter (Light))
+name = "harry-potter-light"
+bg = "#ECE3D2"
+surface = "#DED3BE"
+border = "#A89A80"
+text = "#221B17"
+muted = "#63554A"
+accent = "#8F6008"
+good = "#1A6B3E"
+warn = "#825E00"
+bad = "#A31C1C"
+income = "#1A6B3E"
+expense = "#A31C1C"
+selection_bg = "#CDC0A8"
+colour = true

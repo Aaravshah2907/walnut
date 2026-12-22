@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/catppuccin-frappe.toml (Catppuccin Frappé)
+name = "catppuccin-frappe"
+bg = "#292C3C"
+surface = "#414559"
+border = "#626880"
+text = "#C6D0F5"
+muted = "#838BA7"
+accent = "#8CAAEE"
+good = "#A6D189"
+warn = "#E5C890"
+bad = "#E78284"
+income = "#A6D189"
+expense = "#E78284"
+selection_bg = "#51576D"
+colour = true

@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/kanagawa-dragon.toml (Kanagawa Dragon)
+name = "kanagawa-dragon"
+bg = "#0D0C0C"
+surface = "#282727"
+border = "#625E5A"
+text = "#C5C9C5"
+muted = "#8A8980"
+accent = "#8BA4B0"
+good = "#87A987"
+warn = "#C4B28A"
+bad = "#C4746E"
+income = "#87A987"
+expense = "#C4746E"
+selection_bg = "#393836"
+colour = true

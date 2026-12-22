@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/hunger-games-light.toml (The Hunger Games (Light))
+name = "hunger-games-light"
+bg = "#EDE7DC"
+surface = "#DFD7C8"
+border = "#A99D88"
+text = "#211B17"
+muted = "#61554C"
+accent = "#9E5600"
+good = "#346B2D"
+warn = "#825E00"
+bad = "#B02921"
+income = "#346B2D"
+expense = "#B02921"
+selection_bg = "#CEC4B2"
+colour = true

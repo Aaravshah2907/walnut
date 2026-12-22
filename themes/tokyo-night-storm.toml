@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/tokyo-night-storm.toml (Tokyo Night Storm)
+name = "tokyo-night-storm"
+bg = "#1F2335"
+surface = "#292E42"
+border = "#414868"
+text = "#C0CAF5"
+muted = "#737AA2"
+accent = "#7AA2F7"
+good = "#9ECE6A"
+warn = "#E0AF68"
+bad = "#F7768E"
+income = "#9ECE6A"
+expense = "#F7768E"
+selection_bg = "#3B4261"
+colour = true

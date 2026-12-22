@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/dune-light.toml (Dune (Arrakis Daylight))
+name = "dune-light"
+bg = "#ECE3D3"
+surface = "#DFD3BE"
+border = "#A8987C"
+text = "#241C14"
+muted = "#635444"
+accent = "#995206"
+good = "#3B6924"
+warn = "#825C08"
+bad = "#AD2A1C"
+income = "#3B6924"
+expense = "#AD2A1C"
+selection_bg = "#CEC0A6"
+colour = true

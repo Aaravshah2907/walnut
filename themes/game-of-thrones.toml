@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/game-of-thrones.toml (Game of Thrones)
+name = "game-of-thrones"
+bg = "#1A1D22"
+surface = "#252930"
+border = "#484F5C"
+text = "#ECE6DA"
+muted = "#888D96"
+accent = "#D4A64A"
+good = "#76A37D"
+warn = "#E3BE62"
+bad = "#D45757"
+income = "#76A37D"
+expense = "#D45757"
+selection_bg = "#333842"
+colour = true

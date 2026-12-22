@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/ayu-dark.toml (Ayu Dark)
+name = "ayu-dark"
+bg = "#07090D"
+surface = "#131721"
+border = "#2D3640"
+text = "#BFBDB6"
+muted = "#737B84"
+accent = "#E6B450"
+good = "#AAD94C"
+warn = "#FFB454"
+bad = "#F07178"
+income = "#AAD94C"
+expense = "#F07178"
+selection_bg = "#1E232F"
+colour = true

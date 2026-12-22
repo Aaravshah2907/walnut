@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/github-light.toml (GitHub Light)
+name = "github-light"
+bg = "#F6F8FA"
+surface = "#EAEEF2"
+border = "#D0D7DE"
+text = "#1F2328"
+muted = "#656D76"
+accent = "#0969DA"
+good = "#1A7F37"
+warn = "#9A6700"
+bad = "#CF222E"
+income = "#1A7F37"
+expense = "#CF222E"
+selection_bg = "#D8DEE4"
+colour = true

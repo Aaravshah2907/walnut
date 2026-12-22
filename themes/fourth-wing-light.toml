@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/fourth-wing-light.toml (Fourth Wing (Light))
+name = "fourth-wing-light"
+bg = "#EAE5DF"
+surface = "#DBD4CC"
+border = "#A3988C"
+text = "#1D1A24"
+muted = "#5C5566"
+accent = "#8F5D00"
+good = "#296B32"
+warn = "#825C00"
+bad = "#B02323"
+income = "#296B32"
+expense = "#B02323"
+selection_bg = "#C9C0B6"
+colour = true

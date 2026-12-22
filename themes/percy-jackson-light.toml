@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/percy-jackson-light.toml (Percy Jackson (Light))
+name = "percy-jackson-light"
+bg = "#E2F1F3"
+surface = "#D2E6E9"
+border = "#94B9C2"
+text = "#0C2530"
+muted = "#466875"
+accent = "#0A6E66"
+good = "#166E3F"
+warn = "#825F00"
+bad = "#B52B2B"
+income = "#166E3F"
+expense = "#B52B2B"
+selection_bg = "#BFDAE0"
+colour = true

@@ -684,12 +684,12 @@ fn theme_loaded_from_file_and_custom_themes_discoverable() {
     // Verify kaladin-sylphrena theme colors from file
     let ks = Theme::load("kaladin-sylphrena");
     assert_eq!(ks.name, "kaladin-sylphrena");
-    assert_eq!(ks.bg, Color::Rgb(15, 23, 42));       // Kholinar Navy
-    assert_eq!(ks.surface, Color::Rgb(30, 41, 59));  // Stormblessed Charcoal
-    assert_eq!(ks.accent, Color::Rgb(0, 229, 255));   // Honorspren Luminous Cyan
-    assert_eq!(ks.good, Color::Rgb(56, 189, 248));    // Radiant Syl Blue
-    assert_eq!(ks.bad, Color::Rgb(153, 27, 27));      // Shash Brand Crimson
-    assert_eq!(ks.selection_bg, Color::Rgb(29, 78, 216)); // Bridge Four Cobalt
+    assert_eq!(ks.bg, Color::Rgb(14, 27, 43));       // Kholinar Navy
+    assert_eq!(ks.surface, Color::Rgb(22, 40, 62));  // Stormblessed Slate
+    assert_eq!(ks.accent, Color::Rgb(51, 230, 255)); // Honorspren Luminous Cyan
+    assert_eq!(ks.good, Color::Rgb(52, 211, 153));   // Lifelight Emerald
+    assert_eq!(ks.bad, Color::Rgb(240, 100, 120));   // Shash Rose
+    assert_eq!(ks.selection_bg, Color::Rgb(33, 56, 84)); // Chasm Shadow
 
     // Verify custom theme created after the fact
     let custom_path = std::env::temp_dir().join(format!("test_custom_theme_{}.toml", chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)));

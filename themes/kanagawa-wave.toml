@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/kanagawa-wave.toml (Kanagawa Wave)
+name = "kanagawa-wave"
+bg = "#16161D"
+surface = "#2A2A37"
+border = "#54546D"
+text = "#DCD7BA"
+muted = "#8A8980"
+accent = "#7E9CD8"
+good = "#98BB6C"
+warn = "#E6C384"
+bad = "#E82424"
+income = "#98BB6C"
+expense = "#E82424"
+selection_bg = "#363646"
+colour = true

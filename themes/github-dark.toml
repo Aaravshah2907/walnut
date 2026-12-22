@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/github-dark.toml (GitHub Dark)
+name = "github-dark"
+bg = "#010409"
+surface = "#161B22"
+border = "#30363D"
+text = "#E6EDF3"
+muted = "#8B949E"
+accent = "#58A6FF"
+good = "#3FB950"
+warn = "#E3B341"
+bad = "#FF7B72"
+income = "#3FB950"
+expense = "#FF7B72"
+selection_bg = "#21262D"
+colour = true

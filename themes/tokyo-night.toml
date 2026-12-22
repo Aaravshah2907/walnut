@@ -1,15 +1,15 @@
-# Tokyo Night Dark Theme
+# Generated from ~/.config/themes/palettes/tokyo-night.toml (Tokyo Night)
 name = "tokyo-night"
-bg = "#1A1B26"
-surface = "#24283B"
+bg = "#16161E"
+surface = "#292E42"
 border = "#414868"
 text = "#C0CAF5"
-muted = "#7AA2F7"
-accent = "#BB9AF7"
+muted = "#737AA2"
+accent = "#7AA2F7"
 good = "#9ECE6A"
 warn = "#E0AF68"
 bad = "#F7768E"
 income = "#9ECE6A"
 expense = "#F7768E"
-selection_bg = "#33467C"
+selection_bg = "#3B4261"
 colour = true

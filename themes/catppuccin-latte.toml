@@ -1,11 +1,11 @@
-# Catppuccin Latte Light Theme
+# Generated from ~/.config/themes/palettes/catppuccin-latte.toml (Catppuccin Latte)
 name = "catppuccin-latte"
-bg = "#EFF1F5"
-surface = "#E6E9EF"
-border = "#CCD0DA"
+bg = "#E6E9EF"
+surface = "#CCD0DA"
+border = "#ACB0BE"
 text = "#4C4F69"
-muted = "#8C8FA1"
-accent = "#8839EF"
+muted = "#6C6F85"
+accent = "#1E66F5"
 good = "#40A02B"
 warn = "#DF8E1D"
 bad = "#D20F39"

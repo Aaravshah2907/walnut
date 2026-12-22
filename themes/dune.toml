@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/dune.toml (Dune (Arrakis))
+name = "dune"
+bg = "#1E1914"
+surface = "#2B241D"
+border = "#544637"
+text = "#F2E6D5"
+muted = "#958471"
+accent = "#E39D44"
+good = "#8FAE6B"
+warn = "#F0C764"
+bad = "#DC6654"
+income = "#8FAE6B"
+expense = "#DC6654"
+selection_bg = "#3B3127"
+colour = true

@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/one-dark.toml (One Dark)
+name = "one-dark"
+bg = "#21252B"
+surface = "#2C313A"
+border = "#4B5263"
+text = "#ABB2BF"
+muted = "#7F848E"
+accent = "#61AFEF"
+good = "#98C379"
+warn = "#E5C07B"
+bad = "#E06C75"
+income = "#98C379"
+expense = "#E06C75"
+selection_bg = "#3E4451"
+colour = true

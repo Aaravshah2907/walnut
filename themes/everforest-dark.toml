@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/everforest-dark.toml (Everforest Dark)
+name = "everforest-dark"
+bg = "#232A2E"
+surface = "#343F44"
+border = "#56635F"
+text = "#D3C6AA"
+muted = "#859289"
+accent = "#A7C080"
+good = "#A7C080"
+warn = "#DBBC7F"
+bad = "#E67E80"
+income = "#A7C080"
+expense = "#E67E80"
+selection_bg = "#3D484D"
+colour = true

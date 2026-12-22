@@ -1,15 +1,15 @@
-# Tokyo Night Day (Light) Theme
+# Generated from ~/.config/themes/palettes/tokyo-night-day.toml (Tokyo Night Day)
 name = "tokyo-night-day"
-bg = "#E1E2E7"
-surface = "#D5D6DB"
-border = "#B4B5B9"
+bg = "#D5D6DB"
+surface = "#C4C8DA"
+border = "#A8AECB"
 text = "#3760BF"
-muted = "#848CB5"
-accent = "#9854F1"
+muted = "#6172B0"
+accent = "#2E7DE9"
 good = "#587539"
 warn = "#8C6C3E"
 bad = "#F52A65"
 income = "#587539"
 expense = "#F52A65"
-selection_bg = "#C4C8DA"
+selection_bg = "#B4B5B9"
 colour = true

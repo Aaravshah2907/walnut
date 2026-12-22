@@ -1,10 +1,10 @@
-# Dracula Dark Theme
+# Generated from ~/.config/themes/palettes/dracula.toml (Dracula)
 name = "dracula"
-bg = "#282A36"
-surface = "#44475A"
+bg = "#21222C"
+surface = "#343746"
 border = "#6272A4"
 text = "#F8F8F2"
-muted = "#6272A4"
+muted = "#7D8EC2"
 accent = "#BD93F9"
 good = "#50FA7B"
 warn = "#F1FA8C"

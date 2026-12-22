@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/kaladin-sylphrena-light.toml (Kaladin & Sylphrena (Light))
+name = "kaladin-sylphrena-light"
+bg = "#E3F0F8"
+surface = "#D4E6F2"
+border = "#9ABBD4"
+text = "#0C2136"
+muted = "#46627D"
+accent = "#006A8E"
+good = "#0D6E4E"
+warn = "#855E00"
+bad = "#B4233C"
+income = "#0D6E4E"
+expense = "#B4233C"
+selection_bg = "#C2DAEB"
+colour = true

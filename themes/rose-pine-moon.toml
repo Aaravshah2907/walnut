@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/rose-pine-moon.toml (Rosé Pine Moon)
+name = "rose-pine-moon"
+bg = "#2A273F"
+surface = "#393552"
+border = "#56526E"
+text = "#E0DEF4"
+muted = "#817C9C"
+accent = "#C4A7E7"
+good = "#9CCFD8"
+warn = "#F6C177"
+bad = "#EB6F92"
+income = "#9CCFD8"
+expense = "#EB6F92"
+selection_bg = "#44415A"
+colour = true

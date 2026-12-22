@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/mistborn-light.toml (Mistborn (Light))
+name = "mistborn-light"
+bg = "#E8E6E1"
+surface = "#DAD7D0"
+border = "#A39E94"
+text = "#1C1E24"
+muted = "#575C68"
+accent = "#1F6282"
+good = "#316933"
+warn = "#7D5E0D"
+bad = "#A82A24"
+income = "#316933"
+expense = "#A82A24"
+selection_bg = "#C8C4BC"
+colour = true

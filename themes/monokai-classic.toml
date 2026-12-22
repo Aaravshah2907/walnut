@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/monokai-classic.toml (Monokai Classic)
+name = "monokai-classic"
+bg = "#1E1F1C"
+surface = "#3E3D32"
+border = "#75715E"
+text = "#F8F8F2"
+muted = "#94907B"
+accent = "#A6E22E"
+good = "#A6E22E"
+warn = "#E6DB74"
+bad = "#F92672"
+income = "#A6E22E"
+expense = "#F92672"
+selection_bg = "#49483E"
+colour = true

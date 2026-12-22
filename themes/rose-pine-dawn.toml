@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/rose-pine-dawn.toml (Rosé Pine Dawn)
+name = "rose-pine-dawn"
+bg = "#FFFAF3"
+surface = "#F2E9E1"
+border = "#CECACD"
+text = "#575279"
+muted = "#797593"
+accent = "#907AA9"
+good = "#56949F"
+warn = "#EA9D34"
+bad = "#B4637A"
+income = "#56949F"
+expense = "#B4637A"
+selection_bg = "#DFDAD9"
+colour = true

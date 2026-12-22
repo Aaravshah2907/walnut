@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/acotar.toml (ACOTAR (Night Court))
+name = "acotar"
+bg = "#121536"
+surface = "#1C204D"
+border = "#3E458C"
+text = "#F1EFFA"
+muted = "#8C8AC0"
+accent = "#A799FF"
+good = "#7AD1A6"
+warn = "#F5D38E"
+bad = "#EB6F8C"
+income = "#7AD1A6"
+expense = "#EB6F8C"
+selection_bg = "#292E69"
+colour = true

@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/harry-potter.toml (Harry Potter)
+name = "harry-potter"
+bg = "#121A26"
+surface = "#1B2638"
+border = "#394D6E"
+text = "#EEF2F8"
+muted = "#8294B0"
+accent = "#E5B94C"
+good = "#5FB57E"
+warn = "#F0C85A"
+bad = "#EB6767"
+income = "#5FB57E"
+expense = "#EB6767"
+selection_bg = "#27364E"
+colour = true

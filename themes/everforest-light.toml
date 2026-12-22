@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/everforest-light.toml (Everforest Light)
+name = "everforest-light"
+bg = "#F4F0D9"
+surface = "#EFEBD4"
+border = "#BDC3AF"
+text = "#5C6A72"
+muted = "#829181"
+accent = "#8DA101"
+good = "#8DA101"
+warn = "#DFA000"
+bad = "#F85552"
+income = "#8DA101"
+expense = "#F85552"
+selection_bg = "#E6E2CC"
+colour = true

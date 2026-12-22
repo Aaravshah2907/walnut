@@ -1,11 +1,11 @@
-# Gruvbox Light Theme
+# Generated from ~/.config/themes/palettes/gruvbox-light.toml (Gruvbox Light)
 name = "gruvbox-light"
-bg = "#FBF1C7"
+bg = "#F2E5BC"
 surface = "#EBDBB2"
 border = "#BDAE93"
 text = "#3C3836"
-muted = "#7C6F64"
-accent = "#AF3A03"
+muted = "#665C54"
+accent = "#B57614"
 good = "#79740E"
 warn = "#B57614"
 bad = "#9D0006"

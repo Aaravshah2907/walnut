@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/palenight.toml (Palenight)
+name = "palenight"
+bg = "#212433"
+surface = "#32374C"
+border = "#565978"
+text = "#A6ACCD"
+muted = "#7C83AA"
+accent = "#82AAFF"
+good = "#C3E88D"
+warn = "#FFCB6B"
+bad = "#F07178"
+income = "#C3E88D"
+expense = "#F07178"
+selection_bg = "#444267"
+colour = true

@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/mistborn.toml (Mistborn (Preservation & Ruin))
+name = "mistborn"
+bg = "#181A21"
+surface = "#232630"
+border = "#454A5C"
+text = "#E4E9EF"
+muted = "#85909E"
+accent = "#6CB4D8"
+good = "#7FA87C"
+warn = "#E3C878"
+bad = "#D96459"
+income = "#7FA87C"
+expense = "#D96459"
+selection_bg = "#313542"
+colour = true

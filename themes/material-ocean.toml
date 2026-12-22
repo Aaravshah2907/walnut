@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/material-ocean.toml (Material Ocean)
+name = "material-ocean"
+bg = "#090B10"
+surface = "#1A1C25"
+border = "#3B3F51"
+text = "#A6ACCD"
+muted = "#717791"
+accent = "#84FFFF"
+good = "#C3E88D"
+warn = "#FFCB6B"
+bad = "#FF5370"
+income = "#C3E88D"
+expense = "#FF5370"
+selection_bg = "#292D3E"
+colour = true

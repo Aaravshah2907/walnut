@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/lord-of-the-rings.toml (Lord of the Rings)
+name = "lord-of-the-rings"
+bg = "#171D18"
+surface = "#222B24"
+border = "#435246"
+text = "#EEECE2"
+muted = "#8B9688"
+accent = "#D4AF4E"
+good = "#78B57C"
+warn = "#EAC861"
+bad = "#DE645B"
+income = "#78B57C"
+expense = "#DE645B"
+selection_bg = "#2F3B31"
+colour = true

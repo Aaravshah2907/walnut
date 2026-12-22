@@ -1,11 +1,11 @@
-# Gruvbox Dark Theme
+# Generated from ~/.config/themes/palettes/gruvbox-dark.toml (Gruvbox Dark)
 name = "gruvbox-dark"
-bg = "#282828"
+bg = "#1D2021"
 surface = "#3C3836"
-border = "#504945"
+border = "#665C54"
 text = "#EBDBB2"
 muted = "#A89984"
-accent = "#FE8019"
+accent = "#FABD2F"
 good = "#B8BB26"
 warn = "#FABD2F"
 bad = "#FB4934"

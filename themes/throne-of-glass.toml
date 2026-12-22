@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/throne-of-glass.toml (Throne of Glass)
+name = "throne-of-glass"
+bg = "#161C20"
+surface = "#20282E"
+border = "#42525E"
+text = "#EDF0EA"
+muted = "#849694"
+accent = "#E5A93C"
+good = "#65B885"
+warn = "#F2CA52"
+bad = "#E05F5A"
+income = "#65B885"
+expense = "#E05F5A"
+selection_bg = "#2E3A42"
+colour = true

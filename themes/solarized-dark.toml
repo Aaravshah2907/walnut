@@ -1,15 +1,15 @@
-# Solarized Dark Theme
+# Generated from ~/.config/themes/palettes/solarized-dark.toml (Solarized Dark)
 name = "solarized-dark"
-bg = "#002B36"
-surface = "#073642"
+bg = "#073642"
+surface = "#0C4250"
 border = "#586E75"
-text = "#839496"
-muted = "#657B83"
+text = "#93A1A1"
+muted = "#6F868C"
 accent = "#268BD2"
 good = "#859900"
 warn = "#B58900"
 bad = "#DC322F"
 income = "#859900"
 expense = "#DC322F"
-selection_bg = "#073642"
+selection_bg = "#1B5564"
 colour = true

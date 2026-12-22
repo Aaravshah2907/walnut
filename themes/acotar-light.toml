@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/acotar-light.toml (ACOTAR (Dawn Court))
+name = "acotar-light"
+bg = "#EAE5F4"
+surface = "#DDD5EC"
+border = "#A698C4"
+text = "#1B1933"
+muted = "#58547C"
+accent = "#6638B5"
+good = "#1D6E49"
+warn = "#825B0B"
+bad = "#B0254B"
+income = "#1D6E49"
+expense = "#B0254B"
+selection_bg = "#CCC1E2"
+colour = true

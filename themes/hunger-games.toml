@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/hunger-games.toml (The Hunger Games)
+name = "hunger-games"
+bg = "#1D1917"
+surface = "#2A2421"
+border = "#52443C"
+text = "#F2EAE0"
+muted = "#948779"
+accent = "#F59E0B"
+good = "#7AA864"
+warn = "#F7C948"
+bad = "#E05A4F"
+income = "#7AA864"
+expense = "#E05A4F"
+selection_bg = "#3A312C"
+colour = true

@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/throne-of-glass-light.toml (Throne of Glass (Light))
+name = "throne-of-glass-light"
+bg = "#E5ECEB"
+surface = "#D5E0DE"
+border = "#98AEAC"
+text = "#151F24"
+muted = "#4E6366"
+accent = "#8F5E06"
+good = "#1F6B41"
+warn = "#825D04"
+bad = "#B02B27"
+income = "#1F6B41"
+expense = "#B02B27"
+selection_bg = "#C2D1CF"
+colour = true

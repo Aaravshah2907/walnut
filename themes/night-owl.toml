@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/night-owl.toml (Night Owl)
+name = "night-owl"
+bg = "#010E1A"
+surface = "#0B2942"
+border = "#2B4B66"
+text = "#D6DEEB"
+muted = "#7E97AC"
+accent = "#82AAFF"
+good = "#ADDB67"
+warn = "#ECC48D"
+bad = "#EF5350"
+income = "#ADDB67"
+expense = "#EF5350"
+selection_bg = "#1D3B53"
+colour = true

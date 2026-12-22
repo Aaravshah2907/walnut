@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/horizon-dark.toml (Horizon Dark)
+name = "horizon-dark"
+bg = "#16161C"
+surface = "#232530"
+border = "#434559"
+text = "#E0E0E0"
+muted = "#858899"
+accent = "#E95678"
+good = "#29D398"
+warn = "#FAC29A"
+bad = "#E95678"
+income = "#29D398"
+expense = "#E95678"
+selection_bg = "#2E303E"
+colour = true

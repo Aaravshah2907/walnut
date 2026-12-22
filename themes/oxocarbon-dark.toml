@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/oxocarbon-dark.toml (Oxocarbon Dark)
+name = "oxocarbon-dark"
+bg = "#0C0C0C"
+surface = "#262626"
+border = "#525252"
+text = "#F2F4F8"
+muted = "#8D96A0"
+accent = "#33B1FF"
+good = "#42BE65"
+warn = "#F1C21B"
+bad = "#EE5396"
+income = "#42BE65"
+expense = "#EE5396"
+selection_bg = "#393939"
+colour = true

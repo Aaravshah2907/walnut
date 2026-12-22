@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/game-of-thrones-light.toml (Game of Thrones (Light))
+name = "game-of-thrones-light"
+bg = "#EAE4D7"
+surface = "#DCD4C3"
+border = "#A69B86"
+text = "#1B1E24"
+muted = "#595E68"
+accent = "#8C600D"
+good = "#2E693A"
+warn = "#825E08"
+bad = "#A82424"
+income = "#2E693A"
+expense = "#A82424"
+selection_bg = "#CBC1AE"
+colour = true

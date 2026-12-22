@@ -1,0 +1,15 @@
+# Generated from ~/.config/themes/palettes/percy-jackson.toml (Percy Jackson)
+name = "percy-jackson"
+bg = "#11212D"
+surface = "#193040"
+border = "#315A75"
+text = "#EAF6F8"
+muted = "#799EA8"
+accent = "#2EC4B6"
+good = "#52D18A"
+warn = "#F6D55C"
+bad = "#F06E6E"
+income = "#52D18A"
+expense = "#F06E6E"
+selection_bg = "#234257"
+colour = true
